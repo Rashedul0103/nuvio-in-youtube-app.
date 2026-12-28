@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [ standalone-app ]
+    branches: [ main, standalone-app ]
     paths:
       - 'app/**'
       - 'morphe-patch/extensions/stremio/**'
