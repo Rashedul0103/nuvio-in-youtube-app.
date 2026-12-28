@@ -25,6 +25,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Base64;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -53,6 +54,13 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import app.tubestream.extension.cloudstream.CloudStreamBridge;
+import app.tubestream.extension.cloudstream.CloudStreamDetail;
+import app.tubestream.extension.cloudstream.CloudStreamEpisode;
+import app.tubestream.extension.cloudstream.CloudStreamExtension;
+import app.tubestream.extension.cloudstream.CloudStreamSearchResult;
+import app.tubestream.extension.cloudstream.CloudStreamSource;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -168,6 +176,9 @@ public final class StremioActivity extends Activity {
     private final Map<String, String> addonTestStatus = new HashMap<>();
     private boolean addonInstalling = false;
     private String addonInstallError = "";
+    private String cloudStreamDraftRepoUrl = "";
+    private String cloudStreamStatusMessage = "";
+    private boolean cloudStreamBusy = false;
     private String addonDraftUrl = "";
     private LinearLayout libraryDownloadsWrap = null;
     private final Runnable downloadsPollRunnable = new Runnable() {
@@ -349,6 +360,8 @@ public final class StremioActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         try {
+            CloudStreamBridge.initialize(getApplicationContext());
+            CloudStreamBridge.setActivity(this);
             addonStore = AddonStore.getInstance(this);
             libraryStore = LibraryStore.getInstance(this);
             client = new StremioClient(this);
@@ -646,6 +659,7 @@ public final class StremioActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        CloudStreamBridge.setActivity(null);
         super.onDestroy();
         reloadGeneration++;
         searchGeneration++;
@@ -2258,15 +2272,19 @@ public final class StremioActivity extends Activity {
         target.addView(top);
 
         List<CatalogRef> searchRefs = collectSearchCatalogs();
-        if (searchRefs.isEmpty()) {
+        final boolean searchCloudStream = CloudStreamBridge.hasEnabledExtensions();
+        if (searchRefs.isEmpty() && !searchCloudStream) {
             target.addView(label(
-                "No enabled addon supports search. Install or enable a catalog addon like Cinemeta in Settings.",
+                "No enabled Stremio catalog or CloudStream provider supports search. Add a source in Settings.",
                 12, false, textSecondary
             ));
             return;
         }
 
-        final TextView statusTv = label("Searching " + searchRefs.size() + " catalog" + (searchRefs.size() == 1 ? "" : "s") + "...", 12, false, textSecondary);
+        String statusText = "Searching " + searchRefs.size() + " Stremio catalog"
+            + (searchRefs.size() == 1 ? "" : "s")
+            + (searchCloudStream ? " and CloudStream extensions..." : "...");
+        final TextView statusTv = label(statusText, 12, false, textSecondary);
         statusTv.setPadding(0, 0, 0, dp(6));
         target.addView(statusTv);
 
@@ -2279,6 +2297,8 @@ public final class StremioActivity extends Activity {
             CompletionService<StremioClient.Result<JSONObject>> ecs =
                 new ExecutorCompletionService<>(searchFanoutPool);
             List<Future<StremioClient.Result<JSONObject>>> futures = new ArrayList<>();
+            Future<List<CloudStreamSearchResult>> cloudStreamFuture = null;
+
             try {
                 for (CatalogRef ref : searchRefs) {
                     Future<StremioClient.Result<JSONObject>> f = ecs.submit(() ->
@@ -2289,11 +2309,18 @@ public final class StremioActivity extends Activity {
                         activeSearchFutures.add(f);
                     }
                 }
+                if (searchCloudStream) {
+                    cloudStreamFuture = searchFanoutPool.submit(() -> CloudStreamBridge.search(query));
+                    synchronized (activeSearchFutures) {
+                        activeSearchFutures.add(cloudStreamFuture);
+                    }
+                }
             } catch (Throwable ignored) {
-                return;
+                if (cloudStreamFuture != null) cloudStreamFuture.cancel(true);
             }
 
             List<JSONObject> found = new ArrayList<>();
+            List<JSONObject> cloudStreamFound = new ArrayList<>();
             Set<String> seenIds = new HashSet<>();
             int failed = 0;
             int done = 0;
@@ -2307,6 +2334,7 @@ public final class StremioActivity extends Activity {
                 try {
                     completed = ecs.poll(rem, TimeUnit.MILLISECONDS);
                 } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
                     break;
                 }
                 if (completed == null) break;
@@ -2336,9 +2364,7 @@ public final class StremioActivity extends Activity {
                     main.post(() -> {
                         if (isFinishing() || isDestroyed() || !"search".equals(activeTab)
                             || requestId != searchGeneration) return;
-                        statusTv.setText(fDone < fTotal
-                            ? ("Found " + snapshot.size() + " · checking remaining addons...")
-                            : (snapshot.size() + " result" + (snapshot.size() == 1 ? "" : "s")));
+                        statusTv.setText("Found " + snapshot.size() + " · checking remaining sources...");
                         resultsBox.removeAllViews();
                         renderPosterGrid(resultsBox, snapshot, "movie", null);
                     });
@@ -2352,37 +2378,101 @@ public final class StremioActivity extends Activity {
                 try { f.cancel(true); } catch (Throwable ignored) {}
             }
 
-            final List<JSONObject> finalList = new ArrayList<>(found.subList(0, Math.min(found.size(), 36)));
+            boolean cloudStreamFailed = false;
+            if (cloudStreamFuture != null && requestId == searchGeneration
+                    && !isFinishing() && !isDestroyed()) {
+                final int stremioCount = found.size();
+                main.post(() -> {
+                    if (!isFinishing() && !isDestroyed() && "search".equals(activeTab)
+                            && requestId == searchGeneration) {
+                        statusTv.setText("Found " + stremioCount + " Stremio result"
+                            + (stremioCount == 1 ? "" : "s") + " · searching CloudStream extensions...");
+                    }
+                });
+                try {
+                    List<CloudStreamSearchResult> csResults = cloudStreamFuture.get(16, TimeUnit.SECONDS);
+                    for (CloudStreamSearchResult result : csResults) {
+                        JSONObject meta = cloudStreamMeta(result);
+                        if (meta == null) continue;
+                        String identity = meta.optString("_cs_provider_id") + ":" + meta.optString("_cs_url");
+                        if (seenIds.add(identity)) cloudStreamFound.add(meta);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    cloudStreamFailed = true;
+                } catch (Throwable t) {
+                    cloudStreamFailed = true;
+                }
+                synchronized (activeSearchFutures) {
+                    activeSearchFutures.remove(cloudStreamFuture);
+                }
+                if (cloudStreamFailed) cloudStreamFuture.cancel(true);
+            }
+
+            if (requestId != searchGeneration || isFinishing() || isDestroyed()) return;
+
+            // Put provider-native results first so a large Stremio catalog cannot crowd
+            // out the alternative CloudStream search results from the visible first page.
+            List<JSONObject> merged = new ArrayList<>(cloudStreamFound);
+            merged.addAll(found);
+            final List<JSONObject> finalList = new ArrayList<>(merged.subList(0, Math.min(merged.size(), 36)));
             final int finalFailed = failed;
             final int finalTotal = futures.size();
+            final boolean finalCloudStreamFailed = cloudStreamFailed;
             main.post(() -> {
                 if (isFinishing() || isDestroyed() || !"search".equals(activeTab)
                     || requestId != searchGeneration) return;
                 if (finalList.isEmpty()) {
                     statusTv.setVisibility(View.GONE);
                     resultsBox.removeAllViews();
-                    boolean isTimeoutOrFail = finalFailed >= finalTotal && finalTotal > 0;
+                    boolean isTimeoutOrFail = (finalFailed >= finalTotal && finalTotal > 0)
+                        || finalCloudStreamFailed;
                     String msg = isTimeoutOrFail
-                        ? "Search timed out or addons were unreachable. Check your connection or try again."
-                        : "No matches found across your addons.";
+                        ? "Search sources timed out or could not be reached. Check your connection or try again."
+                        : "No matches found across enabled Stremio catalogs and CloudStream extensions.";
                     resultsBox.addView(label(msg, 13, false, textSecondary));
-                    if (isTimeoutOrFail) {
-                        Button retryBtn = outlineButton("Retry search");
-                        retryBtn.setOnClickListener(v -> executeSearch(target, query));
-                        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
-                        );
-                        rLp.setMargins(0, dp(10), 0, 0);
-                        resultsBox.addView(retryBtn, rLp);
-                    }
+                    Button retryBtn = outlineButton("Retry search");
+                    retryBtn.setOnClickListener(v -> executeSearch(target, query));
+                    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
+                    );
+                    rLp.setMargins(0, dp(10), 0, 0);
+                    resultsBox.addView(retryBtn, rLp);
                     return;
                 }
-                statusTv.setText(finalList.size() + " result" + (finalList.size() == 1 ? "" : "s"));
-                if (resultsBox.getChildCount() == 0) {
-                    renderPosterGrid(resultsBox, finalList, "movie", null);
-                }
+                statusTv.setText(finalList.size() + " result" + (finalList.size() == 1 ? "" : "s")
+                    + (finalCloudStreamFailed ? " · some extensions did not respond" : ""));
+                resultsBox.removeAllViews();
+                renderPosterGrid(resultsBox, finalList, "movie", null);
             });
         });
+    }
+
+    private JSONObject cloudStreamMeta(CloudStreamSearchResult result) {
+        if (result == null || result.getUrl() == null || result.getUrl().trim().isEmpty()
+                || result.getProviderId() == null || result.getProviderId().trim().isEmpty()) return null;
+        try {
+            String identity = result.getProviderId() + "\n" + result.getUrl();
+            String opaqueId = "cs3:" + Base64.encodeToString(
+                identity.getBytes(StandardCharsets.UTF_8),
+                Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP
+            );
+            JSONObject meta = new JSONObject();
+            meta.put("id", opaqueId);
+            meta.put("type", "series".equalsIgnoreCase(result.getMediaType()) ? "series" : "movie");
+            meta.put("name", result.getTitle() != null ? result.getTitle() : "Untitled");
+            meta.put("poster", result.getPosterUrl() != null ? result.getPosterUrl() : "");
+            String providerLabel = "CloudStream · " + (result.getProviderName() != null ? result.getProviderName() : "provider");
+            meta.put("releaseInfo", result.getYear() != null
+                ? result.getYear() + " · " + providerLabel : providerLabel);
+            meta.put("_cloudstream", true);
+            meta.put("_cs_provider_id", result.getProviderId());
+            meta.put("_cs_provider_name", result.getProviderName());
+            meta.put("_cs_url", result.getUrl());
+            return meta;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private void renderDiscoverSection(LinearLayout target) {
@@ -4472,6 +4562,226 @@ public final class StremioActivity extends Activity {
             addonCard.addView(btnScroll);
         }
         bodyContainer.addView(addonCard);
+        renderCloudStreamExtensionsSection();
+    }
+
+    private void renderCloudStreamExtensionsSection() {
+        bodyContainer.addView(sectionHeader("CloudStream repositories & extensions"));
+        LinearLayout card = settingsCard();
+        card.addView(label(
+            "CloudStream extensions are executable third-party code. Install only from repositories you trust.",
+            11, false, textSecondary
+        ));
+        EditText repoInput = new EditText(this);
+        repoInput.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
+        repoInput.setSingleLine(true);
+        repoInput.setTextSize(13f);
+        repoInput.setTextColor(textPrimary);
+        repoInput.setHintTextColor(textSecondary);
+        repoInput.setHint("https://.../repo.json");
+        repoInput.setBackground(roundedBg(bgColor, 10, dividerColor, 1));
+        repoInput.setPadding(dp(12), dp(9), dp(12), dp(9));
+        repoInput.setText(cloudStreamDraftRepoUrl);
+        repoInput.setEnabled(!cloudStreamBusy);
+        card.addView(repoInput);
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button addRepo = primaryRoundedButton(cloudStreamBusy ? "Working..." : "Add repository");
+        addRepo.setEnabled(!cloudStreamBusy);
+        actionRow.addView(addRepo, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        View actionGap = new View(this);
+        actionRow.addView(actionGap, new LinearLayout.LayoutParams(dp(8), 1));
+        Button refresh = outlineButton("Refresh");
+        refresh.setEnabled(!cloudStreamBusy);
+        actionRow.addView(refresh, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        actionLp.setMargins(0, dp(8), 0, dp(8));
+        card.addView(actionRow, actionLp);
+
+        if (!cloudStreamStatusMessage.isEmpty()) {
+            TextView status = label(cloudStreamStatusMessage, 11, false, textSecondary);
+            status.setPadding(0, 0, 0, dp(8));
+            card.addView(status);
+        }
+
+        addRepo.setOnClickListener(v -> {
+            if (cloudStreamBusy) return;
+            String url = repoInput.getText().toString().trim();
+            if (url.isEmpty()) {
+                cloudStreamStatusMessage = "Paste a CloudStream repository URL first.";
+                renderActiveTab();
+                return;
+            }
+            cloudStreamDraftRepoUrl = url;
+            cloudStreamBusy = true;
+            hideKeyboard(repoInput);
+            renderActiveTab();
+            safeExec(() -> {
+                String result;
+                try { result = CloudStreamBridge.addRepository(url); }
+                catch (Throwable t) { result = "Could not add repository: " + t.getMessage(); }
+                final String message = result;
+                main.post(() -> {
+                    cloudStreamBusy = false;
+                    cloudStreamDraftRepoUrl = "";
+                    cloudStreamStatusMessage = message;
+                    if (!isFinishing() && !isDestroyed() && "settings".equals(activeTab)
+                            && "addons".equals(settingsPage)) renderActiveTab();
+                });
+            });
+        });
+
+        refresh.setOnClickListener(v -> {
+            if (cloudStreamBusy) return;
+            cloudStreamBusy = true;
+            cloudStreamStatusMessage = "Refreshing CloudStream repository indexes...";
+            renderActiveTab();
+            safeExec(() -> {
+                String result;
+                try { result = CloudStreamBridge.refreshRepositories(); }
+                catch (Throwable t) { result = "Refresh failed: " + t.getMessage(); }
+                final String message = result;
+                main.post(() -> {
+                    cloudStreamBusy = false;
+                    cloudStreamStatusMessage = message;
+                    if (!isFinishing() && !isDestroyed() && "settings".equals(activeTab)
+                            && "addons".equals(settingsPage)) renderActiveTab();
+                });
+            });
+        });
+
+        List<app.tubestream.extension.cloudstream.CloudStreamRepository> repos =
+            CloudStreamBridge.repositories();
+        if (!repos.isEmpty()) {
+            card.addView(sectionHeader("Repositories"));
+            for (app.tubestream.extension.cloudstream.CloudStreamRepository repo : repos) {
+                LinearLayout repoRow = new LinearLayout(this);
+                repoRow.setOrientation(LinearLayout.HORIZONTAL);
+                repoRow.setGravity(Gravity.CENTER_VERTICAL);
+                TextView repoLabel = label(repo.getName(), 12, true, textPrimary);
+                repoRow.addView(repoLabel, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Button removeRepo = flatButton("Remove", accentColor);
+                removeRepo.setTextSize(10f);
+                removeRepo.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Remove repository?")
+                    .setMessage("Remove " + repo.getName() + " from the repository list? Installed extensions are kept.")
+                    .setPositiveButton("Remove", (d, w) -> {
+                        CloudStreamBridge.removeRepository(repo.getUrl());
+                        cloudStreamStatusMessage = "Repository removed. Installed extensions were kept.";
+                        renderActiveTab();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show());
+                repoRow.addView(removeRepo);
+                card.addView(repoRow);
+                if (repo.getDescription() != null && !repo.getDescription().isEmpty())
+                    card.addView(label(repo.getDescription(), 10, false, textSecondary));
+                card.addView(label(repo.getUrl(), 9, false, textSecondary));
+                card.addView(divider());
+            }
+        }
+
+        List<CloudStreamExtension> available = CloudStreamBridge.availableExtensions();
+        if (!available.isEmpty()) {
+            card.addView(sectionHeader("Available extensions"));
+            for (CloudStreamExtension extension : available) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout info = new LinearLayout(this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                info.addView(label(extension.getName() + " · v" + extension.getVersion(), 12, true, textPrimary));
+                if (!extension.getDescription().isEmpty())
+                    info.addView(label(extension.getDescription(), 10, false, textSecondary));
+                info.addView(label("Repo: " + extension.getRepositoryUrl(), 9, false, textSecondary));
+                row.addView(info, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                boolean updateAvailable = extension.getInstalled()
+                    && extension.getInstalledVersion() != null
+                    && extension.getVersion() > extension.getInstalledVersion();
+                if (extension.getInstalled() && !updateAvailable) {
+                    TextView installed = label(extension.getEnabled() ? "Installed" : "Paused", 10, true, textSecondary);
+                    row.addView(installed);
+                } else {
+                    String actionLabel = updateAvailable ? "Update" : "Install";
+                    Button install = flatButton(actionLabel, accentColor);
+                    install.setTextSize(11f);
+                    install.setOnClickListener(v -> new AlertDialog.Builder(this)
+                        .setTitle(updateAvailable ? "Update extension?" : "Install third-party extension?")
+                        .setMessage(
+                            "This .cs3 package contains executable code and will run inside TubeStream. " +
+                            "It is not sandboxed and may access data and permissions available to the app, " +
+                            "including network access. Only continue when you trust this repository and its maintainers. " +
+                            "The package structure and any published SHA-256 hash will be checked, but that does not prove the code is safe."
+                        )
+                        .setPositiveButton(updateAvailable ? "Update anyway" : "Install anyway", (d, w) -> {
+                            if (cloudStreamBusy) return;
+                            cloudStreamBusy = true;
+                            cloudStreamStatusMessage = (updateAvailable ? "Updating " : "Installing ") + extension.getName() + "...";
+                            renderActiveTab();
+                            safeExec(() -> {
+                                String result;
+                                try { result = CloudStreamBridge.installExtension(extension.getInternalName()); }
+                                catch (Throwable t) { result = (updateAvailable ? "Update failed: " : "Installation failed: ") + t.getMessage(); }
+                                final String message = updateAvailable
+                                    ? result + " Restart TubeStream to load the updated code."
+                                    : result;
+                                main.post(() -> {
+                                    cloudStreamBusy = false;
+                                    cloudStreamStatusMessage = message;
+                                    if (!isFinishing() && !isDestroyed() && "settings".equals(activeTab)
+                                            && "addons".equals(settingsPage)) renderActiveTab();
+                                });
+                            });
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show());
+                    row.addView(install);
+                }
+                card.addView(row);
+                card.addView(divider());
+            }
+        }
+
+        List<CloudStreamExtension> installed = CloudStreamBridge.installedExtensions();
+        if (!installed.isEmpty()) {
+            card.addView(sectionHeader("Installed extensions"));
+            for (CloudStreamExtension extension : installed) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView name = label(extension.getName() + " · v" + extension.getVersion(), 12, true, textPrimary);
+                row.addView(name, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Button toggle = flatButton(extension.getEnabled() ? "Pause" : "Enable", textPrimary);
+                toggle.setTextSize(10f);
+                toggle.setOnClickListener(v -> {
+                    CloudStreamBridge.setExtensionEnabled(extension.getInternalName(), !extension.getEnabled());
+                    renderActiveTab();
+                });
+                row.addView(toggle);
+                Button uninstall = flatButton("Remove", accentColor);
+                uninstall.setTextSize(10f);
+                uninstall.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Remove extension?")
+                    .setMessage("Remove " + extension.getName() + "? Restart TubeStream afterwards to fully unload extension code.")
+                    .setPositiveButton("Remove", (d, w) -> {
+                        CloudStreamBridge.uninstallExtension(extension.getInternalName());
+                        cloudStreamStatusMessage = "Extension removed. Restart TubeStream to fully unload its code.";
+                        renderActiveTab();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show());
+                row.addView(uninstall);
+                card.addView(row);
+                card.addView(divider());
+            }
+        }
+        bodyContainer.addView(card);
     }
 
     private void renderDataPage() {
@@ -7308,6 +7618,141 @@ public final class StremioActivity extends Activity {
         return wrap;
     }
 
+    private void openCloudStreamMeta(JSONObject meta) {
+        if (meta == null) return;
+        final String providerId = meta.optString("_cs_provider_id", "");
+        final String providerName = meta.optString("_cs_provider_name", "CloudStream provider");
+        final String providerUrl = meta.optString("_cs_url", "");
+        final String title = meta.optString("name", "Untitled");
+        final String poster = meta.optString("poster", "");
+        final String metaId = meta.optString("id", "cs3");
+        if (providerId.isEmpty() || providerUrl.isEmpty()) {
+            Toast.makeText(this, "This CloudStream result is missing its provider identity.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Toast.makeText(this, "Loading from " + providerName + "...", Toast.LENGTH_SHORT).show();
+        safeExec(() -> {
+            CloudStreamDetail detail = null;
+            String error = null;
+            try {
+                detail = CloudStreamBridge.loadDetails(providerId, providerUrl);
+                if (detail == null) error = "The provider could not load this result.";
+            } catch (Throwable t) {
+                error = "Provider error: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+            }
+            final CloudStreamDetail loaded = detail;
+            final String loadError = error;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (loaded == null) {
+                    Toast.makeText(this, loadError != null ? loadError : "Could not load this title.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                List<CloudStreamEpisode> episodes = loaded.getEpisodes();
+                if (episodes == null || episodes.isEmpty()) {
+                    Toast.makeText(this, "This provider returned no playable item.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (!"series".equalsIgnoreCase(loaded.getMediaType()) || episodes.size() == 1) {
+                    CloudStreamEpisode selected = episodes.get(0);
+                    resolveCloudStreamEpisode(
+                        metaId, providerId, providerName, providerUrl,
+                        loaded.getTitle(), poster, loaded.getMediaType(), selected
+                    );
+                    return;
+                }
+
+                String[] labels = new String[episodes.size()];
+                for (int i = 0; i < episodes.size(); i++) labels[i] = episodes.get(i).getLabel();
+                new AlertDialog.Builder(this)
+                    .setTitle(loaded.getTitle() != null ? loaded.getTitle() : title)
+                    .setItems(labels, (dialog, which) -> {
+                        if (which >= 0 && which < episodes.size()) {
+                            resolveCloudStreamEpisode(
+                                metaId, providerId, providerName, providerUrl,
+                                loaded.getTitle(), poster, loaded.getMediaType(), episodes.get(which)
+                            );
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            });
+        });
+    }
+
+    private void resolveCloudStreamEpisode(
+        String metaId, String providerId, String providerName, String providerUrl,
+        String title, String poster, String mediaType, CloudStreamEpisode episode
+    ) {
+        Toast.makeText(this, "Finding streams from " + providerName + "...", Toast.LENGTH_SHORT).show();
+        safeExec(() -> {
+            List<CloudStreamSource> sources = null;
+            String error = null;
+            try {
+                sources = CloudStreamBridge.resolveStreams(providerId, providerUrl, episode.getData());
+            } catch (Throwable t) {
+                error = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            }
+            final List<CloudStreamSource> resolved = sources;
+            final String resolveError = error;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (resolved == null || resolved.isEmpty()) {
+                    Toast.makeText(this,
+                        resolveError != null ? "Stream resolution failed: " + resolveError
+                            : "No playable streams were returned by " + providerName + ".",
+                        Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String[] choices = new String[resolved.size()];
+                for (int i = 0; i < resolved.size(); i++) {
+                    CloudStreamSource source = resolved.get(i);
+                    String quality = source.getQuality() != null && !source.getQuality().isEmpty()
+                        ? source.getQuality() : "Unknown quality";
+                    choices[i] = quality + " · " + source.getTitle();
+                }
+                String dialogTitle = (title != null && !title.isEmpty() ? title : "Choose stream")
+                    + " · " + providerName;
+                new AlertDialog.Builder(this)
+                    .setTitle(dialogTitle)
+                    .setItems(choices, (dialog, which) -> {
+                        if (which >= 0 && which < resolved.size()) {
+                            launchCloudStreamPlayer(
+                                metaId, title, poster, mediaType, providerName, episode.getLabel(),
+                                resolved.get(which)
+                            );
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            });
+        });
+    }
+
+    private void launchCloudStreamPlayer(
+        String metaId, String title, String poster, String mediaType,
+        String providerName, String episodeLabel, CloudStreamSource source
+    ) {
+        if (source == null || source.getUrl() == null || source.getUrl().trim().isEmpty()) return;
+        Intent intent = new Intent(this, YouTubeStyledPlayerActivity.class);
+        intent.putExtra("stream_url", source.getUrl());
+        if (source.getHeadersJson() != null && !source.getHeadersJson().isEmpty()) {
+            intent.putExtra("proxy_headers", source.getHeadersJson());
+        }
+        intent.putExtra("meta_id", metaId);
+        intent.putExtra("media_type", mediaType != null ? mediaType : "movie");
+        intent.putExtra("video_id", metaId + ":" + (episodeLabel != null ? episodeLabel : "play"));
+        intent.putExtra("title", title != null ? title : "Untitled");
+        intent.putExtra("poster", poster != null ? poster : "");
+        if (episodeLabel != null && !episodeLabel.equalsIgnoreCase("Play")) {
+            intent.putExtra("episode_label", episodeLabel);
+        }
+        intent.putExtra("stream_addon", "CloudStream · " + providerName);
+        intent.putExtra("stream_quality", source.getQuality());
+        startActivity(intent);
+    }
+
     private void launchStreamPlayer(DetailsPageState st, StremioClient.StreamCandidate sc) {
         Intent intent = new Intent(this, YouTubeStyledPlayerActivity.class);
         intent.putExtra("stream_url", sc.url);
@@ -7992,7 +8437,13 @@ public final class StremioActivity extends Activity {
             card.addView(s);
         }
 
-        if (isCollectionMeta(m, fallbackType)) {
+        if (m.optBoolean("_cloudstream", false)) {
+            card.setOnClickListener(v -> openCloudStreamMeta(m));
+            card.setOnLongClickListener(v -> {
+                openCloudStreamMeta(m);
+                return true;
+            });
+        } else if (isCollectionMeta(m, fallbackType)) {
             card.setOnClickListener(v -> {
                 LibraryStore.AddonCollectionFolder f = LibraryStore.parseCollectionFolder(m, "");
                 if (f != null) {
