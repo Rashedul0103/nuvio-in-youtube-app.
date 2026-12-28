@@ -1,65 +1,75 @@
-# TubeStream: Stremio addons inside YouTube
+# TubeStream for Android
 
-A patch source for use with Morphe. It adds a Stremio/Nuvio-style addon browser and video player to the YouTube Android app. **It can be used alongside the official Morphe YouTube patches.**
+TubeStream is being migrated from a Morphe patch that embedded a Stremio-style browser and player inside YouTube into an independent Android application.
 
-> [!WARNING]
-> **This patch has been vibe coded. Use it with caution.** It is not intended for unauthorized access to or use of content, and it does not support piracy.
+The standalone app has its own launcher entry point, application ID, Android manifest, theme adapter, storage sandbox, and Media3 player. It does not need YouTube or Morphe Manager installed.
 
-**Status: beta.** It has had little testing across different phones.
+> **Status: initial standalone port.** The first objective is to get the existing experience building and running as a separate APK. The app still needs device testing and a few UI/behaviour checks before it should be treated as a stable release.
 
-## Features
+## What is retained
 
-- Home, Search, Library and Settings screens inside YouTube
-- Addon catalogues and collections, with Home rows you can reorder or hide
-- Built-in player with subtitles, audio tracks, automatic source fallback and picture-in-picture
-- Continue Watching, Next Up, and skip intro/outro buttons when timing data exists
-- Backup and restore of addons, library and watch progress
+The standalone app reuses the existing implementation rather than recreating it:
 
-Only Cinemeta, a movie and series catalogue, is preinstalled. No stream sources are included. You add your own addons and are responsible for what you access through them.
+- Stremio addon manifest, catalog, metadata and stream handling.
+- Addon management, encrypted addon URL storage and default Cinemeta catalog.
+- Home, search, discover, details, catalog collections and configurable home rows.
+- Library, saved items, watched state, Continue Watching and episode progress.
+- Instant Play selection, source filtering and source fallback.
+- Poster memory/disk caching and JSON catalog/meta caching.
+- JSON backup and restore through Android's Storage Access Framework.
+- Media3 ExoPlayer screen, playback controls, subtitles, audio-track selection, playback speed, picture-in-picture and external-player handoff.
 
-## Screenshots
+The reusable Java sources remain in `morphe-patch/extensions/stremio/`. The Android app module copies those sources at build time and excludes the old host adapters. Standalone replacements are in `app/src/main/java/`.
 
-<table>
-<tr>
-<td align="center" width="25%"><img src="docs/screenshots/home.jpg" alt="Home"><br>Home</td>
-<td align="center" width="25%"><img src="docs/screenshots/details.jpg" alt="Details and sources"><br>Details and sources</td>
-<td align="center" width="25%"><img src="docs/screenshots/search.jpg" alt="Search"><br>Search</td>
-<td align="center" width="25%"><img src="docs/screenshots/settings.jpg" alt="Settings"><br>Settings</td>
-</tr>
-</table>
+## What has changed
 
-<p align="center"><img src="docs/screenshots/player.jpg" alt="Player" width="80%"><br>Player</p>
+- `StremioActivity` is now the app's launcher activity.
+- The app has its own application ID: `app.tubestream.nuvio`.
+- The Morphe bytecode patch and YouTube MainActivity hooks are not part of the standalone Gradle build.
+- YouTube logo interception, YouTube shortcuts and host player handoff are removed from the app runtime.
+- YouTube icon/theme/resource lookups are replaced by Android theme colors, system bars, native ripple resources and text fallbacks.
+- Media3 is bundled as a normal app dependency; playback no longer relies on YouTube's classes or resources.
+- Addon data and watch history live in the standalone app's storage. They do not automatically share the patched YouTube app's sandbox. Use the in-app JSON backup/export and import features to transfer supported data.
+
+The original Morphe patch source is retained in this repository as a reference. It is not applied to YouTube and is not included in the standalone build.
 
 ## Requirements
 
-- Android 10 or newer
-- YouTube 21.35.448, as a full APK (not a split APKM/XAPK bundle)
-- Morphe Manager, with the official Morphe patches enabled alongside this source
+- Android 8.0 (API 26) or newer.
+- Internet access for addon manifests, metadata, artwork and streams.
+- A compatible Stremio addon manifest URL for catalogs and streams. Cinemeta is the only preinstalled catalog; no stream sources are bundled.
 
-## Install
+The project accepts HTTP addon/stream URLs for compatibility. Prefer HTTPS because HTTP traffic is not encrypted.
 
-1. In Morphe Manager, add a patch source: `Rashedul0103/nuvio-in-youtube`
-   ([add in one tap](https://morphe.software/add-source?github=Rashedul0103/nuvio-in-youtube)).
-2. Choose YouTube 21.35.448, keep the official patches selected and enable **Stremio inside YouTube**.
-3. Patch and install.
-4. Open YouTube and tap the logo at the top left.
+## Build locally
 
-Keep using the same signing keystore when you patch again, so your data survives updates.
+Install JDK 17, Android SDK platform 36, and Gradle 9.9.3. From the repository root:
 
-## Privacy and security
+```bash
+gradle :app:assembleDebug
+```
 
-- Saved addon addresses are encrypted on the device.
-- **Backup files are not encrypted.** They contain your addon addresses, including any private token in them. Don't share them.
-- Use `https://` addon addresses. `http://` addresses are accepted, but traffic to them is not encrypted.
+The debug APK is created at:
 
-## Support
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
 
-This project is purely to present an idea, and you should not expect reported problems to be solved. I also don't have the expertise to tackle niche bugs or errors, as the codebase has been completely vibe coded.
+## Build with GitHub Actions
 
-You can still record problems in [Issues](https://github.com/Rashedul0103/nuvio-in-youtube/issues). Include your phone model, Android version and patch version.
+Push to the `standalone-app` branch or run the **Android APK** workflow manually from the Actions tab. The workflow builds the debug APK and uploads it as an artifact named `TubeStream-debug-apk`.
 
-## Licence
+The first standalone milestone intentionally uses a debug APK. A separately signed release build should be configured only after the app has been tested on real devices and a release keystore is set up safely in GitHub Secrets.
 
-[GPLv3](LICENSE), with the additional condition in [NOTICE](NOTICE). Built from the [Morphe patches template](https://github.com/MorpheApp/morphe-patches-template). Video playback uses AndroidX Media3 (Apache 2.0).
+## Project layout
 
-This project is not affiliated with or endorsed by Google, YouTube, Morphe, Stremio or Nuvio. Their names are used only to describe compatibility.
+- `app/` — standalone Android application, manifest, launcher icon and host-independent adapters.
+- `morphe-patch/extensions/stremio/` — original reusable Stremio UI, client, stores, poster loader and Media3 player sources.
+- `morphe-patch/patches/` — original Morphe bytecode/resource patch, retained for reference but excluded from the standalone build.
+- `.github/workflows/android-build.yml` — standalone APK build workflow.
+
+## Migration notes
+
+The first port keeps the existing activity and player implementation to reduce regression risk. The old internal class name `YouTubeStyledPlayerActivity` remains for now, but the standalone manifest launches it directly and it no longer uses YouTube runtime resources.
+
+The standalone UI bridge deliberately returns no YouTube drawables. Existing screens use their text fallback controls and standalone theme palette. Visual polish, accessibility review, app icon refinement, performance testing and a Media3 upgrade are follow-up work after the first successful device build.
