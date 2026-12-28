@@ -34,7 +34,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDir(generatedLegacySources)
+            java.srcDir(generatedLegacySources.get().asFile)
         }
     }
 
