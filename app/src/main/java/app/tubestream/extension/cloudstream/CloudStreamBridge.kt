@@ -571,7 +571,7 @@ object CloudStreamBridge {
                         val listBody = fetchText(listUrl) ?: return@listLoop
                         val pluginArray = JSONArray(listBody)
                         parsePluginArray(pluginArray, repoUrl, listUrl).forEach { entry ->
-                            allPlugins["${entry.optString(\"internalName\")}@${entry.optString(\"repositoryUrl\")}"] = entry
+                            allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
                         }
                     }
                 }
