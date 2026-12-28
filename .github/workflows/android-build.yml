@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [ standalone-app ]
+    branches: [ standalone-app, feature/cloudstream-extension-bridge ]
     paths:
       - 'app/**'
       - 'morphe-patch/extensions/stremio/**'
@@ -20,7 +20,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Check out source
@@ -48,7 +48,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.6.0'
+          gradle-version: '8.13'
 
       - name: Build standalone debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
