@@ -8,9 +8,7 @@ import android.content.res.AssetManager
 import android.content.res.Resources
 import android.util.Log
 import com.lagradost.cloudstream3.APIHolder
-import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
-import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.Plugin
@@ -24,7 +22,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -595,8 +592,8 @@ object CloudStreamBridge {
                 .put("apiVersion", raw.optInt("apiVersion", 1))
                 .put("repositoryUrl", repoUrl)
                 .put("downloadUrl", resolveUrl(listUrl, relative))
-                .put("iconUrl", raw.optString("iconUrl").ifBlank { JSONObject.NULL })
-                .put("fileHash", raw.optString("fileHash").ifBlank { JSONObject.NULL }))
+                .put("iconUrl", raw.optString("iconUrl").let { if (it.isBlank()) JSONObject.NULL else it })
+                .put("fileHash", raw.optString("fileHash").let { if (it.isBlank()) JSONObject.NULL else it }))
         }
         return result
     }
