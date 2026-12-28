@@ -2462,7 +2462,9 @@ public final class StremioActivity extends Activity {
             meta.put("type", "series".equalsIgnoreCase(result.getMediaType()) ? "series" : "movie");
             meta.put("name", result.getTitle() != null ? result.getTitle() : "Untitled");
             meta.put("poster", result.getPosterUrl() != null ? result.getPosterUrl() : "");
-            if (result.getYear() != null) meta.put("releaseInfo", String.valueOf(result.getYear()));
+            String providerLabel = "CloudStream · " + (result.getProviderName() != null ? result.getProviderName() : "provider");
+            meta.put("releaseInfo", result.getYear() != null
+                ? result.getYear() + " · " + providerLabel : providerLabel);
             meta.put("_cloudstream", true);
             meta.put("_cs_provider_id", result.getProviderId());
             meta.put("_cs_provider_name", result.getProviderName());
@@ -4698,30 +4700,36 @@ public final class StremioActivity extends Activity {
                 row.addView(info, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                if (extension.getInstalled()) {
+                boolean updateAvailable = extension.getInstalled()
+                    && extension.getInstalledVersion() != null
+                    && extension.getVersion() > extension.getInstalledVersion();
+                if (extension.getInstalled() && !updateAvailable) {
                     TextView installed = label(extension.getEnabled() ? "Installed" : "Paused", 10, true, textSecondary);
                     row.addView(installed);
                 } else {
-                    Button install = flatButton("Install", accentColor);
+                    String actionLabel = updateAvailable ? "Update" : "Install";
+                    Button install = flatButton(actionLabel, accentColor);
                     install.setTextSize(11f);
                     install.setOnClickListener(v -> new AlertDialog.Builder(this)
-                        .setTitle("Install third-party extension?")
+                        .setTitle(updateAvailable ? "Update extension?" : "Install third-party extension?")
                         .setMessage(
-                            "This .cs3 extension contains executable code and will run inside TubeStream. " +
+                            "This .cs3 package contains executable code and will run inside TubeStream. " +
                             "It is not sandboxed and may access data and permissions available to the app, " +
                             "including network access. Only continue when you trust this repository and its maintainers. " +
                             "The package structure and any published SHA-256 hash will be checked, but that does not prove the code is safe."
                         )
-                        .setPositiveButton("Install anyway", (d, w) -> {
+                        .setPositiveButton(updateAvailable ? "Update anyway" : "Install anyway", (d, w) -> {
                             if (cloudStreamBusy) return;
                             cloudStreamBusy = true;
-                            cloudStreamStatusMessage = "Installing " + extension.getName() + "...";
+                            cloudStreamStatusMessage = (updateAvailable ? "Updating " : "Installing ") + extension.getName() + "...";
                             renderActiveTab();
                             safeExec(() -> {
                                 String result;
                                 try { result = CloudStreamBridge.installExtension(extension.getInternalName()); }
-                                catch (Throwable t) { result = "Installation failed: " + t.getMessage(); }
-                                final String message = result;
+                                catch (Throwable t) { result = (updateAvailable ? "Update failed: " : "Installation failed: ") + t.getMessage(); }
+                                final String message = updateAvailable
+                                    ? result + " Restart TubeStream to load the updated code."
+                                    : result;
                                 main.post(() -> {
                                     cloudStreamBusy = false;
                                     cloudStreamStatusMessage = message;
