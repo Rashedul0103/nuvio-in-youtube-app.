@@ -11,7 +11,7 @@ on:
       - 'gradle.properties'
       - '.github/workflows/android-build.yml'
   pull_request:
-    branches: [ standalone-app ]
+    branches: [ main, standalone-app ]
   workflow_dispatch:
 
 permissions:
