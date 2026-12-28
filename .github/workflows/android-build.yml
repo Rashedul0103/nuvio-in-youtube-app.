@@ -2,17 +2,14 @@ name: Android APK
 
 on:
   push:
-    branches: [ main, standalone-app ]
-    paths:
-      - 'app/**'
-      - 'morphe-patch/extensions/stremio/**'
-      - 'settings.gradle.kts'
-      - 'build.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/android-build.yml'
+    tags-ignore:
+      - 'build-*'
   pull_request:
-    branches: [ main, standalone-app ]
   workflow_dispatch:
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,10 +18,31 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      short_sha: ${{ steps.meta.outputs.short_sha }}
+      apk_name: ${{ steps.meta.outputs.apk_name }}
 
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Read app version metadata
+        id: meta
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [ -z "${VERSION_NAME}" ]; then
+            VERSION_NAME="1.0.0"
+          fi
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          APK_NAME="TubeStream-v${VERSION_NAME}-${SHORT_SHA}.apk"
+          echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "short_sha=${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -53,10 +71,71 @@ jobs:
       - name: Build standalone debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Upload APK
+      - name: Prepare versioned APK and checksum
+        shell: bash
+        env:
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${APK_NAME}"
+          (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TubeStream-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: TubeStream-apk
+          path: dist/*
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TubeStream-apk
+          path: dist
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_NUMBER: ${{ github.run_number }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          SHORT_SHA: ${{ needs.build.outputs.short_sha }}
+          APK_NAME: ${{ needs.build.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          TAG="build-${RUN_NUMBER}-${SHORT_SHA}"
+          TITLE="TubeStream v${VERSION_NAME} (Build #${RUN_NUMBER} · ${SHORT_SHA})"
+          NOTES="Automated APK build from branch \`${REF_NAME}\` at commit \`${SHORT_SHA}\`."
+          LATEST_FLAG="--latest"
+          if [ -n "${DEFAULT_BRANCH}" ] && [ "${REF_NAME}" != "${DEFAULT_BRANCH}" ]; then
+            LATEST_FLAG="--latest=false"
+          fi
+
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "dist/${APK_NAME}" "dist/${APK_NAME}.sha256" \
+              --repo "${REPO}" --clobber
+          else
+            gh release create "${TAG}" "dist/${APK_NAME}" "dist/${APK_NAME}.sha256" \
+              --repo "${REPO}" \
+              --target "${COMMIT_SHA}" \
+              --title "${TITLE}" \
+              --notes "${NOTES}" \
+              --generate-notes \
+              "${LATEST_FLAG}"
+          fi
+
