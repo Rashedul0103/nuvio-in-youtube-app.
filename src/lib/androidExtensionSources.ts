@@ -154,5 +154,29 @@ export function buildAndroidExtensionSources(
       summary: 'Tracks failed playback sources per video and caps automatic fallback attempts.',
       content: applyPackage(ANDROID_SOURCES_SNAPSHOT['SourceFallback.java'], pkg),
     },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/CloudstreamTitleMatcher.java`,
+      language: 'java',
+      summary: 'CNCVerse-style title normalization, F1/year/type match scoring, and synthetic cs: ID encoder/decoder.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['CloudstreamTitleMatcher.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/CloudstreamRepoStore.java`,
+      language: 'java',
+      summary: 'Private store for Cloudstream repo subscriptions, plugin toggles, consent tracking, and binary-free export.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['CloudstreamRepoStore.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/CloudstreamIdMapStore.java`,
+      language: 'java',
+      summary: 'Persistent bounded Stremio-to-Cloudstream ID lookup map with manual overrides and 7-day TTL.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['CloudstreamIdMapStore.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/CloudstreamBridge.java`,
+      language: 'java',
+      summary: 'Embedded in-process bridge syncing repo.json/plugins.json, synthesizing a virtual Stremio manifest, and caching .cs3 packages safely.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['CloudstreamBridge.java'], pkg),
+    },
   ];
 }

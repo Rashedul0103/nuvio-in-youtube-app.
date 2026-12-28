@@ -187,7 +187,9 @@ public final class AddonStore {
 
     public static String normalizeManifestUrl(String raw) {
         if (raw == null) return "";
-        String trimmed = raw.trim().replaceFirst("^stremio://", "https://");
+        String candidate = raw.trim();
+        if (CloudstreamBridge.isVirtualManifestUrl(candidate)) return CloudstreamBridge.VIRTUAL_MANIFEST_URL;
+        String trimmed = candidate.replaceFirst("^stremio://", "https://");
         if (trimmed.isEmpty()) return "";
         if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) return "";
         int qIdx = trimmed.indexOf('?');

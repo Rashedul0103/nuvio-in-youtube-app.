@@ -8,6 +8,10 @@ import type {
   StremioStreamItem,
   StremioSubtitleTrack,
 } from '../types/stremio';
+import { VIRTUAL_BRIDGE_MANIFEST_URL } from './cloudstreamBridge';
+
+const CS_WEB_RUNTIME_MSG =
+  'Cloudstream .cs3 bytecode execution requires the standalone Android app. Use Refine match in Details to inspect title-to-ID mapping.';
 
 export const PUBLIC_SUGGESTED_ADDONS = [
   {
@@ -246,6 +250,13 @@ export async function fetchCatalogWithCache(
 }
 
 export async function testAddonConnection(addon: InstalledAddon): Promise<{ ok: boolean; latencyMs: number; message: string }> {
+  if (addon.manifestUrl === VIRTUAL_BRIDGE_MANIFEST_URL) {
+    return {
+      ok: true,
+      latencyMs: 0,
+      message: `Embedded bridge ready (${addon.manifest.catalogs?.length ?? 0} catalogs)`,
+    };
+  }
   const start = Date.now();
   try {
     const manifest = await fetchJsonViaProxy<StremioManifest>(addon.manifestUrl);
@@ -268,6 +279,9 @@ export async function fetchCatalog(
   catalog: StremioCatalogDef,
   options?: { genre?: string; search?: string; skip?: number }
 ): Promise<StremioMetaPreview[]> {
+  if (addon.manifestUrl === VIRTUAL_BRIDGE_MANIFEST_URL) {
+    throw new Error(CS_WEB_RUNTIME_MSG);
+  }
   const extra = encodeExtra({
     genre: options?.genre,
     search: options?.search,
@@ -293,6 +307,12 @@ export async function fetchMetaFromAddons(
   const errors: string[] = [];
 
   for (const addon of candidates) {
+    if (addon.manifestUrl === VIRTUAL_BRIDGE_MANIFEST_URL) {
+      if (id.startsWith('cs:')) {
+        errors.push(`${addon.manifest.name}: ${CS_WEB_RUNTIME_MSG}`);
+      }
+      continue;
+    }
     try {
       const path = `meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
       const data = await fetchJsonViaProxy<{ meta?: StremioMetaDetail }>(
@@ -496,6 +516,13 @@ export async function fetchStreamsFromAddons(
 
   await Promise.all(
     candidates.map(async (addon) => {
+      if (addon.manifestUrl === VIRTUAL_BRIDGE_MANIFEST_URL) {
+        addonErrors.push({
+          addonName: addon.manifest.name,
+          message: CS_WEB_RUNTIME_MSG,
+        });
+        return;
+      }
       try {
         const path = `stream/${encodeURIComponent(type)}/${encodeURIComponent(videoId)}.json`;
         const data = await fetchJsonViaProxy<{ streams?: StremioStreamItem[] }>(
@@ -574,6 +601,9 @@ export async function fetchSubtitlesFromAddons(
 
   await Promise.all(
     candidates.map(async (addon) => {
+      if (addon.manifestUrl === VIRTUAL_BRIDGE_MANIFEST_URL) {
+        return;
+      }
       try {
         const path = `subtitles/${encodeURIComponent(type)}/${encodeURIComponent(videoId)}.json`;
         const data = await fetchJsonViaProxy<{

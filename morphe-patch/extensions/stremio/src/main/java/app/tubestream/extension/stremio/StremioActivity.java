@@ -70,6 +70,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionService;
@@ -4331,22 +4332,66 @@ public final class StremioActivity extends Activity {
             renderActiveTab();
             safeExec(() -> {
                 StremioClient.Result<JSONObject> res = client.fetchManifest(raw);
-                main.post(() -> {
-                    addonInstalling = false;
-                    if (isFinishing() || isDestroyed()) return;
-                    if (res.error != null || res.data == null) {
-                        addonInstallError = res.error != null ? res.error : "Invalid manifest URL or unreachable addon.";
+                if (res.error == null && res.data != null) {
+                    final String installedName = res.data.optString("name", "Addon");
+                    main.post(() -> {
+                        addonInstalling = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        addonStore.addManifestUrl(raw);
+                        addonDraftUrl = "";
+                        addonInstallError = "";
+                        Toast.makeText(this, "Installed " + installedName, Toast.LENGTH_SHORT).show();
+                        reloadAddonsAndRender();
+                    });
+                    return;
+                }
+
+                String rawLower = raw.toLowerCase(Locale.US);
+                String errLower = res.error != null ? res.error.toLowerCase(Locale.US) : "";
+                if (rawLower.contains("cncverse.dpdns.org") && errLower.contains("profile_required")) {
+                    main.post(() -> {
+                        addonInstalling = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        addonInstallError = "CNCVerse requires a profile-specific manifest URL from cncverse.dpdns.org, or tap Quick add · CNC Repo below.";
                         if ("settings".equals(activeTab) && "addons".equals(settingsPage)) {
                             renderActiveTab();
                         }
+                    });
+                    return;
+                }
+
+                CloudstreamBridge bridge = new CloudstreamBridge(this);
+                boolean looksLikeRepo = rawLower.contains("plugins.json")
+                    || rawLower.contains("repo.json")
+                    || rawLower.contains("cnc.json")
+                    || (bridge.getRepoStore().hasUserConsent() && !rawLower.endsWith("/manifest.json"));
+                if (looksLikeRepo && bridge.getRepoStore().hasUserConsent()) {
+                    StremioClient.Result<JSONObject> csRes = bridge.syncRepository(raw);
+                    if (csRes.error == null && csRes.data != null) {
+                        bridge.syncVirtualAddonRegistration(addonStore);
+                        final String repoName = csRes.data.optString("name", "Repository");
+                        JSONArray pArr = csRes.data.optJSONArray("plugins");
+                        final int pCount = pArr != null ? pArr.length() : 0;
+                        main.post(() -> {
+                            addonInstalling = false;
+                            if (isFinishing() || isDestroyed()) return;
+                            addonDraftUrl = "";
+                            addonInstallError = "";
+                            Toast.makeText(this, "Synced Cloudstream repo " + repoName + " (" + pCount + " plugins)", Toast.LENGTH_SHORT).show();
+                            reloadAddonsAndRender();
+                        });
                         return;
                     }
-                    String installedName = res.data.optString("name", "Addon");
-                    addonStore.addManifestUrl(raw);
-                    addonDraftUrl = "";
-                    addonInstallError = "";
-                    Toast.makeText(this, "Installed " + installedName, Toast.LENGTH_SHORT).show();
-                    reloadAddonsAndRender();
+                }
+
+                final String finalErr = res.error != null ? res.error : "Invalid manifest URL or unreachable addon.";
+                main.post(() -> {
+                    addonInstalling = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    addonInstallError = finalErr;
+                    if ("settings".equals(activeTab) && "addons".equals(settingsPage)) {
+                        renderActiveTab();
+                    }
                 });
             });
         });
@@ -4472,6 +4517,334 @@ public final class StremioActivity extends Activity {
             addonCard.addView(btnScroll);
         }
         bodyContainer.addView(addonCard);
+        renderCloudstreamBridgeSection();
+    }
+
+    private void renderCloudstreamBridgeSection() {
+        final CloudstreamBridge bridge = new CloudstreamBridge(this);
+        final CloudstreamRepoStore csStore = bridge.getRepoStore();
+        final CloudstreamIdMapStore mapStore = bridge.getIdMapStore();
+        final JSONArray repos = csStore.loadReposJson();
+        final int enabledCount = csStore.getEnabledPlugins().size();
+
+        bodyContainer.addView(sectionHeader("Cloudstream Bridge"));
+        LinearLayout csCard = settingsCard();
+        csCard.addView(label(
+            "Embedded CNCVerse-style bridge · " + enabledCount + " enabled · " + mapStore.count() + " mapped",
+            11, false, textSecondary
+        ));
+        csCard.addView(spacer(6));
+
+        if (!csStore.hasUserConsent()) {
+            csCard.addView(label(
+                "Third-party Cloudstream repositories supply external .cs3 packages. Review repository sources before enabling them.",
+                11, false, textSecondary
+            ));
+            csCard.addView(spacer(8));
+            Button consentBtn = primaryRoundedButton("Understand and enable bridge");
+            consentBtn.setOnClickListener(v -> {
+                csStore.setUserConsent(true);
+                renderActiveTab();
+            });
+            csCard.addView(consentBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+            bodyContainer.addView(csCard);
+            return;
+        }
+
+        final EditText repoInput = new EditText(this);
+        repoInput.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
+        repoInput.setHint("https://.../repo.json or plugins.json");
+        repoInput.setSingleLine(true);
+        repoInput.setTextSize(13f);
+        repoInput.setTextColor(textPrimary);
+        repoInput.setHintTextColor(textSecondary);
+        repoInput.setBackground(roundedBg(bgColor, 10, dividerColor, 1));
+        repoInput.setPadding(dp(12), dp(9), dp(12), dp(9));
+        csCard.addView(repoInput);
+        csCard.addView(spacer(8));
+
+        final String defaultCncRepoUrl =
+            "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json";
+        boolean hasCncRepo = false;
+        for (int i = 0; i < repos.length(); i++) {
+            JSONObject r = repos.optJSONObject(i);
+            if (r != null && defaultCncRepoUrl.equalsIgnoreCase(r.optString("repoUrl", "").trim())) {
+                hasCncRepo = true;
+                break;
+            }
+        }
+
+        Button addRepoBtn = primaryRoundedButton("Add Cloudstream repository");
+        addRepoBtn.setOnClickListener(v -> {
+            String raw = repoInput.getText().toString().trim();
+            if (raw.isEmpty()) {
+                Toast.makeText(this, "Paste a repo.json or plugins.json URL first.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (raw.toLowerCase(Locale.US).contains("cncverse.dpdns.org") && raw.toLowerCase(Locale.US).contains("manifest.json")) {
+                Toast.makeText(this, "Paste a profile-specific CNCVerse manifest URL in Addons above, or tap Quick add · CNC Repo.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            addRepoBtn.setEnabled(false);
+            addRepoBtn.setText("Syncing repository...");
+            hideKeyboard(repoInput);
+            safeExec(() -> {
+                StremioClient.Result<JSONObject> res = bridge.syncRepository(raw);
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    addRepoBtn.setEnabled(true);
+                    addRepoBtn.setText("Add Cloudstream repository");
+                    if (res.error != null || res.data == null) {
+                        Toast.makeText(this, res.error != null ? res.error : "Sync failed.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String rName = res.data.optString("name", "Repository");
+                    JSONArray pArr = res.data.optJSONArray("plugins");
+                    int count = pArr != null ? pArr.length() : 0;
+                    Toast.makeText(this, "Synced " + rName + " (" + count + " plugins)", Toast.LENGTH_SHORT).show();
+                    renderActiveTab();
+                });
+            });
+        });
+        csCard.addView(addRepoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        if (!hasCncRepo) {
+            csCard.addView(spacer(6));
+            Button quickCncBtn = outlineButton("Quick add · CNC Repo (All Languages)");
+            quickCncBtn.setOnClickListener(v -> {
+                quickCncBtn.setEnabled(false);
+                quickCncBtn.setText("Syncing CNC Repo...");
+                safeExec(() -> {
+                    StremioClient.Result<JSONObject> res = bridge.syncRepository(defaultCncRepoUrl);
+                    main.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        quickCncBtn.setEnabled(true);
+                        quickCncBtn.setText("Quick add · CNC Repo (All Languages)");
+                        if (res.error != null || res.data == null) {
+                            Toast.makeText(this, res.error != null ? res.error : "CNC Repo sync failed.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        JSONArray pArr = res.data.optJSONArray("plugins");
+                        int count = pArr != null ? pArr.length() : 0;
+                        Toast.makeText(this, "Synced CNC Repo (" + count + " plugins)", Toast.LENGTH_SHORT).show();
+                        renderActiveTab();
+                    });
+                });
+            });
+            csCard.addView(quickCncBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+        }
+
+        for (int i = 0; i < repos.length(); i++) {
+            final JSONObject repo = repos.optJSONObject(i);
+            if (repo == null) continue;
+            final String repoId = repo.optString("id", "");
+            final String repoName = repo.optString("name", "Repository");
+            final String repoUrl = repo.optString("repoUrl", "");
+            final JSONArray plugins = repo.optJSONArray("plugins");
+            final int totalPlugins = plugins != null ? plugins.length() : 0;
+
+            csCard.addView(spacer(8));
+            csCard.addView(divider());
+            csCard.addView(spacer(8));
+
+            csCard.addView(label(repoName, 13, true, textPrimary));
+            csCard.addView(label(totalPlugins + " plugins · " + AddonStore.redactForDisplay(repoUrl), 10, false, textSecondary));
+            csCard.addView(spacer(4));
+
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button manageBtn = flatButton("Toggle plugins", accentColor);
+            manageBtn.setOnClickListener(v -> showCloudstreamPluginsDialog(csStore, repo));
+            actions.addView(manageBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+
+            Button refreshBtn = flatButton("Refresh", textSecondary);
+            refreshBtn.setOnClickListener(v -> safeExec(() -> {
+                StremioClient.Result<JSONObject> res = bridge.syncRepository(repoUrl);
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, res.error == null ? "Refreshed " + repoName : res.error, Toast.LENGTH_SHORT).show();
+                    renderActiveTab();
+                });
+            }));
+            actions.addView(refreshBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+
+            Button removeRepoBtn = flatButton("Remove", accentColor);
+            removeRepoBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Remove repository?")
+                .setMessage("Remove \"" + repoName + "\" and its plugin toggles?")
+                .setPositiveButton("Remove", (d, w) -> {
+                    csStore.removeRepo(repoId);
+                    bridge.syncVirtualAddonRegistration(addonStore);
+                    reloadAddonsAndRender();
+                })
+                .setNegativeButton("Cancel", null)
+                .show());
+            actions.addView(removeRepoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+            csCard.addView(actions);
+        }
+
+        csCard.addView(spacer(6));
+        LinearLayout utilRow = new LinearLayout(this);
+        utilRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button manifestBtn = flatButton("Virtual manifest", textSecondary);
+        manifestBtn.setOnClickListener(v -> {
+            final String json = bridge.buildVirtualManifest().toString();
+            new AlertDialog.Builder(this)
+                .setTitle("Cloudstream Bridge Manifest")
+                .setMessage(json)
+                .setNeutralButton("Copy JSON", (d, w) -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("Cloudstream Bridge Manifest", json));
+                            Toast.makeText(this, "Copied virtual manifest JSON", Toast.LENGTH_SHORT).show();
+                        }
+                    } catch (Throwable ignored) {}
+                })
+                .setPositiveButton("Close", null)
+                .show();
+        });
+        utilRow.addView(manifestBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+
+        Button copyJsonBtn = flatButton("Copy JSON", textSecondary);
+        copyJsonBtn.setOnClickListener(v -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Cloudstream Bridge Manifest", bridge.buildVirtualManifest().toString()));
+                    Toast.makeText(this, "Copied virtual manifest JSON", Toast.LENGTH_SHORT).show();
+                }
+            } catch (Throwable ignored) {}
+        });
+        utilRow.addView(copyJsonBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+
+        if (mapStore.count() > 0) {
+            Button clearMapBtn = flatButton("Clear ID map", textSecondary);
+            clearMapBtn.setOnClickListener(v -> {
+                mapStore.clear();
+                Toast.makeText(this, "Cleared ID mapping cache", Toast.LENGTH_SHORT).show();
+                renderActiveTab();
+            });
+            utilRow.addView(clearMapBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        }
+        csCard.addView(utilRow);
+        bodyContainer.addView(csCard);
+    }
+
+    private void showCloudstreamRefineMatchDialog(DetailsPageState st) {
+        final CloudstreamBridge bridge = new CloudstreamBridge(this);
+        final List<JSONObject> enabled = bridge.getRepoStore().getEnabledPlugins();
+        if (enabled.isEmpty()) {
+            Toast.makeText(this, "Enable a Cloudstream plugin in Addons & Sources first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final CloudstreamIdMapStore mapStore = bridge.getIdMapStore();
+        final String[] names = new String[enabled.size()];
+        for (int i = 0; i < enabled.size(); i++) {
+            JSONObject p = enabled.get(i);
+            String pId = p.optString("pluginId", "");
+            JSONObject existing = mapStore.getMapping(st.metaId, pId);
+            String tag = existing != null
+                ? (existing.optBoolean("userOverride", false) ? " · pinned" : " · mapped")
+                : "";
+            names[i] = p.optString("name", "Plugin") + tag;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("Refine match · " + st.title)
+            .setItems(names, (d, which) -> showCloudstreamRefinePluginDialog(st, enabled.get(which), mapStore))
+            .setNegativeButton("Close", null)
+            .show();
+    }
+
+    private void showCloudstreamRefinePluginDialog(DetailsPageState st, JSONObject plugin, CloudstreamIdMapStore mapStore) {
+        final String pluginId = plugin.optString("pluginId", "");
+        final String pluginName = plugin.optString("name", "Plugin");
+        final JSONObject existing = mapStore.getMapping(st.metaId, pluginId);
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(20), dp(10), dp(20), dp(4));
+
+        String initialQuery = existing != null && !existing.optString("queryUsed", "").isEmpty()
+            ? existing.optString("queryUsed", st.title)
+            : st.title;
+        String statusText = existing != null
+            ? "Current: " + existing.optString("matchedTitle", "") + (existing.optBoolean("userOverride", false) ? " (pinned)" : " (auto)")
+            : "No saved mapping yet · ID " + st.metaId;
+        container.addView(label(statusText, 11, false, textSecondary));
+        container.addView(spacer(8));
+
+        final EditText queryInput = new EditText(this);
+        queryInput.setSingleLine(true);
+        queryInput.setHint("Alternate title for Cloudstream search");
+        queryInput.setText(initialQuery);
+        queryInput.setTextColor(textPrimary);
+        queryInput.setHintTextColor(textSecondary);
+        queryInput.setTextSize(13f);
+        queryInput.setBackground(roundedBg(bgColor, 8, dividerColor, 1));
+        queryInput.setPadding(dp(10), dp(8), dp(10), dp(8));
+        container.addView(queryInput);
+
+        container.addView(spacer(6));
+        container.addView(label(
+            "Saves a pinned title override for this plugin. Note: live .cs3 Kotlin bytecode execution is not bundled in this APK.",
+            10, false, textSecondary
+        ));
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle(pluginName)
+            .setView(container)
+            .setPositiveButton("Pin title", (d, w) -> {
+                String q = queryInput.getText().toString().trim();
+                if (q.isEmpty()) q = st.title;
+                String norm = CloudstreamTitleMatcher.normalizeTitle(q);
+                String ref = "manual:" + (norm.isEmpty() ? st.metaId : norm.replace(' ', '-'));
+                mapStore.saveMapping(
+                    st.metaId, pluginId, pluginName,
+                    ref, q, st.year != null ? st.year : "",
+                    st.type != null ? st.type : "movie",
+                    100, true, q
+                );
+                Toast.makeText(this, "Pinned \"" + q + "\" for " + pluginName, Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton("Cancel", null);
+        if (existing != null) {
+            builder.setNeutralButton("Reset", (d, w) -> {
+                mapStore.removeMapping(st.metaId, pluginId);
+                Toast.makeText(this, "Reset mapping for " + pluginName, Toast.LENGTH_SHORT).show();
+            });
+        }
+        builder.show();
+    }
+
+    private void showCloudstreamPluginsDialog(CloudstreamRepoStore csStore, JSONObject repo) {
+        final String repoId = repo.optString("id", "");
+        final JSONArray plugins = repo.optJSONArray("plugins");
+        if (plugins == null || plugins.length() == 0) {
+            Toast.makeText(this, "No plugins discovered in this repository.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] labels = new String[plugins.length()];
+        final String[] pluginIds = new String[plugins.length()];
+        final boolean[] checked = new boolean[plugins.length()];
+        for (int i = 0; i < plugins.length(); i++) {
+            JSONObject p = plugins.optJSONObject(i);
+            labels[i] = p != null ? p.optString("name", "Plugin") + " (" + p.optString("language", "multi") + ")" : "Plugin";
+            pluginIds[i] = p != null ? p.optString("pluginId", "") : "";
+            checked[i] = p != null && p.optBoolean("enabled", false);
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(repo.optString("name", "Plugins"))
+            .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                if (!pluginIds[which].isEmpty()) {
+                    csStore.setPluginEnabled(repoId, pluginIds[which], isChecked);
+                }
+            })
+            .setPositiveButton("Done", (d, w) -> {
+                new CloudstreamBridge(this).syncVirtualAddonRegistration(addonStore);
+                reloadAddonsAndRender();
+            })
+            .show();
     }
 
     private void renderDataPage() {
@@ -6428,8 +6801,15 @@ public final class StremioActivity extends Activity {
             libraryStore.setWatched(st.metaId, next);
             refreshDetailsActionRow(st);
         });
-        btns.addView(watchMarkBtn, marginRight(34, 0));
+        boolean hasEnabledCs = !CloudstreamRepoStore.getInstance(this).getEnabledPlugins().isEmpty();
+        btns.addView(watchMarkBtn, marginRight(34, hasEnabledCs ? 8 : 0));
         st.watchMarkBtn = watchMarkBtn;
+
+        if (hasEnabledCs) {
+            Button refineCsBtn = outlineButton("Refine match");
+            refineCsBtn.setOnClickListener(v -> showCloudstreamRefineMatchDialog(st));
+            btns.addView(refineCsBtn, marginRight(34, 0));
+        }
 
         actionScroll.addView(btns);
         content.addView(actionScroll);

@@ -59,7 +59,7 @@ function isPrivateIp(ip: string): boolean {
 }
 type PublicAddress = { address: string; family: 4 | 6 };
 async function resolvePublicAddress(hostname: string): Promise<PublicAddress> {
-  const host = hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const family = net.isIP(host);
   if (family) {
     if (isPrivateIp(host)) throw new Error('Private or reserved IP addresses are blocked by the proxy.');
@@ -99,7 +99,7 @@ async function resolvePublicAddressWithSignal(hostname: string, signal: AbortSig
 
 async function fetchPinned(target: URL, headers: Record<string, string>, signal: AbortSignal): Promise<Response> {
   const pinned = await resolvePublicAddressWithSignal(target.hostname, signal);
-  const hostname = target.hostname.replace(/^\\[|\\]$/g, '');
+  const hostname = target.hostname.replace(/^\[|\]$/g, '');
   const transport = target.protocol === 'https:' ? https : http;
   return new Promise<Response>((resolve, reject) => {
     const lookup = ((
@@ -388,6 +388,214 @@ async function startServer() {
       });
     } finally {
       clearTimeout(timer);
+    }
+  });
+
+  // Safe Cloudstream repository & plugin-list discovery endpoint.
+  // Reuses DNS-pinned SSRF checks, redirect validation, timeouts, and size limits.
+  app.post('/api/cloudstream/repo', async (req, res) => {
+    const rawUrl = req.body?.url;
+    let targetUrl: URL;
+    try {
+      targetUrl = await validateExternalUrl(rawUrl);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Invalid repository URL.',
+      });
+      return;
+    }
+
+    const MAX_PLUGIN_LISTS = 8;
+    const MAX_PLUGINS = 400;
+    const USER_AGENT = 'TubeStream-CloudstreamBridge/1.0';
+
+    const sanitizeStr = (v: unknown, maxLen = 280): string | undefined => {
+      if (typeof v !== 'string') return undefined;
+      const trimmed = v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+      return trimmed ? trimmed.slice(0, maxLen) : undefined;
+    };
+
+    const sanitizeHttpUrl = (v: unknown, base?: URL): string | undefined => {
+      if (typeof v !== 'string' || !v.trim()) return undefined;
+      try {
+        const resolved = base ? new URL(v.trim(), base) : new URL(v.trim());
+        if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') return undefined;
+        if (resolved.username || resolved.password) return undefined;
+        return resolved.toString();
+      } catch {
+        return undefined;
+      }
+    };
+
+    const fetchJsonSafe = async (url: URL): Promise<unknown> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      try {
+        const upstream = await fetchWithValidatedRedirects(
+          url,
+          { Accept: 'application/json', 'User-Agent': USER_AGENT },
+          controller.signal
+        );
+        if (!upstream.ok) {
+          await upstream.body?.cancel().catch(() => {});
+          throw new Error(`Remote server returned HTTP ${upstream.status}`);
+        }
+        const text = await readLimitedText(upstream, MAX_JSON_BYTES);
+        return JSON.parse(text);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const normalizePluginItem = (raw: unknown, baseUrl: URL) => {
+      if (!raw || typeof raw !== 'object') return null;
+      const obj = raw as Record<string, unknown>;
+      const name = sanitizeStr(obj.name ?? obj.internalName, 120);
+      const internalName = sanitizeStr(obj.internalName ?? obj.name, 120);
+      if (!name || !internalName) return null;
+      const rawAuthors = Array.isArray(obj.authors) ? obj.authors : [];
+      const authors = rawAuthors
+        .map((a) => sanitizeStr(a, 60))
+        .filter((a): a is string => Boolean(a))
+        .slice(0, 6);
+      const rawTvTypes = Array.isArray(obj.tvTypes) ? obj.tvTypes : [];
+      const tvTypes = rawTvTypes
+        .map((t) => sanitizeStr(t, 40))
+        .filter((t): t is string => Boolean(t))
+        .slice(0, 8);
+      const rawVersion = obj.version;
+      const version =
+        typeof rawVersion === 'number' || typeof rawVersion === 'string'
+          ? String(rawVersion).slice(0, 24)
+          : '1';
+      return {
+        name,
+        internalName,
+        version,
+        description: sanitizeStr(obj.description, 400),
+        authors,
+        language: sanitizeStr(obj.language, 24),
+        tvTypes: tvTypes.length > 0 ? tvTypes : ['Movie', 'TvSeries'],
+        url: sanitizeHttpUrl(obj.url, baseUrl),
+        iconUrl: sanitizeHttpUrl(obj.iconUrl, baseUrl),
+        status: typeof obj.status === 'number' && Number.isFinite(obj.status) ? obj.status : undefined,
+        fileSize: typeof obj.fileSize === 'number' && Number.isFinite(obj.fileSize) && obj.fileSize > 0 ? obj.fileSize : undefined,
+      };
+    };
+
+    try {
+      const rootPayload = await fetchJsonSafe(targetUrl);
+      const warnings: string[] = [];
+      let repoName = targetUrl.hostname.replace(/^www\./, '');
+      let repoDescription: string | undefined;
+      let repoIconUrl: string | undefined;
+      let manifestVersion: number | undefined;
+      const pluginLists: string[] = [];
+      const plugins: Array<NonNullable<ReturnType<typeof normalizePluginItem>>> = [];
+      const seenInternalNames = new Set<string>();
+
+      const pushPlugin = (item: ReturnType<typeof normalizePluginItem>) => {
+        if (!item || plugins.length >= MAX_PLUGINS) return;
+        const key = item.internalName.toLowerCase();
+        if (seenInternalNames.has(key)) return;
+        seenInternalNames.add(key);
+        plugins.push(item);
+      };
+
+      if (Array.isArray(rootPayload)) {
+        // Direct plugins.json list URL
+        pluginLists.push(targetUrl.toString());
+        for (const entry of rootPayload) {
+          pushPlugin(normalizePluginItem(entry, targetUrl));
+        }
+      } else if (rootPayload && typeof rootPayload === 'object') {
+        const repoObj = rootPayload as Record<string, unknown>;
+        repoName = sanitizeStr(repoObj.name, 120) || repoName;
+        repoDescription = sanitizeStr(repoObj.description, 400);
+        repoIconUrl = sanitizeHttpUrl(repoObj.iconUrl, targetUrl);
+        if (typeof repoObj.manifestVersion === 'number' && Number.isFinite(repoObj.manifestVersion)) {
+          manifestVersion = repoObj.manifestVersion;
+        }
+
+        if (Array.isArray(repoObj.plugins)) {
+          for (const entry of repoObj.plugins) {
+            pushPlugin(normalizePluginItem(entry, targetUrl));
+          }
+        }
+
+        const rawLists = Array.isArray(repoObj.pluginLists) ? repoObj.pluginLists : [];
+        const uniqueLists: string[] = [];
+        for (const item of rawLists) {
+          const listUrl = sanitizeHttpUrl(item, targetUrl);
+          if (listUrl && !uniqueLists.includes(listUrl)) {
+            uniqueLists.push(listUrl);
+          }
+          if (uniqueLists.length >= MAX_PLUGIN_LISTS) break;
+        }
+        pluginLists.push(...uniqueLists);
+
+        if (rawLists.length > MAX_PLUGIN_LISTS) {
+          warnings.push(`Only the first ${MAX_PLUGIN_LISTS} plugin lists were scanned.`);
+        }
+
+        await Promise.all(
+          uniqueLists.map(async (listUrlStr) => {
+            try {
+              const validListUrl = await validateExternalUrl(listUrlStr);
+              const listPayload = await fetchJsonSafe(validListUrl);
+              if (Array.isArray(listPayload)) {
+                for (const entry of listPayload) {
+                  pushPlugin(normalizePluginItem(entry, validListUrl));
+                }
+              } else if (listPayload && typeof listPayload === 'object') {
+                const nested = (listPayload as Record<string, unknown>).plugins;
+                if (Array.isArray(nested)) {
+                  for (const entry of nested) {
+                    pushPlugin(normalizePluginItem(entry, validListUrl));
+                  }
+                }
+              }
+            } catch (err) {
+              warnings.push(
+                `Skipped a plugin list (${err instanceof Error ? err.message : 'fetch failed'})`
+              );
+            }
+          })
+        );
+      } else {
+        res.status(502).json({
+          error: 'Repository did not return a Cloudstream repo.json object or plugins.json array.',
+        });
+        return;
+      }
+
+      if (plugins.length === 0 && pluginLists.length === 0) {
+        res.status(502).json({
+          error: 'No plugins or pluginLists were found in that JSON file.',
+        });
+        return;
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        repo: {
+          name: repoName,
+          description: repoDescription,
+          iconUrl: repoIconUrl,
+          manifestVersion,
+          pluginLists,
+        },
+        plugins,
+        warnings,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        res.status(504).json({ error: 'Repository request timed out.' });
+        return;
+      }
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Could not reach Cloudstream repository.',
+      });
     }
   });
 

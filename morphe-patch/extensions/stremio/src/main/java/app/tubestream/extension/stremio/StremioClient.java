@@ -57,6 +57,7 @@ public final class StremioClient {
     private File cacheDir;
     private volatile boolean cacheDirReady = false;
     private volatile long expireBeforeMs = 0L;
+    private CloudstreamBridge cloudstreamBridge;
 
     /** Makes the next requests go to the network; saved copies remain the offline fallback. */
     public void expireCached() {
@@ -70,8 +71,10 @@ public final class StremioClient {
 
     public StremioClient(Context context) {
         if (context != null) {
-            this.cacheDir = new File(context.getApplicationContext().getCacheDir(), CACHE_DIR);
+            Context appCtx = context.getApplicationContext();
+            this.cacheDir = new File(appCtx.getCacheDir(), CACHE_DIR);
             if (this.cacheDir.exists() || this.cacheDir.mkdirs()) this.cacheDirReady = true;
+            this.cloudstreamBridge = new CloudstreamBridge(appCtx);
         }
     }
 
@@ -191,6 +194,9 @@ public final class StremioClient {
 
     public Result<JSONObject> fetchManifest(String manifestUrl) {
         String normalized = AddonStore.normalizeManifestUrl(manifestUrl);
+        if (CloudstreamBridge.isVirtualManifestUrl(normalized) && cloudstreamBridge != null) {
+            return Result.ok(cloudstreamBridge.buildVirtualManifest());
+        }
         if (normalized.isEmpty()) return Result.fail("Invalid HTTP/HTTPS or stremio:// manifest link.");
         return getJsonCached(normalized, TTL_MANIFEST_MS);
     }
@@ -198,6 +204,9 @@ public final class StremioClient {
     /** Saved manifest of any age, or null. Never touches the network. */
     public JSONObject peekManifest(String manifestUrl) {
         String normalized = AddonStore.normalizeManifestUrl(manifestUrl);
+        if (CloudstreamBridge.isVirtualManifestUrl(normalized) && cloudstreamBridge != null) {
+            return cloudstreamBridge.buildVirtualManifest();
+        }
         return normalized.isEmpty() ? null : peek(normalized);
     }
 
@@ -225,11 +234,17 @@ public final class StremioClient {
 
     public Result<JSONObject> testManifestConnection(String manifestUrl) {
         String normalized = AddonStore.normalizeManifestUrl(manifestUrl);
+        if (CloudstreamBridge.isVirtualManifestUrl(normalized) && cloudstreamBridge != null) {
+            return Result.ok(cloudstreamBridge.buildVirtualManifest());
+        }
         if (normalized.isEmpty()) return Result.fail("Invalid manifest URL.");
         return getJson(normalized);
     }
 
     public Result<JSONObject> fetchCatalog(String baseUrl, String type, String catalogId, String genre, String search) {
+        if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
+            return cloudstreamBridge.fetchCatalogJson(type, catalogId, genre, search);
+        }
         try {
             StringBuilder extra = new StringBuilder();
             if (genre != null && !genre.isEmpty() && !"All".equalsIgnoreCase(genre)) {
@@ -265,6 +280,9 @@ public final class StremioClient {
     }
 
     public Result<JSONObject> fetchMeta(String baseUrl, String type, String id) {
+        if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
+            return cloudstreamBridge.fetchMetaJson(type, id);
+        }
         try {
             String encodedType = encodeSegment(type);
             String encodedId = encodeSegment(id);
@@ -457,6 +475,9 @@ public final class StremioClient {
     }
 
     public Result<StreamBatch> fetchHttpStreams(String baseUrl, String addonName, String type, String videoId) {
+        if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
+            return cloudstreamBridge.fetchStreamsBatch(type, videoId);
+        }
         try {
             String encodedType = encodeSegment(type);
             // A colon is legal in a path, and some addons do not decode "%3A" in episode ids
@@ -601,6 +622,9 @@ public final class StremioClient {
     }
 
     public Result<List<SubtitleCandidate>> fetchSubtitles(String baseUrl, String addonName, String type, String videoId) {
+        if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
+            return cloudstreamBridge.fetchSubtitlesList(type, videoId);
+        }
         try {
             String encodedType = encodeSegment(type);
             String encodedId = encodeSegment(videoId);

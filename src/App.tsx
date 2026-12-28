@@ -9,6 +9,9 @@ import { downloadMorpheRepoZip, estimateExtensionSize } from './lib/morpheRepoGe
 import { fetchAddonManifest } from './lib/stremioClient';
 import {
   loadAddons,
+  loadCloudstreamConsent,
+  loadCloudstreamIdMap,
+  loadCloudstreamRepos,
   loadCollections,
   loadLibrary,
   loadPatchConfig,
@@ -16,6 +19,9 @@ import {
   loadWatchedIds,
   loadWatchProgress,
   saveAddons,
+  saveCloudstreamConsent,
+  saveCloudstreamIdMap,
+  saveCloudstreamRepos,
   saveCollections,
   saveLibrary,
   savePatchConfig,
@@ -23,6 +29,8 @@ import {
   saveWatchedIds,
   saveWatchProgress,
 } from './lib/storage';
+import { getEnabledPlugins } from './lib/cloudstreamBridge';
+import type { CloudstreamIdMapping, CloudstreamRepo } from './types/cloudstream';
 import type {
   CollectionFolder,
   InstalledAddon,
@@ -64,9 +72,15 @@ export default function App() {
   const [collections, setCollections] = useState<CollectionFolder[]>(() => loadCollections());
   const [progressList, setProgressList] = useState<WatchProgressEntry[]>(() => loadWatchProgress());
   const [watchedIds, setWatchedIds] = useState<Record<string, boolean>>(() => loadWatchedIds());
+  const [csRepos, setCsRepos] = useState<CloudstreamRepo[]>(() => loadCloudstreamRepos());
+  const [csIdMappings, setCsIdMappings] = useState<CloudstreamIdMapping[]>(() =>
+    loadCloudstreamIdMap()
+  );
+  const [csConsent, setCsConsent] = useState<boolean>(() => loadCloudstreamConsent());
   const [downloading, setDownloading] = useState(false);
   const [showPlayerPreview, setShowPlayerPreview] = useState(false);
   const sizeEstimate = estimateExtensionSize(patchConfig);
+  const enabledCsCount = getEnabledPlugins(csRepos).length;
 
   // Sync Tailwind v4 class-based dark mode on <html>
   useEffect(() => {
@@ -85,6 +99,9 @@ export default function App() {
   useEffect(() => saveCollections(collections), [collections]);
   useEffect(() => saveWatchProgress(progressList), [progressList]);
   useEffect(() => saveWatchedIds(watchedIds), [watchedIds]);
+  useEffect(() => saveCloudstreamRepos(csRepos), [csRepos]);
+  useEffect(() => saveCloudstreamIdMap(csIdMappings), [csIdMappings]);
+  useEffect(() => saveCloudstreamConsent(csConsent), [csConsent]);
 
   // Pre-install Cinemeta once on first visit so new users have catalogs ready out of the box.
   // Removing it afterwards will never re-add it on reload.
@@ -386,6 +403,12 @@ export default function App() {
                   </strong>
                 </span>
                 <span>
+                  Cloudstream:{' '}
+                  <strong className="text-neutral-900 dark:text-white">
+                    {csRepos.length} repo{csRepos.length === 1 ? '' : 's'} · {enabledCsCount} on
+                  </strong>
+                </span>
+                <span>
                   Patch delta:{' '}
                   <strong className="font-mono text-emerald-600 dark:text-emerald-400">
                     {sizeEstimate.formattedTotal}
@@ -409,6 +432,12 @@ export default function App() {
                 onWatchedChange={setWatchedIds}
                 patchConfig={patchConfig}
                 theme={theme}
+                csRepos={csRepos}
+                onCsReposChange={setCsRepos}
+                csIdMappings={csIdMappings}
+                onCsIdMappingsChange={setCsIdMappings}
+                csConsent={csConsent}
+                onCsConsentChange={setCsConsent}
               />
             </div>
           </div>

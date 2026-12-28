@@ -76,7 +76,17 @@ import type {
   StremioVideoEpisode,
   WatchProgressEntry,
 } from '../types/stremio';
+import {
+  autoDetectAndImportUrl,
+  buildVirtualBridgeAddon,
+  getEnabledPlugins,
+  sanitizeSafeHttpUrl,
+  upsertIdMapping,
+} from '../lib/cloudstreamBridge';
+import type { CloudstreamIdMapping, CloudstreamRepo } from '../types/cloudstream';
+import { CloudstreamBridgePanel } from './CloudstreamBridgePanel';
 import { NuvioPlayerPreviewModal } from './NuvioPlayerPreviewModal';
+import { RefineMatchModal } from './RefineMatchModal';
 import { YouTubePlayerOverlay } from './YouTubePlayerOverlay';
 
 interface MobilePreviewProps {
@@ -92,6 +102,12 @@ interface MobilePreviewProps {
   onWatchedChange: (next: Record<string, boolean>) => void;
   patchConfig: PatchConfig;
   theme: 'dark' | 'light';
+  csRepos: CloudstreamRepo[];
+  onCsReposChange: (next: CloudstreamRepo[]) => void;
+  csIdMappings: CloudstreamIdMapping[];
+  onCsIdMappingsChange: (next: CloudstreamIdMapping[]) => void;
+  csConsent: boolean;
+  onCsConsentChange: (next: boolean) => void;
 }
 
 type HostView = 'youtube-home' | 'youtube-you' | 'stremio';
@@ -517,7 +533,14 @@ export function MobilePreview({
   watchedIds,
   onWatchedChange,
   patchConfig,
+  csRepos,
+  onCsReposChange,
+  csIdMappings,
+  onCsIdMappingsChange,
+  csConsent,
+  onCsConsentChange,
 }: MobilePreviewProps) {
+  const [showRefineMatch, setShowRefineMatch] = useState(false);
   const [hostView, setHostView] = useState<HostView>('stremio');
   const [stremioTab, setStremioTab] = useState<StremioTab>('home');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -644,6 +667,12 @@ export function MobilePreview({
 
   // Derive available catalogs & genre options from enabled installed addons
   const enabledAddons = useMemo(() => addons.filter((a) => a.enabled !== false), [addons]);
+  const enabledCsPlugins = useMemo(() => getEnabledPlugins(csRepos), [csRepos]);
+  const virtualBridgeAddon = useMemo(() => buildVirtualBridgeAddon(csRepos), [csRepos]);
+  const effectiveStreamAddons = useMemo(
+    () => (virtualBridgeAddon ? [...addons, virtualBridgeAddon] : addons),
+    [addons, virtualBridgeAddon]
+  );
 
   const allCatalogs = useMemo(() => {
     const out: { addon: InstalledAddon; catalog: StremioCatalogDef }[] = [];
@@ -890,19 +919,34 @@ export function MobilePreview({
 
   const activeHero = heroItems[heroIndex] ?? null;
 
+  const upsertInstalledAddon = (installed: InstalledAddon) => {
+    const exists = addons.some((a) => a.manifestUrl === installed.manifestUrl);
+    const next = exists
+      ? addons.map((a) => (a.manifestUrl === installed.manifestUrl ? { ...installed, enabled: true } : a))
+      : [...addons, { ...installed, enabled: true }];
+    onAddonsChange(next);
+  };
+
   const installAddon = async (urlToInstall: string) => {
     setAddonInstallError(null);
     setInstallingAddon(true);
     try {
-      const installed = await fetchAddonManifest(urlToInstall);
-      const exists = addons.some((a) => a.manifestUrl === installed.manifestUrl);
-      const next = exists
-        ? addons.map((a) => (a.manifestUrl === installed.manifestUrl ? { ...installed, enabled: true } : a))
-        : [...addons, { ...installed, enabled: true }];
-      onAddonsChange(next);
+      const result = await autoDetectAndImportUrl(urlToInstall, csRepos, fetchAddonManifest);
+      if (result.kind === 'stremio-addon') {
+        upsertInstalledAddon(result.addon);
+        showNotice(`Installed ${result.addon.manifest.name}`);
+      } else {
+        const synced = result.repo;
+        const nextRepos = csRepos.some((r) => r.id === synced.id)
+          ? csRepos.map((r) => (r.id === synced.id ? synced : r))
+          : [...csRepos, synced];
+        onCsReposChange(nextRepos);
+        if (!csConsent) onCsConsentChange(true);
+        showNotice(`Synced repo ${synced.name} (${synced.plugins.length} plugins)`);
+      }
       setManifestInput('');
     } catch (err) {
-      setAddonInstallError(err instanceof Error ? err.message : 'Failed to install addon.');
+      setAddonInstallError(err instanceof Error ? err.message : 'Failed to install addon or repository.');
     } finally {
       setInstallingAddon(false);
     }
@@ -1401,7 +1445,7 @@ export function MobilePreview({
     setStreamErrors([]);
     setStreamsLoading(true);
 
-    const result = await fetchStreamsFromAddons(addons, targetItem.type, videoId);
+    const result = await fetchStreamsFromAddons(effectiveStreamAddons, targetItem.type, videoId);
     if (requestId !== streamsRequestIdRef.current) return;
     setStreams(result.streams);
     setSkippedTorrents(result.skippedTorrentsCount);
@@ -1483,6 +1527,8 @@ export function MobilePreview({
       collections,
       progressList,
       watchedIds,
+      cloudstreamRepos: csRepos,
+      cloudstreamIdMappings: csIdMappings,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1719,6 +1765,122 @@ export function MobilePreview({
             if (typeof id === 'string' && id.trim()) nextWatched[id.trim()] = true;
           }
           onWatchedChange(nextWatched);
+        }
+
+        if (Array.isArray(parsed.cloudstreamRepos)) {
+          const validRepos: CloudstreamRepo[] = [];
+          const seenRepoIds = new Set<string>();
+          for (const rawRepo of parsed.cloudstreamRepos.slice(0, 25)) {
+            if (!rawRepo || typeof rawRepo !== 'object') continue;
+            const r = rawRepo as Record<string, unknown>;
+            const safeRepoUrl = sanitizeSafeHttpUrl(typeof r.repoUrl === 'string' ? r.repoUrl : undefined);
+            const repoId = typeof r.id === 'string' ? r.id.trim() : '';
+            if (!repoId || !safeRepoUrl || seenRepoIds.has(repoId)) continue;
+            seenRepoIds.add(repoId);
+            const rawPlugins = Array.isArray(r.plugins) ? r.plugins.slice(0, 400) : [];
+            const validPlugins = rawPlugins
+              .map((rawP) => {
+                if (!rawP || typeof rawP !== 'object') return null;
+                const p = rawP as Record<string, unknown>;
+                const pluginId = typeof p.pluginId === 'string' ? p.pluginId.trim() : '';
+                const internalName = typeof p.internalName === 'string' ? p.internalName.trim() : '';
+                const name = typeof p.name === 'string' ? p.name.trim() : internalName;
+                if (!pluginId || !internalName || !name) return null;
+                const runtimeState: CloudstreamRepo['plugins'][number]['runtimeState'] =
+                  p.runtimeState === 'ready' ||
+                  p.runtimeState === 'disabled' ||
+                  p.runtimeState === 'error' ||
+                  p.runtimeState === 'android-only'
+                    ? p.runtimeState
+                    : 'android-only';
+                return {
+                  pluginId,
+                  repoId,
+                  repoName: typeof p.repoName === 'string' && p.repoName.trim() ? p.repoName.trim() : 'Repository',
+                  name,
+                  internalName,
+                  version:
+                    typeof p.version === 'number' || typeof p.version === 'string' ? p.version : 1,
+                  description: typeof p.description === 'string' ? p.description : undefined,
+                  authors: Array.isArray(p.authors)
+                    ? p.authors.filter((a): a is string => typeof a === 'string')
+                    : [],
+                  language: typeof p.language === 'string' ? p.language : undefined,
+                  tvTypes: Array.isArray(p.tvTypes)
+                    ? p.tvTypes.filter((t): t is string => typeof t === 'string')
+                    : [],
+                  downloadUrl: sanitizeSafeHttpUrl(
+                    typeof p.downloadUrl === 'string' ? p.downloadUrl : undefined
+                  ),
+                  iconUrl: sanitizeSafeHttpUrl(
+                    typeof p.iconUrl === 'string' ? p.iconUrl : undefined
+                  ),
+                  status: typeof p.status === 'number' && Number.isFinite(p.status) ? p.status : undefined,
+                  enabled: p.enabled === true,
+                  runtimeState,
+                  fileSize:
+                    typeof p.fileSize === 'number' && Number.isFinite(p.fileSize) ? p.fileSize : undefined,
+                };
+              })
+              .filter((p): p is NonNullable<typeof p> => p !== null);
+            validRepos.push({
+              id: repoId,
+              repoUrl: safeRepoUrl,
+              name: typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Repository',
+              description: typeof r.description === 'string' ? r.description : undefined,
+              iconUrl: sanitizeSafeHttpUrl(typeof r.iconUrl === 'string' ? r.iconUrl : undefined),
+              pluginLists: Array.isArray(r.pluginLists)
+                ? r.pluginLists
+                    .map((u) => sanitizeSafeHttpUrl(typeof u === 'string' ? u : undefined))
+                    .filter((u): u is string => Boolean(u))
+                    .slice(0, 8)
+                : [],
+              enabled: r.enabled !== false,
+              lastSyncedAt:
+                typeof r.lastSyncedAt === 'number' && Number.isFinite(r.lastSyncedAt)
+                  ? r.lastSyncedAt
+                  : Date.now(),
+              lastError: typeof r.lastError === 'string' ? r.lastError : undefined,
+              plugins: validPlugins,
+            });
+          }
+          onCsReposChange(validRepos);
+        }
+
+        if (Array.isArray(parsed.cloudstreamIdMappings)) {
+          const validMaps: CloudstreamIdMapping[] = [];
+          const seenKeys = new Set<string>();
+          for (const rawM of parsed.cloudstreamIdMappings.slice(0, 300)) {
+            if (!rawM || typeof rawM !== 'object') continue;
+            const m = rawM as Record<string, unknown>;
+            const key = typeof m.key === 'string' ? m.key.trim() : '';
+            const stremioId = typeof m.stremioId === 'string' ? m.stremioId.trim() : '';
+            const pluginId = typeof m.pluginId === 'string' ? m.pluginId.trim() : '';
+            const providerRef = typeof m.providerRef === 'string' ? m.providerRef.trim() : '';
+            if (!key || !stremioId || !pluginId || !providerRef || seenKeys.has(key)) continue;
+            seenKeys.add(key);
+            validMaps.push({
+              key,
+              stremioId,
+              pluginId,
+              pluginName: typeof m.pluginName === 'string' ? m.pluginName : pluginId,
+              providerRef,
+              matchedTitle: typeof m.matchedTitle === 'string' ? m.matchedTitle : stremioId,
+              matchedYear: typeof m.matchedYear === 'string' ? m.matchedYear : undefined,
+              mediaType: typeof m.mediaType === 'string' ? m.mediaType : 'movie',
+              matchScore:
+                typeof m.matchScore === 'number' && Number.isFinite(m.matchScore)
+                  ? Math.max(0, Math.min(100, Math.round(m.matchScore)))
+                  : 0,
+              userOverride: m.userOverride === true,
+              updatedAt:
+                typeof m.updatedAt === 'number' && Number.isFinite(m.updatedAt)
+                  ? m.updatedAt
+                  : Date.now(),
+              queryUsed: typeof m.queryUsed === 'string' ? m.queryUsed : '',
+            });
+          }
+          onCsIdMappingsChange(validMaps);
         }
 
         showNotice('Backup restored');
@@ -3575,7 +3737,11 @@ export function MobilePreview({
                             glyph="⊞"
                             title="Addons & Sources"
                             subtitle="Install, reorder and test manifest links"
-                            value={`${enabledAddons.length} active`}
+                            value={`${enabledAddons.length} active${
+                              csRepos.length > 0
+                                ? ` · ${enabledCsPlugins.length} CS`
+                                : ''
+                            }`}
                             isDark={isDarkPreview}
                             onClick={() => openSettingsPage('addons')}
                           />
@@ -3992,7 +4158,7 @@ export function MobilePreview({
                             type="url"
                             value={manifestInput}
                             onChange={(e) => setManifestInput(e.target.value)}
-                            placeholder="https://.../manifest.json"
+                            placeholder="manifest.json, repo.json, or CNCVerse URL"
                             disabled={installingAddon}
                             className="w-full h-9 px-3 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[12.5px] outline-none focus:border-[var(--yt-accent)] font-mono disabled:opacity-60"
                           />
@@ -4153,6 +4319,43 @@ export function MobilePreview({
                           })}
                         </div>
                       )}
+
+                      {virtualBridgeAddon && (
+                        <SettingsCard className="p-3 space-y-1.5 mt-2">
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="min-w-0">
+                              <p className="text-[12.5px] font-bold truncate">
+                                {virtualBridgeAddon.manifest.name}
+                              </p>
+                              <p className="text-[10.5px] text-[var(--yt-muted)] truncate mt-0.5 tabular-nums">
+                                Auto-registered · {enabledCsPlugins.length} extension
+                                {enabledCsPlugins.length === 1 ? '' : 's'} ·{' '}
+                                {virtualBridgeAddon.manifest.catalogs?.length ?? 0} catalogs
+                              </p>
+                            </div>
+                            <span className="text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                              Built-in
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-[var(--yt-muted)] leading-snug">
+                            Handles title search, ID mapping, and synthetic cs: items automatically inside the addon pipeline.
+                          </p>
+                        </SettingsCard>
+                      )}
+
+                      <CloudstreamBridgePanel
+                        repos={csRepos}
+                        onReposChange={onCsReposChange}
+                        idMappings={csIdMappings}
+                        onClearIdMappings={() => {
+                          onCsIdMappingsChange([]);
+                          showNotice('Cleared Cloudstream ID mapping cache');
+                        }}
+                        consentAccepted={csConsent}
+                        onAcceptConsent={() => onCsConsentChange(true)}
+                        onNotify={showNotice}
+                        onInstallStremioAddon={upsertInstalledAddon}
+                      />
                     </>
                   )}
 
@@ -5159,6 +5362,17 @@ export function MobilePreview({
                 </button>
               )}
 
+              {enabledCsPlugins.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowRefineMatch(true)}
+                  className="m3-pill w-full min-h-[40px] px-3 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Search className="h-3.5 w-3.5 text-[var(--yt-muted)]" />
+                  Refine Cloudstream match ({enabledCsPlugins.length})
+                </button>
+              )}
+
               {activeMeta.type === 'series' && seasonList.length > 0 && (
                 <div className="space-y-2.5 pt-1">
                   <div className="flex items-center justify-between gap-2">
@@ -5850,6 +6064,25 @@ export function MobilePreview({
         onClose={() => setShowPlayerDemo(false)}
         doubleTapSeekSec={layoutPrefs.doubleTapSeekSec || 10}
       />
+
+      {selectedPreview && (
+        <RefineMatchModal
+          open={showRefineMatch}
+          onClose={() => setShowRefineMatch(false)}
+          item={selectedPreview}
+          meta={metaDetail}
+          repos={csRepos}
+          idMappings={csIdMappings}
+          onSaveOverride={(entry) => {
+            onCsIdMappingsChange(upsertIdMapping(csIdMappings, entry));
+            showNotice(`Pinned ${entry.pluginName} match`);
+          }}
+          onResetOverride={(key) => {
+            onCsIdMappingsChange(csIdMappings.filter((m) => m.key !== key));
+            showNotice('Reset manual match override');
+          }}
+        />
+      )}
     </div>
   );
 }

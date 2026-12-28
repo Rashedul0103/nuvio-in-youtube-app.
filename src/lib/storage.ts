@@ -1,3 +1,4 @@
+import type { CloudstreamIdMapping, CloudstreamRepo } from '../types/cloudstream';
 import type {
   CollectionFolder,
   InstalledAddon,
@@ -58,6 +59,9 @@ const KEYS = {
   layout: 'tubestream_nuvio_layout_v1',
   recentSearches: 'tubestream_recent_searches_v1',
   theme: 'tubestream_theme_v1',
+  csRepos: 'tubestream_cs_repos_v1',
+  csIdMap: 'tubestream_cs_idmap_v1',
+  csConsent: 'tubestream_cs_consent_v1',
 } as const;
 
 export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
@@ -402,3 +406,38 @@ export function saveTheme(theme: 'dark' | 'light'): void {
     // Ignore
   }
 }
+
+export function loadCloudstreamRepos(): CloudstreamRepo[] {
+  const list = readJson<unknown>(KEYS.csRepos, []);
+  return Array.isArray(list) ? (list as CloudstreamRepo[]) : [];
+}
+
+export function saveCloudstreamRepos(repos: CloudstreamRepo[]): void {
+  writeJson(KEYS.csRepos, repos);
+}
+
+export function loadCloudstreamIdMap(): CloudstreamIdMapping[] {
+  const list = readJson<unknown>(KEYS.csIdMap, []);
+  return Array.isArray(list) ? (list as CloudstreamIdMapping[]) : [];
+}
+
+export function saveCloudstreamIdMap(mappings: CloudstreamIdMapping[]): void {
+  writeJson(KEYS.csIdMap, mappings);
+}
+
+export function loadCloudstreamConsent(): boolean {
+  try {
+    return localStorage.getItem(KEYS.csConsent) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveCloudstreamConsent(accepted: boolean): void {
+  try {
+    localStorage.setItem(KEYS.csConsent, accepted ? '1' : '0');
+  } catch {
+    // Ignore
+  }
+}
+
