@@ -2272,15 +2272,19 @@ public final class StremioActivity extends Activity {
         target.addView(top);
 
         List<CatalogRef> searchRefs = collectSearchCatalogs();
-        if (searchRefs.isEmpty()) {
+        final boolean searchCloudStream = CloudStreamBridge.hasEnabledExtensions();
+        if (searchRefs.isEmpty() && !searchCloudStream) {
             target.addView(label(
-                "No enabled addon supports search. Install or enable a catalog addon like Cinemeta in Settings.",
+                "No enabled Stremio catalog or CloudStream provider supports search. Add a source in Settings.",
                 12, false, textSecondary
             ));
             return;
         }
 
-        final TextView statusTv = label("Searching " + searchRefs.size() + " catalog" + (searchRefs.size() == 1 ? "" : "s") + "...", 12, false, textSecondary);
+        String statusText = "Searching " + searchRefs.size() + " Stremio catalog"
+            + (searchRefs.size() == 1 ? "" : "s")
+            + (searchCloudStream ? " and CloudStream extensions..." : "...");
+        final TextView statusTv = label(statusText, 12, false, textSecondary);
         statusTv.setPadding(0, 0, 0, dp(6));
         target.addView(statusTv);
 
@@ -2293,6 +2297,8 @@ public final class StremioActivity extends Activity {
             CompletionService<StremioClient.Result<JSONObject>> ecs =
                 new ExecutorCompletionService<>(searchFanoutPool);
             List<Future<StremioClient.Result<JSONObject>>> futures = new ArrayList<>();
+            Future<List<CloudStreamSearchResult>> cloudStreamFuture = null;
+
             try {
                 for (CatalogRef ref : searchRefs) {
                     Future<StremioClient.Result<JSONObject>> f = ecs.submit(() ->
@@ -2303,11 +2309,18 @@ public final class StremioActivity extends Activity {
                         activeSearchFutures.add(f);
                     }
                 }
+                if (searchCloudStream) {
+                    cloudStreamFuture = searchFanoutPool.submit(() -> CloudStreamBridge.search(query));
+                    synchronized (activeSearchFutures) {
+                        activeSearchFutures.add(cloudStreamFuture);
+                    }
+                }
             } catch (Throwable ignored) {
-                return;
+                if (cloudStreamFuture != null) cloudStreamFuture.cancel(true);
             }
 
             List<JSONObject> found = new ArrayList<>();
+            List<JSONObject> cloudStreamFound = new ArrayList<>();
             Set<String> seenIds = new HashSet<>();
             int failed = 0;
             int done = 0;
@@ -2321,6 +2334,7 @@ public final class StremioActivity extends Activity {
                 try {
                     completed = ecs.poll(rem, TimeUnit.MILLISECONDS);
                 } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
                     break;
                 }
                 if (completed == null) break;
@@ -2350,9 +2364,7 @@ public final class StremioActivity extends Activity {
                     main.post(() -> {
                         if (isFinishing() || isDestroyed() || !"search".equals(activeTab)
                             || requestId != searchGeneration) return;
-                        statusTv.setText(fDone < fTotal
-                            ? ("Found " + snapshot.size() + " · checking remaining addons...")
-                            : (snapshot.size() + " result" + (snapshot.size() == 1 ? "" : "s")));
+                        statusTv.setText("Found " + snapshot.size() + " · checking remaining sources...");
                         resultsBox.removeAllViews();
                         renderPosterGrid(resultsBox, snapshot, "movie", null);
                     });
@@ -2366,37 +2378,99 @@ public final class StremioActivity extends Activity {
                 try { f.cancel(true); } catch (Throwable ignored) {}
             }
 
-            final List<JSONObject> finalList = new ArrayList<>(found.subList(0, Math.min(found.size(), 36)));
+            boolean cloudStreamFailed = false;
+            if (cloudStreamFuture != null && requestId == searchGeneration
+                    && !isFinishing() && !isDestroyed()) {
+                final int stremioCount = found.size();
+                main.post(() -> {
+                    if (!isFinishing() && !isDestroyed() && "search".equals(activeTab)
+                            && requestId == searchGeneration) {
+                        statusTv.setText("Found " + stremioCount + " Stremio result"
+                            + (stremioCount == 1 ? "" : "s") + " · searching CloudStream extensions...");
+                    }
+                });
+                try {
+                    List<CloudStreamSearchResult> csResults = cloudStreamFuture.get(16, TimeUnit.SECONDS);
+                    for (CloudStreamSearchResult result : csResults) {
+                        JSONObject meta = cloudStreamMeta(result);
+                        if (meta == null) continue;
+                        String identity = meta.optString("_cs_provider_id") + ":" + meta.optString("_cs_url");
+                        if (seenIds.add(identity)) cloudStreamFound.add(meta);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    cloudStreamFailed = true;
+                } catch (Throwable t) {
+                    cloudStreamFailed = true;
+                }
+                synchronized (activeSearchFutures) {
+                    activeSearchFutures.remove(cloudStreamFuture);
+                }
+                if (cloudStreamFailed) cloudStreamFuture.cancel(true);
+            }
+
+            if (requestId != searchGeneration || isFinishing() || isDestroyed()) return;
+
+            // Put provider-native results first so a large Stremio catalog cannot crowd
+            // out the alternative CloudStream search results from the visible first page.
+            List<JSONObject> merged = new ArrayList<>(cloudStreamFound);
+            merged.addAll(found);
+            final List<JSONObject> finalList = new ArrayList<>(merged.subList(0, Math.min(merged.size(), 36)));
             final int finalFailed = failed;
             final int finalTotal = futures.size();
+            final boolean finalCloudStreamFailed = cloudStreamFailed;
             main.post(() -> {
                 if (isFinishing() || isDestroyed() || !"search".equals(activeTab)
                     || requestId != searchGeneration) return;
                 if (finalList.isEmpty()) {
                     statusTv.setVisibility(View.GONE);
                     resultsBox.removeAllViews();
-                    boolean isTimeoutOrFail = finalFailed >= finalTotal && finalTotal > 0;
+                    boolean isTimeoutOrFail = (finalFailed >= finalTotal && finalTotal > 0)
+                        || finalCloudStreamFailed;
                     String msg = isTimeoutOrFail
-                        ? "Search timed out or addons were unreachable. Check your connection or try again."
-                        : "No matches found across your addons.";
+                        ? "Search sources timed out or could not be reached. Check your connection or try again."
+                        : "No matches found across enabled Stremio catalogs and CloudStream extensions.";
                     resultsBox.addView(label(msg, 13, false, textSecondary));
-                    if (isTimeoutOrFail) {
-                        Button retryBtn = outlineButton("Retry search");
-                        retryBtn.setOnClickListener(v -> executeSearch(target, query));
-                        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
-                        );
-                        rLp.setMargins(0, dp(10), 0, 0);
-                        resultsBox.addView(retryBtn, rLp);
-                    }
+                    Button retryBtn = outlineButton("Retry search");
+                    retryBtn.setOnClickListener(v -> executeSearch(target, query));
+                    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)
+                    );
+                    rLp.setMargins(0, dp(10), 0, 0);
+                    resultsBox.addView(retryBtn, rLp);
                     return;
                 }
-                statusTv.setText(finalList.size() + " result" + (finalList.size() == 1 ? "" : "s"));
-                if (resultsBox.getChildCount() == 0) {
-                    renderPosterGrid(resultsBox, finalList, "movie", null);
-                }
+                statusTv.setText(finalList.size() + " result" + (finalList.size() == 1 ? "" : "s")
+                    + (finalCloudStreamFailed ? " · some extensions did not respond" : ""));
+                resultsBox.removeAllViews();
+                renderPosterGrid(resultsBox, finalList, "movie", null);
             });
         });
+    }
+
+    private JSONObject cloudStreamMeta(CloudStreamSearchResult result) {
+        if (result == null || result.getUrl() == null || result.getUrl().trim().isEmpty()
+                || result.getProviderId() == null || result.getProviderId().trim().isEmpty()) return null;
+        try {
+            String identity = result.getProviderId() + "\n" + result.getUrl();
+            String opaqueId = "cs3:" + Base64.encodeToString(
+                identity.getBytes(StandardCharsets.UTF_8),
+                Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP
+            );
+            JSONObject meta = new JSONObject();
+            meta.put("id", opaqueId);
+            meta.put("type", "series".equalsIgnoreCase(result.getMediaType()) ? "series" : "movie");
+            meta.put("name", result.getTitle() != null ? result.getTitle() : "Untitled");
+            meta.put("poster", result.getPosterUrl() != null ? result.getPosterUrl() : "");
+            if (result.getYear() != null) meta.put("releaseInfo", String.valueOf(result.getYear()));
+            meta.put("_cloudstream", true);
+            meta.put("_cs_provider_id", result.getProviderId());
+            meta.put("_cs_provider_name", result.getProviderName());
+            meta.put("_cs_url", result.getUrl());
+            return meta;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private void renderDiscoverSection(LinearLayout target) {
