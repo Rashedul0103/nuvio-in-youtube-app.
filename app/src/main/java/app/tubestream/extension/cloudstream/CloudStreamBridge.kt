@@ -14,6 +14,7 @@ import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.SubtitleFile
+import com.lagradost.cloudstream3.utils.extractorApis
 import dalvik.system.DexClassLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -115,6 +116,7 @@ object CloudStreamBridge {
     private lateinit var appContext: Context
     private val loadedApis = ConcurrentHashMap<String, MainAPI>()
     private val classLoaders = ConcurrentHashMap<String, DexClassLoader>()
+    private val pluginInstances = ConcurrentHashMap<String, BasePlugin>()
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
@@ -234,11 +236,18 @@ object CloudStreamBridge {
             val file = extensionFile(internalName)
             runCatching { file.setWritable(true); file.delete() }
             val path = file.absolutePath
+            val plugin = pluginInstances.remove(internalName)
+            runCatching { plugin?.beforeUnload() }
             loadedApis.entries.removeIf { it.key.startsWith("$internalName::") }
             classLoaders.remove(internalName)
             runCatching {
                 synchronized(APIHolder.allProviders) {
+                    val matching = APIHolder.allProviders.filter { it.sourcePlugin == path }
+                    matching.forEach { APIHolder.removePluginMapping(it) }
                     APIHolder.allProviders.removeAll { it.sourcePlugin == path }
+                }
+                synchronized(extractorApis) {
+                    extractorApis.removeAll { it.sourcePlugin == path }
                 }
             }
         }
@@ -426,12 +435,17 @@ object CloudStreamBridge {
             val internalName = entry.optString("internalName")
             if (internalName.isNotBlank()) loadExtension(internalName)
         }
+        val enabledNames = installedEntries()
+            .filter { it.optBoolean("enabled", true) }
+            .map { it.optString("internalName") }
+            .toSet()
         return loadedApis.entries
-            .filter { entry -> installedEntries().any { it.optString("internalName") == entry.key.substringBefore("::") && it.optBoolean("enabled", true) } }
+            .filter { entry -> entry.key.substringBefore("::") in enabledNames }
             .map { it.key to it.value }
             .sortedBy { it.second.name.lowercase() }
     }
 
+    @Synchronized
     private fun loadExtension(internalName: String) {
         val extension = installedEntries().firstOrNull { it.optString("internalName") == internalName } ?: return
         val file = extensionFile(internalName)
@@ -470,7 +484,10 @@ object CloudStreamBridge {
             val newlyRegistered = synchronized(APIHolder.allProviders) {
                 APIHolder.allProviders.filter { it !in before && (it.sourcePlugin == currentPath || it.sourcePlugin == file.path) }
             }
+            pluginInstances[internalName] = plugin as? BasePlugin
+                ?: error("CloudStream entry class must extend BasePlugin.")
             newlyRegistered.forEach { api ->
+                runCatching { api.init() }
                 loadedApis["$internalName::${api.name}"] = api
             }
 
@@ -550,11 +567,11 @@ object CloudStreamBridge {
                             allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
                         }
                     }
-                    pluginListUrls.forEach { listUrl ->
-                        val listBody = fetchText(listUrl) ?: return@forEach
+                    pluginListUrls.forEach listLoop@{ listUrl ->
+                        val listBody = fetchText(listUrl) ?: return@listLoop
                         val pluginArray = JSONArray(listBody)
                         parsePluginArray(pluginArray, repoUrl, listUrl).forEach { entry ->
-                            allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
+                            allPlugins["${entry.optString(\"internalName\")}@${entry.optString(\"repositoryUrl\")}"] = entry
                         }
                     }
                 }
