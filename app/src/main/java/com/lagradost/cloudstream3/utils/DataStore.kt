@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.module.kotlin.kotlinModule
 
-const val PREFERENCES_NAME = "tubestream_cloudstream_extension_preferences"
+const val PREFERENCES_NAME = "rebuild_preference"
 
 /** SharedPreferences-backed compatibility layer for provider-specific extension settings. */
 object DataStore {
@@ -26,6 +26,9 @@ object DataStore {
     @JvmStatic fun Context.getSharedPrefs() = prefs(this)
     @JvmStatic fun Context.getDefaultSharedPrefs() =
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+
+    @JvmStatic fun editor(context: Context, isEditingAppSettings: Boolean = false) =
+        (if (isEditingAppSettings) context.getDefaultSharedPrefs() else context.getSharedPrefs()).edit()
 
     @JvmStatic fun Context.containsKey(path: String): Boolean = prefs(this).contains(path)
     @JvmStatic fun Context.containsKey(folder: String, path: String): Boolean =
@@ -51,6 +54,14 @@ object DataStore {
     @JvmStatic fun <T> Context.setKey(folder: String, path: String, value: T) =
         setKey(getFolderName(folder, path), value)
 
+    @JvmStatic fun <T> Context.getKey(path: String, valueType: Class<T>): T? {
+        val json = prefs(this).getString(path, null) ?: return null
+        return runCatching { mapper.readValue(json, valueType) }.getOrNull()
+    }
+
+    @JvmStatic fun String.toKotlinObject(valueType: Class<*>): Any? =
+        runCatching { mapper.readValue(this, valueType) }.getOrNull()
+
     @JvmStatic fun <T> setKey(context: Context?, path: String, value: T) {
         context?.let { it.setKey(path, value) }
     }
@@ -64,6 +75,18 @@ object DataStore {
 
     @JvmStatic fun getKeys(context: Context?, folder: String): List<String> =
         context?.getKeys(folder) ?: emptyList()
+
+    @JvmStatic inline fun <reified T : Any> Context.getKey(path: String, default: T?): T? =
+        DataStore.getKey(this, path, default)
+
+    @JvmStatic inline fun <reified T : Any> Context.getKey(path: String): T? =
+        DataStore.getKey(this, path, null)
+
+    @JvmStatic inline fun <reified T : Any> Context.getKey(folder: String, path: String): T? =
+        DataStore.getKey(this, getFolderName(folder, path), null)
+
+    @JvmStatic inline fun <reified T : Any> Context.getKey(folder: String, path: String, default: T?): T? =
+        DataStore.getKey(this, getFolderName(folder, path), default)
 
     @JvmStatic inline fun <reified T : Any> getKey(context: Context?, path: String, default: T?): T? {
         val json = context?.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
