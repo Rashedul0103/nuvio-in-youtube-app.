@@ -10,3 +10,9 @@ morphe-patch/.gradle/
 morphe-patch/**/build/
 morphe-patch/release-artifacts/
 morphe-patch/local.properties
+
+# Android / Gradle
+.gradle/
+**/local.properties
+*.jks
+*.keystore
