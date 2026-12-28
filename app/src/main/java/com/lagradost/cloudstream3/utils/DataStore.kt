@@ -134,20 +134,4 @@ object DataStore {
     @JvmStatic fun <T> String.toKotlinObject(valueType: Class<T>): T =
         mapper.readValue(this, valueType)
 
-    @JvmStatic fun <T> setKey(context: Context?, path: String, value: T) {
-        context?.setKey(path, value)
-    }
-
-    @JvmStatic fun removeKey(context: Context?, path: String) {
-        context?.removeKey(path)
-    }
-
-    @JvmStatic fun removeKeys(context: Context?, folder: String): Int =
-        context?.removeKeys(folder) ?: 0
-
-    @JvmStatic fun getKeys(context: Context?, folder: String): List<String> =
-        context?.getKeys(folder) ?: emptyList()
-
-    @JvmStatic inline fun <reified T : Any> getKey(context: Context?, path: String, default: T?): T? =
-        context?.getKey(path, default) ?: default
 }
