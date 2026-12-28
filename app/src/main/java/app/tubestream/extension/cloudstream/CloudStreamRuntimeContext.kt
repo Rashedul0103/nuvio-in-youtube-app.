@@ -55,4 +55,6 @@ object CloudStreamRuntimeContext {
     }
 
     fun applicationContext(): Context? = applicationContext
+
+    fun activity(): Activity? = AcraApplication.getActivity()
 }
