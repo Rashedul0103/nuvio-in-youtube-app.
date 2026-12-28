@@ -22,8 +22,8 @@ Standalone Android applications have separate app sandboxes. The addon store and
 
 ## Build baseline
 
-- Android Gradle Plugin: 9.6.0
-- Gradle: 9.9.3
+- Android Gradle Plugin: 9.5.3
+- Gradle: 9.6.0
 - JDK: 17
 - Compile SDK: 36
 - Target SDK: 35
