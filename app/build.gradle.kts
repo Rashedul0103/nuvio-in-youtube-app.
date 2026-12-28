@@ -94,5 +94,7 @@ dependencies {
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.13.1")
     implementation("org.jsoup:jsoup:1.21.2")
     implementation("org.conscrypt:conscrypt-android:2.5.2")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }
