@@ -43,7 +43,7 @@ The project accepts HTTP addon/stream URLs for compatibility. Prefer HTTPS becau
 
 ## Build locally
 
-Install JDK 17, Android SDK platform 36, and Gradle 9.9.3. From the repository root:
+Install JDK 17, Android SDK platform 36, and Gradle 9.6.0. From the repository root:
 
 ```bash
 gradle :app:assembleDebug
