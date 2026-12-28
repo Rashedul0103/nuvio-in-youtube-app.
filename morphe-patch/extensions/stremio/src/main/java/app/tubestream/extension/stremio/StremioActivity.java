@@ -7610,6 +7610,141 @@ public final class StremioActivity extends Activity {
         return wrap;
     }
 
+    private void openCloudStreamMeta(JSONObject meta) {
+        if (meta == null) return;
+        final String providerId = meta.optString("_cs_provider_id", "");
+        final String providerName = meta.optString("_cs_provider_name", "CloudStream provider");
+        final String providerUrl = meta.optString("_cs_url", "");
+        final String title = meta.optString("name", "Untitled");
+        final String poster = meta.optString("poster", "");
+        final String metaId = meta.optString("id", "cs3");
+        if (providerId.isEmpty() || providerUrl.isEmpty()) {
+            Toast.makeText(this, "This CloudStream result is missing its provider identity.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Toast.makeText(this, "Loading from " + providerName + "...", Toast.LENGTH_SHORT).show();
+        safeExec(() -> {
+            CloudStreamDetail detail = null;
+            String error = null;
+            try {
+                detail = CloudStreamBridge.loadDetails(providerId, providerUrl);
+                if (detail == null) error = "The provider could not load this result.";
+            } catch (Throwable t) {
+                error = "Provider error: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+            }
+            final CloudStreamDetail loaded = detail;
+            final String loadError = error;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (loaded == null) {
+                    Toast.makeText(this, loadError != null ? loadError : "Could not load this title.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                List<CloudStreamEpisode> episodes = loaded.getEpisodes();
+                if (episodes == null || episodes.isEmpty()) {
+                    Toast.makeText(this, "This provider returned no playable item.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (!"series".equalsIgnoreCase(loaded.getMediaType()) || episodes.size() == 1) {
+                    CloudStreamEpisode selected = episodes.get(0);
+                    resolveCloudStreamEpisode(
+                        metaId, providerId, providerName, providerUrl,
+                        loaded.getTitle(), poster, loaded.getMediaType(), selected
+                    );
+                    return;
+                }
+
+                String[] labels = new String[episodes.size()];
+                for (int i = 0; i < episodes.size(); i++) labels[i] = episodes.get(i).getLabel();
+                new AlertDialog.Builder(this)
+                    .setTitle(loaded.getTitle() != null ? loaded.getTitle() : title)
+                    .setItems(labels, (dialog, which) -> {
+                        if (which >= 0 && which < episodes.size()) {
+                            resolveCloudStreamEpisode(
+                                metaId, providerId, providerName, providerUrl,
+                                loaded.getTitle(), poster, loaded.getMediaType(), episodes.get(which)
+                            );
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            });
+        });
+    }
+
+    private void resolveCloudStreamEpisode(
+        String metaId, String providerId, String providerName, String providerUrl,
+        String title, String poster, String mediaType, CloudStreamEpisode episode
+    ) {
+        Toast.makeText(this, "Finding streams from " + providerName + "...", Toast.LENGTH_SHORT).show();
+        safeExec(() -> {
+            List<CloudStreamSource> sources = null;
+            String error = null;
+            try {
+                sources = CloudStreamBridge.resolveStreams(providerId, providerUrl, episode.getData());
+            } catch (Throwable t) {
+                error = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            }
+            final List<CloudStreamSource> resolved = sources;
+            final String resolveError = error;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (resolved == null || resolved.isEmpty()) {
+                    Toast.makeText(this,
+                        resolveError != null ? "Stream resolution failed: " + resolveError
+                            : "No playable streams were returned by " + providerName + ".",
+                        Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String[] choices = new String[resolved.size()];
+                for (int i = 0; i < resolved.size(); i++) {
+                    CloudStreamSource source = resolved.get(i);
+                    String quality = source.getQuality() != null && !source.getQuality().isEmpty()
+                        ? source.getQuality() : "Unknown quality";
+                    choices[i] = quality + " · " + source.getTitle();
+                }
+                String dialogTitle = (title != null && !title.isEmpty() ? title : "Choose stream")
+                    + " · " + providerName;
+                new AlertDialog.Builder(this)
+                    .setTitle(dialogTitle)
+                    .setItems(choices, (dialog, which) -> {
+                        if (which >= 0 && which < resolved.size()) {
+                            launchCloudStreamPlayer(
+                                metaId, title, poster, mediaType, providerName, episode.getLabel(),
+                                resolved.get(which)
+                            );
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            });
+        });
+    }
+
+    private void launchCloudStreamPlayer(
+        String metaId, String title, String poster, String mediaType,
+        String providerName, String episodeLabel, CloudStreamSource source
+    ) {
+        if (source == null || source.getUrl() == null || source.getUrl().trim().isEmpty()) return;
+        Intent intent = new Intent(this, YouTubeStyledPlayerActivity.class);
+        intent.putExtra("stream_url", source.getUrl());
+        if (source.getHeadersJson() != null && !source.getHeadersJson().isEmpty()) {
+            intent.putExtra("proxy_headers", source.getHeadersJson());
+        }
+        intent.putExtra("meta_id", metaId);
+        intent.putExtra("media_type", mediaType != null ? mediaType : "movie");
+        intent.putExtra("video_id", metaId + ":" + (episodeLabel != null ? episodeLabel : "play"));
+        intent.putExtra("title", title != null ? title : "Untitled");
+        intent.putExtra("poster", poster != null ? poster : "");
+        if (episodeLabel != null && !episodeLabel.equalsIgnoreCase("Play")) {
+            intent.putExtra("episode_label", episodeLabel);
+        }
+        intent.putExtra("stream_addon", "CloudStream · " + providerName);
+        intent.putExtra("stream_quality", source.getQuality());
+        startActivity(intent);
+    }
+
     private void launchStreamPlayer(DetailsPageState st, StremioClient.StreamCandidate sc) {
         Intent intent = new Intent(this, YouTubeStyledPlayerActivity.class);
         intent.putExtra("stream_url", sc.url);
@@ -8294,7 +8429,13 @@ public final class StremioActivity extends Activity {
             card.addView(s);
         }
 
-        if (isCollectionMeta(m, fallbackType)) {
+        if (m.optBoolean("_cloudstream", false)) {
+            card.setOnClickListener(v -> openCloudStreamMeta(m));
+            card.setOnLongClickListener(v -> {
+                openCloudStreamMeta(m);
+                return true;
+            });
+        } else if (isCollectionMeta(m, fallbackType)) {
             card.setOnClickListener(v -> {
                 LibraryStore.AddonCollectionFolder f = LibraryStore.parseCollectionFolder(m, "");
                 if (f != null) {
