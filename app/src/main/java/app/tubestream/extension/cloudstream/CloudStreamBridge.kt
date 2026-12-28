@@ -9,11 +9,11 @@ import android.content.res.Resources
 import android.util.Log
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.ExtractorLink
-import com.lagradost.cloudstream3.utils.SubtitleFile
 import com.lagradost.cloudstream3.utils.extractorApis
 import dalvik.system.DexClassLoader
 import kotlinx.coroutines.Dispatchers
@@ -523,7 +523,9 @@ object CloudStreamBridge {
     }
 
     private fun loadPluginResources(file: File): Resources? = runCatching {
-        val assets = AssetManager()
+        val constructor = AssetManager::class.java.getDeclaredConstructor()
+        constructor.isAccessible = true
+        val assets = constructor.newInstance()
         val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
         addAssetPath.invoke(assets, file.absolutePath)
         Resources(assets, appContext.resources.displayMetrics, appContext.resources.configuration)
@@ -541,17 +543,19 @@ object CloudStreamBridge {
         val allPlugins = linkedMapOf<String, JSONObject>()
         var successCount = 0
 
-        urls.forEach { repoUrl ->
-            val body = fetchText(repoUrl) ?: return@forEach
-            runCatching {
+        for (repoUrl in urls) {
+            val body = fetchText(repoUrl) ?: continue
+            try {
                 val trimmed = body.trim()
                 var repoName = inferRepoName(repoUrl)
                 var repoDescription: String? = null
                 val pluginListUrls = mutableListOf<String>()
 
                 if (trimmed.startsWith("[")) {
-                    parsePluginArray(JSONArray(trimmed), repoUrl, repoUrl).forEach { entry ->
-                        allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
+                    val pluginArray = JSONArray(trimmed)
+                    for (entry in parsePluginArray(pluginArray, repoUrl, repoUrl)) {
+                        val key = entry.optString("internalName") + "@" + entry.optString("repositoryUrl")
+                        allPlugins[key] = entry
                     }
                 } else {
                     val manifest = JSONObject(trimmed)
@@ -562,16 +566,21 @@ object CloudStreamBridge {
                         val item = lists.optString(i).trim()
                         if (item.isNotBlank()) pluginListUrls.add(resolveUrl(repoUrl, item))
                     }
+
                     if (pluginListUrls.isEmpty() && manifest.optJSONArray("plugins") != null) {
-                        parsePluginArray(manifest.getJSONArray("plugins"), repoUrl, repoUrl).forEach { entry ->
-                            allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
+                        val pluginArray = manifest.getJSONArray("plugins")
+                        for (entry in parsePluginArray(pluginArray, repoUrl, repoUrl)) {
+                            val key = entry.optString("internalName") + "@" + entry.optString("repositoryUrl")
+                            allPlugins[key] = entry
                         }
                     }
-                    pluginListUrls.forEach listLoop@{ listUrl ->
-                        val listBody = fetchText(listUrl) ?: return@listLoop
+
+                    for (listUrl in pluginListUrls) {
+                        val listBody = fetchText(listUrl) ?: continue
                         val pluginArray = JSONArray(listBody)
-                        parsePluginArray(pluginArray, repoUrl, listUrl).forEach { entry ->
-                            allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
+                        for (entry in parsePluginArray(pluginArray, repoUrl, listUrl)) {
+                            val key = entry.optString("internalName") + "@" + entry.optString("repositoryUrl")
+                            allPlugins[key] = entry
                         }
                     }
                 }
@@ -581,15 +590,15 @@ object CloudStreamBridge {
                     .put("url", repoUrl)
                     .put("description", repoDescription ?: JSONObject.NULL))
                 successCount++
-            }.onFailure {
-                Log.w(TAG, "Repository parse failed: $repoUrl", it)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Repository parse failed: " + repoUrl, t)
             }
         }
 
         if (successCount == 0) return -1
         writeJsonArray(KEY_REPOS, repoRows)
         writeJsonArray(KEY_AVAILABLE, allPlugins.values.toList())
-        allPlugins.size
+        return allPlugins.size
     }
 
     private fun parsePluginArray(array: JSONArray, repoUrl: String, listUrl: String): List<JSONObject> {
