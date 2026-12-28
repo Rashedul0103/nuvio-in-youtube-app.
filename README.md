@@ -57,7 +57,7 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## Build with GitHub Actions
 
-Push to the `standalone-app` branch or run the **Android APK** workflow manually from the Actions tab. The workflow builds the debug APK and uploads it as an artifact named `TubeStream-debug-apk`.
+Push to the `main` or `standalone-app` branch or run the **Android APK** workflow manually from the Actions tab. The workflow builds the debug APK and uploads it as an artifact named `TubeStream-debug-apk`.
 
 The first standalone milestone intentionally uses a debug APK. A separately signed release build should be configured only after the app has been tested on real devices and a release keystore is set up safely in GitHub Secrets.
 
