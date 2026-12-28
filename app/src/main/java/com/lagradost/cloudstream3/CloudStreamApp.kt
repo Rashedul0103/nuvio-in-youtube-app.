@@ -60,18 +60,9 @@ open class CloudStreamApp {
         @JvmStatic inline fun <reified T : Any> getKey(folder: String, path: String, default: T?): T? =
             context?.let { com.lagradost.cloudstream3.utils.DataStore.run { it.getKey("$folder/$path", default) } }
 
-        @JvmStatic fun removeKey(path: String) =
-            com.lagradost.cloudstream3.utils.DataStore.removeKey(context, path)
-
         @JvmStatic fun removeKey(folder: String, path: String) {
             context?.let { com.lagradost.cloudstream3.utils.DataStore.run { it.removeKey(folder, path) } }
         }
-
-        @JvmStatic fun removeKeys(folder: String): Int =
-            context?.let { com.lagradost.cloudstream3.utils.DataStore.run { it.removeKeys(folder) } } ?: 0
-
-        @JvmStatic fun getKeys(folder: String): List<String> =
-            context?.let { com.lagradost.cloudstream3.utils.DataStore.run { it.getKeys(folder) } } ?: emptyList()
 
         @JvmStatic fun openBrowser(url: String, fallbackWebView: Boolean = false) {}
 
