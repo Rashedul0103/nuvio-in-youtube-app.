@@ -105,6 +105,23 @@ public final class CloudstreamIdMapStore {
         prefs.edit().putString(KEY_ENTRIES, next.toString()).apply();
     }
 
+    public synchronized java.util.List<String> getPinnedQueries(String stremioId) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (stremioId == null || stremioId.isEmpty()) return out;
+        String baseId = CloudstreamTitleMatcher.parseEpisodeVideoId(stremioId).baseId;
+        JSONArray list = loadAll();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject entry = list.optJSONObject(i);
+            if (entry == null) continue;
+            if (!entry.optBoolean("userOverride", false)) continue;
+            if (!baseId.equals(entry.optString("stremioId", ""))) continue;
+            String q = entry.optString("queryUsed", "").trim();
+            if (q.isEmpty()) q = entry.optString("matchedTitle", "").trim();
+            if (!q.isEmpty() && !out.contains(q)) out.add(q);
+        }
+        return out;
+    }
+
     public synchronized void clear() {
         prefs.edit().remove(KEY_ENTRIES).apply();
     }
