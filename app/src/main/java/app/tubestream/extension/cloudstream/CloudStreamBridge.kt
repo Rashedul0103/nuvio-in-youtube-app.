@@ -1,0 +1,759 @@
+@file:Suppress("unused", "MemberVisibilityCanBePrivate")
+
+package app.tubestream.extension.cloudstream
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.AssetManager
+import android.content.res.Resources
+import android.util.Log
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.plugins.BasePlugin
+import com.lagradost.cloudstream3.plugins.Plugin
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.SubtitleFile
+import dalvik.system.DexClassLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.URI
+import java.security.MessageDigest
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
+
+private const val TAG = "TubeStreamCloudStream"
+private const val MAX_REPO_BYTES = 5 * 1024 * 1024
+private const val MAX_EXTENSION_BYTES = 10 * 1024 * 1024
+private const val PROVIDER_SEARCH_TIMEOUT_MS = 14_000L
+private const val PROVIDER_LOAD_TIMEOUT_MS = 30_000L
+private const val PROVIDER_LINK_TIMEOUT_MS = 60_000L
+
+data class CloudStreamRepository(
+    val name: String,
+    val url: String,
+    val description: String?
+)
+
+data class CloudStreamExtension(
+    val name: String,
+    val internalName: String,
+    val description: String,
+    val version: Int,
+    val apiVersion: Int,
+    val repositoryUrl: String,
+    val downloadUrl: String,
+    val iconUrl: String?,
+    val fileHash: String?,
+    val installed: Boolean,
+    val enabled: Boolean
+)
+
+data class CloudStreamSearchResult(
+    val providerId: String,
+    val providerName: String,
+    val url: String,
+    val title: String,
+    val posterUrl: String?,
+    val mediaType: String,
+    val year: Int?
+)
+
+data class CloudStreamEpisode(
+    val label: String,
+    val data: String,
+    val season: Int?,
+    val episode: Int?
+)
+
+data class CloudStreamDetail(
+    val title: String,
+    val posterUrl: String?,
+    val description: String?,
+    val mediaType: String,
+    val episodes: List<CloudStreamEpisode>
+)
+
+data class CloudStreamSource(
+    val providerName: String,
+    val title: String,
+    val url: String,
+    val quality: String,
+    val headersJson: String
+)
+
+/**
+ * TubeStream's in-process adapter for CloudStream .cs3 extensions.
+ *
+ * CloudStream search identities remain provider-specific: the extension key and exact
+ * SearchResponse.url are carried through to load() and loadLinks(). No title/IMDb matching
+ * is used to resolve a CloudStream result.
+ *
+ * Extensions are executable code. The UI must obtain affirmative user consent before
+ * calling installExtension(). A .cs3 file is not sandboxed once loaded into the process.
+ */
+object CloudStreamBridge {
+    private const val PREFS = "tubestream_cloudstream"
+    private const val KEY_REPO_URLS = "repo_urls"
+    private const val KEY_REPOS = "repos"
+    private const val KEY_AVAILABLE = "available_extensions"
+    private const val KEY_INSTALLED = "installed_extensions"
+
+    private lateinit var appContext: Context
+    private val loadedApis = ConcurrentHashMap<String, MainAPI>()
+    private val classLoaders = ConcurrentHashMap<String, DexClassLoader>()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    @JvmStatic
+    fun initialize(context: Context) {
+        appContext = context.applicationContext
+        CloudStreamRuntimeContext.initialize(appContext)
+    }
+
+    @JvmStatic
+    fun setActivity(activity: Activity?) {
+        CloudStreamRuntimeContext.setActivity(activity)
+    }
+
+    @JvmStatic
+    fun hasEnabledExtensions(): Boolean =
+        ::appContext.isInitialized && installedEntries().any { it.optBoolean("enabled", true) }
+
+    @JvmStatic
+    fun addRepository(rawUrl: String): String = runBlocking(Dispatchers.IO) {
+        ensureInitialized()
+        val url = normalizeHttpUrl(rawUrl)
+        val urls = readStringArray(KEY_REPO_URLS)
+        if (urls.contains(url)) return@runBlocking "Repository is already added."
+        urls.add(url)
+        writeStringArray(KEY_REPO_URLS, urls)
+        val refreshed = refreshRepositoriesInternal()
+        if (refreshed < 0) {
+            urls.remove(url)
+            writeStringArray(KEY_REPO_URLS, urls)
+            return@runBlocking "Could not read this repository. Check the URL and repository format."
+        }
+        val repo = repositories().firstOrNull { it.url == url }
+        "Added ${repo?.name ?: "repository"} · ${refreshed} extensions indexed."
+    }
+
+    @JvmStatic
+    fun refreshRepositories(): String = runBlocking(Dispatchers.IO) {
+        ensureInitialized()
+        val refreshed = refreshRepositoriesInternal()
+        if (refreshed < 0) "No repository could be refreshed. Check your connection and repository URLs."
+        else "Repository index refreshed · $refreshed extensions available."
+    }
+
+    @JvmStatic
+    fun removeRepository(url: String) {
+        ensureInitialized()
+        val normalized = runCatching { normalizeHttpUrl(url) }.getOrNull() ?: return
+        val urls = readStringArray(KEY_REPO_URLS).filterNot { it == normalized }
+        writeStringArray(KEY_REPO_URLS, urls)
+        runBlocking(Dispatchers.IO) { refreshRepositoriesInternal() }
+    }
+
+    @JvmStatic
+    fun repositories(): List<CloudStreamRepository> {
+        ensureInitialized()
+        val array = prefs().getString(KEY_REPOS, "[]") ?: "[]"
+        return runCatching {
+            val json = JSONArray(array)
+            (0 until json.length()).mapNotNull { i ->
+                json.optJSONObject(i)?.let {
+                    CloudStreamRepository(
+                        it.optString("name", "External repository"),
+                        it.optString("url"),
+                        it.optString("description").ifBlank { null }
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    @JvmStatic
+    fun availableExtensions(): List<CloudStreamExtension> {
+        ensureInitialized()
+        val installed = installedEntries().associateBy { it.optString("internalName") }
+        val raw = prefs().getString(KEY_AVAILABLE, "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val entry = array.optJSONObject(i) ?: return@mapNotNull null
+                val id = entry.optString("internalName")
+                if (id.isBlank()) return@mapNotNull null
+                val installedEntry = installed[id]
+                extensionFromJson(entry, installedEntry)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    @JvmStatic
+    fun installedExtensions(): List<CloudStreamExtension> {
+        ensureInitialized()
+        return installedEntries().mapNotNull { entry ->
+            extensionFromJson(entry, entry)
+        }
+    }
+
+    @JvmStatic
+    fun setExtensionEnabled(internalName: String, enabled: Boolean) {
+        ensureInitialized()
+        val entries = installedEntries()
+        entries.forEach { if (it.optString("internalName") == internalName) it.put("enabled", enabled) }
+        writeJsonArray(KEY_INSTALLED, entries)
+        // A loaded API stays in memory; search fan-out checks the enabled flag each time.
+    }
+
+    @JvmStatic
+    fun uninstallExtension(internalName: String) {
+        ensureInitialized()
+        val entries = installedEntries()
+        val removed = entries.filter { it.optString("internalName") == internalName }
+        removed.forEach { entry ->
+            val file = extensionFile(internalName)
+            runCatching { file.setWritable(true); file.delete() }
+            val path = file.absolutePath
+            loadedApis.entries.removeIf { it.key.startsWith("$internalName::") }
+            classLoaders.remove(internalName)
+            runCatching {
+                synchronized(APIHolder.allProviders) {
+                    APIHolder.allProviders.removeAll { it.sourcePlugin == path }
+                }
+            }
+        }
+        writeJsonArray(KEY_INSTALLED, entries.filterNot { it.optString("internalName") == internalName })
+    }
+
+    /**
+     * Installs one indexed extension. The caller must show the untrusted-code warning
+     * and wait for an explicit positive action before invoking this method.
+     */
+    @JvmStatic
+    fun installExtension(internalName: String): String = runBlocking(Dispatchers.IO) {
+        ensureInitialized()
+        val entry = availableEntries().firstOrNull { it.optString("internalName") == internalName }
+            ?: return@runBlocking "Extension is no longer in the repository index. Refresh and try again."
+
+        val downloadUrl = entry.optString("downloadUrl")
+        if (downloadUrl.isBlank()) return@runBlocking "This extension has no download URL."
+
+        val bytes = fetchBytes(downloadUrl, MAX_EXTENSION_BYTES)
+            ?: return@runBlocking "Download failed or the extension is larger than 10 MB."
+
+        val expectedHash = entry.optString("fileHash").trim().lowercase()
+            .removePrefix("sha256:").ifBlank { null }
+        val actualHash = sha256(bytes)
+        if (expectedHash != null && expectedHash != actualHash) {
+            return@runBlocking "Integrity check failed. The downloaded file hash does not match the repository."
+        }
+
+        val target = extensionFile(internalName)
+        val temp = File(target.parentFile, target.name + ".part")
+        runCatching {
+            target.parentFile?.mkdirs()
+            temp.writeBytes(bytes)
+            validateCs3(temp)
+            if (target.exists()) {
+                target.setWritable(true)
+                target.delete()
+            }
+            if (!temp.renameTo(target)) throw IllegalStateException("Could not move extension into private storage.")
+            if (android.os.Build.VERSION.SDK_INT >= 28) target.setReadOnly()
+        }.onFailure {
+            temp.delete()
+            return@runBlocking "Invalid extension package: ${it.message ?: "validation failed"}"
+        }
+
+        val installed = installedEntries().filterNot { it.optString("internalName") == internalName }.toMutableList()
+        installed.add(JSONObject(entry.toString()).put("enabled", true).put("installedAt", System.currentTimeMillis()))
+        writeJsonArray(KEY_INSTALLED, installed)
+        "Installed ${entry.optString("name", internalName)}. It is enabled for search."
+    }
+
+    @JvmStatic
+    fun search(query: String): List<CloudStreamSearchResult> {
+        ensureInitialized()
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return emptyList()
+
+        return runBlocking(Dispatchers.IO) {
+            val providers = activeProviders()
+            val semaphore = Semaphore(4)
+            coroutineScope {
+                providers.map { (providerId, api) ->
+                    async {
+                        semaphore.withPermit {
+                            withTimeoutOrNull(PROVIDER_SEARCH_TIMEOUT_MS) {
+                                runCatching { api.search(cleanQuery).orEmpty() }
+                                    .getOrDefault(emptyList())
+                                    .mapNotNull { result ->
+                                        val targetUrl = result.url.trim()
+                                        if (targetUrl.isBlank()) return@mapNotNull null
+                                        CloudStreamSearchResult(
+                                            providerId = providerId,
+                                            providerName = api.name.ifBlank { providerId.substringAfter("::") },
+                                            url = targetUrl,
+                                            title = result.name.ifBlank { "Untitled" },
+                                            posterUrl = result.posterUrl,
+                                            mediaType = normalizeMediaType(result.type?.toString()),
+                                            year = readIntProperty(result, "year")
+                                        )
+                                    }
+                            }.orEmpty()
+                        }
+                    }
+                }.awaitAll().flatten()
+                    .distinctBy { "${it.providerId}\u0000${it.url}" }
+                    .take(80)
+            }
+        }
+    }
+
+    @JvmStatic
+    fun loadDetails(providerId: String, providerUrl: String): CloudStreamDetail? {
+        ensureInitialized()
+        val api = getProvider(providerId) ?: return null
+        return runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(PROVIDER_LOAD_TIMEOUT_MS) {
+                val loaded = runCatching { api.load(providerUrl) }.getOrNull() ?: return@withTimeoutOrNull null
+                val episodes = mutableListOf<CloudStreamEpisode>()
+                val rawEpisodes = readProperty(loaded, "episodes") as? List<*>
+                if (!rawEpisodes.isNullOrEmpty()) {
+                    rawEpisodes.forEachIndexed { index, rawEpisode ->
+                        if (rawEpisode == null) return@forEachIndexed
+                        val data = readProperty(rawEpisode, "data") as? String ?: return@forEachIndexed
+                        if (data.isBlank()) return@forEachIndexed
+                        val season = readIntProperty(rawEpisode, "season")
+                        val episode = readIntProperty(rawEpisode, "episode")
+                        val epName = (readProperty(rawEpisode, "name") as? String).orEmpty()
+                        val prefix = buildString {
+                            if (season != null) append("S").append(season.toString().padStart(2, '0'))
+                            if (episode != null) append("E").append(episode.toString().padStart(2, '0'))
+                            if (isNotEmpty()) append(" · ")
+                        }
+                        episodes.add(CloudStreamEpisode(
+                            label = prefix + epName.ifBlank { "Episode ${index + 1}" },
+                            data = data,
+                            season = season,
+                            episode = episode
+                        ))
+                    }
+                } else {
+                    val data = readProperty(loaded, "dataUrl") as? String
+                        ?: readProperty(loaded, "data") as? String
+                    if (!data.isNullOrBlank()) {
+                        episodes.add(CloudStreamEpisode("Play", data, null, null))
+                    }
+                }
+
+                CloudStreamDetail(
+                    title = loaded.name.ifBlank { providerUrl },
+                    posterUrl = loaded.posterUrl,
+                    description = loaded.plot,
+                    mediaType = normalizeMediaType(loaded.type.toString()),
+                    episodes = episodes
+                )
+            }
+        }
+    }
+
+    @JvmStatic
+    fun resolveStreams(providerId: String, providerUrl: String, data: String): List<CloudStreamSource> {
+        ensureInitialized()
+        val api = getProvider(providerId) ?: return emptyList()
+        return runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(PROVIDER_LINK_TIMEOUT_MS) {
+                val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
+                val subtitles = Collections.synchronizedList(mutableListOf<SubtitleFile>())
+                runCatching {
+                    api.loadLinks(
+                        data = data,
+                        isCasting = false,
+                        subtitleCallback = { subtitles.add(it) },
+                        callback = { links.add(it) }
+                    )
+                }
+                links.mapNotNull { link ->
+                    val url = link.url.trim()
+                    if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return@mapNotNull null
+                    val headers = JSONObject()
+                    link.headers.forEach { (key, value) -> headers.put(key, value) }
+                    if (link.referer.isNotBlank() && link.headers.keys.none { it.equals("referer", true) }) {
+                        headers.put("Referer", link.referer)
+                    }
+                    CloudStreamSource(
+                        providerName = api.name,
+                        title = link.name.ifBlank { link.source },
+                        url = url,
+                        quality = qualityLabel(link.quality),
+                        headersJson = headers.toString()
+                    )
+                }.distinctBy { it.url }
+            }.orEmpty()
+        }
+    }
+
+    private fun getProvider(providerId: String): MainAPI? {
+        loadedApis[providerId]?.let { return it }
+        activeProviders()
+        return loadedApis[providerId]
+    }
+
+    private fun activeProviders(): List<Pair<String, MainAPI>> {
+        ensureInitialized()
+        installedEntries().filter { it.optBoolean("enabled", true) }.forEach { entry ->
+            val internalName = entry.optString("internalName")
+            if (internalName.isNotBlank()) loadExtension(internalName)
+        }
+        return loadedApis.entries
+            .filter { entry -> installedEntries().any { it.optString("internalName") == entry.key.substringBefore("::") && it.optBoolean("enabled", true) } }
+            .map { it.key to it.value }
+            .sortedBy { it.second.name.lowercase() }
+    }
+
+    private fun loadExtension(internalName: String) {
+        val extension = installedEntries().firstOrNull { it.optString("internalName") == internalName } ?: return
+        val file = extensionFile(internalName)
+        if (!file.exists()) return
+        val currentPath = file.absolutePath
+        if (loadedApis.keys.any { it.startsWith("$internalName::") }) return
+
+        runCatching {
+            val manifest = readManifest(file)
+            val className = manifest.optString("pluginClassName")
+            require(className.isNotBlank()) { "manifest.json has no pluginClassName" }
+
+            if (android.os.Build.VERSION.SDK_INT >= 28 && file.canWrite()) file.setReadOnly()
+            val optimized = File(appContext.codeCacheDir, "cloudstream-dex").apply { mkdirs() }
+            val loader = DexClassLoader(currentPath, optimized.absolutePath, null, appContext.classLoader)
+            classLoaders[internalName] = loader
+            val before = synchronized(APIHolder.allProviders) { APIHolder.allProviders.toSet() }
+
+            val pluginClass = loader.loadClass(className)
+            val plugin = pluginClass.getDeclaredConstructor().newInstance()
+            when (plugin) {
+                is Plugin -> {
+                    plugin.filename = currentPath
+                    if (manifest.optBoolean("requiresResources", false)) {
+                        plugin.resources = loadPluginResources(file)
+                    }
+                    plugin.load(appContext)
+                }
+                is BasePlugin -> {
+                    plugin.filename = currentPath
+                    plugin.load()
+                }
+                else -> invokeForeignPlugin(plugin, appContext)
+            }
+
+            val newlyRegistered = synchronized(APIHolder.allProviders) {
+                APIHolder.allProviders.filter { it !in before && (it.sourcePlugin == currentPath || it.sourcePlugin == file.path) }
+            }
+            newlyRegistered.forEach { api ->
+                loadedApis["$internalName::${api.name}"] = api
+            }
+
+            // A few older extensions keep their API objects on the plugin instance rather
+            // than registering them globally. Support the common getter as a fallback.
+            if (newlyRegistered.isEmpty()) {
+                val getter = plugin.javaClass.methods.firstOrNull {
+                    it.name == "getRegisteredMainAPIs" && it.parameterCount == 0
+                }
+                val apis = runCatching { getter?.invoke(plugin) as? List<*> }.getOrNull().orEmpty()
+                apis.filterIsInstance<MainAPI>().forEach { api ->
+                    loadedApis["$internalName::${api.name}"] = api
+                }
+            }
+
+            Log.i(TAG, "Loaded $internalName with ${newlyRegistered.size} CloudStream provider(s)")
+        }.onFailure {
+            Log.e(TAG, "Could not load CloudStream extension $internalName", it)
+        }
+    }
+
+    private fun invokeForeignPlugin(instance: Any, context: Context) {
+        val clazz = instance.javaClass
+        val loadContext = clazz.methods.firstOrNull { it.name == "load" && it.parameterTypes.contentEquals(arrayOf(Context::class.java)) }
+        val loadActivity = clazz.methods.firstOrNull { it.name == "load" && it.parameterTypes.contentEquals(arrayOf(Activity::class.java)) }
+        val loadNoArg = clazz.methods.firstOrNull { it.name == "load" && it.parameterCount == 0 }
+        when {
+            loadContext != null -> loadContext.invoke(instance, context)
+            loadActivity != null -> loadActivity.invoke(instance, CloudStreamRuntimeContext.activity())
+            loadNoArg != null -> loadNoArg.invoke(instance)
+            else -> error("Unsupported CloudStream plugin entry class: ${clazz.name}")
+        }
+    }
+
+    private fun loadPluginResources(file: File): Resources? = runCatching {
+        val assets = AssetManager()
+        val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
+        addAssetPath.invoke(assets, file.absolutePath)
+        Resources(assets, appContext.resources.displayMetrics, appContext.resources.configuration)
+    }.getOrNull()
+
+    private fun refreshRepositoriesInternal(): Int {
+        val urls = readStringArray(KEY_REPO_URLS)
+        if (urls.isEmpty()) {
+            writeJsonArray(KEY_REPOS, emptyList())
+            writeJsonArray(KEY_AVAILABLE, emptyList())
+            return 0
+        }
+
+        val repoRows = mutableListOf<JSONObject>()
+        val allPlugins = linkedMapOf<String, JSONObject>()
+        var successCount = 0
+
+        urls.forEach { repoUrl ->
+            val body = fetchText(repoUrl) ?: return@forEach
+            runCatching {
+                val trimmed = body.trim()
+                var repoName = inferRepoName(repoUrl)
+                var repoDescription: String? = null
+                val pluginListUrls = mutableListOf<String>()
+
+                if (trimmed.startsWith("[")) {
+                    parsePluginArray(JSONArray(trimmed), repoUrl, repoUrl).forEach { entry ->
+                        allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
+                    }
+                } else {
+                    val manifest = JSONObject(trimmed)
+                    repoName = manifest.optString("name", repoName)
+                    repoDescription = manifest.optString("description").ifBlank { null }
+                    val lists = manifest.optJSONArray("pluginLists") ?: JSONArray()
+                    for (i in 0 until lists.length()) {
+                        val item = lists.optString(i).trim()
+                        if (item.isNotBlank()) pluginListUrls.add(resolveUrl(repoUrl, item))
+                    }
+                    if (pluginListUrls.isEmpty() && manifest.optJSONArray("plugins") != null) {
+                        parsePluginArray(manifest.getJSONArray("plugins"), repoUrl, repoUrl).forEach { entry ->
+                            allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
+                        }
+                    }
+                    pluginListUrls.forEach { listUrl ->
+                        val listBody = fetchText(listUrl) ?: return@forEach
+                        val pluginArray = JSONArray(listBody)
+                        parsePluginArray(pluginArray, repoUrl, listUrl).forEach { entry ->
+                            allPlugins["${entry.optString("internalName")}@${entry.optString("repositoryUrl")}"] = entry
+                        }
+                    }
+                }
+
+                repoRows.add(JSONObject()
+                    .put("name", repoName)
+                    .put("url", repoUrl)
+                    .put("description", repoDescription ?: JSONObject.NULL))
+                successCount++
+            }.onFailure {
+                Log.w(TAG, "Repository parse failed: $repoUrl", it)
+            }
+        }
+
+        if (successCount == 0) return -1
+        writeJsonArray(KEY_REPOS, repoRows)
+        writeJsonArray(KEY_AVAILABLE, allPlugins.values.toList())
+        allPlugins.size
+    }
+
+    private fun parsePluginArray(array: JSONArray, repoUrl: String, listUrl: String): List<JSONObject> {
+        val result = mutableListOf<JSONObject>()
+        for (i in 0 until array.length()) {
+            val raw = array.optJSONObject(i) ?: continue
+            val internalName = raw.optString("internalName").trim()
+            if (internalName.isBlank()) continue
+            val name = raw.optString("name").ifBlank { internalName }
+            val relative = raw.optString("url", raw.optString("file")).trim()
+            if (relative.isBlank()) continue
+            result.add(JSONObject()
+                .put("name", name)
+                .put("internalName", internalName)
+                .put("description", raw.optString("description"))
+                .put("version", raw.optInt("version", 1))
+                .put("apiVersion", raw.optInt("apiVersion", 1))
+                .put("repositoryUrl", repoUrl)
+                .put("downloadUrl", resolveUrl(listUrl, relative))
+                .put("iconUrl", raw.optString("iconUrl").ifBlank { JSONObject.NULL })
+                .put("fileHash", raw.optString("fileHash").ifBlank { JSONObject.NULL }))
+        }
+        return result
+    }
+
+    private fun availableEntries(): List<JSONObject> {
+        val raw = prefs().getString(KEY_AVAILABLE, "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun installedEntries(): MutableList<JSONObject> {
+        val raw = prefs().getString(KEY_INSTALLED, "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let { row -> JSONObject(row.toString()) } }.toMutableList()
+        }.getOrDefault(mutableListOf())
+    }
+
+    private fun extensionFromJson(entry: JSONObject, installed: JSONObject?): CloudStreamExtension {
+        val isInstalled = installed != null
+        return CloudStreamExtension(
+            name = entry.optString("name", entry.optString("internalName")),
+            internalName = entry.optString("internalName"),
+            description = entry.optString("description"),
+            version = entry.optInt("version", 1),
+            apiVersion = entry.optInt("apiVersion", 1),
+            repositoryUrl = entry.optString("repositoryUrl"),
+            downloadUrl = entry.optString("downloadUrl"),
+            iconUrl = entry.optString("iconUrl").ifBlank { null },
+            fileHash = entry.optString("fileHash").ifBlank { null },
+            installed = isInstalled,
+            enabled = installed?.optBoolean("enabled", true) ?: false
+        )
+    }
+
+    private fun validateCs3(file: File) {
+        ZipFile(file).use { zip ->
+            require(zip.getEntry("classes.dex") != null) { "classes.dex is missing" }
+            val manifest = zip.getEntry("manifest.json") ?: error("manifest.json is missing")
+            val body = zip.getInputStream(manifest).bufferedReader().use { it.readText() }
+            require(JSONObject(body).optString("pluginClassName").isNotBlank()) {
+                "pluginClassName is missing from manifest.json"
+            }
+        }
+    }
+
+    private fun readManifest(file: File): JSONObject =
+        ZipFile(file).use { zip ->
+            val entry = zip.getEntry("manifest.json") ?: error("manifest.json is missing")
+            JSONObject(zip.getInputStream(entry).bufferedReader().use { it.readText() })
+        }
+
+    private fun fetchText(url: String): String? {
+        val bytes = fetchBytes(url, MAX_REPO_BYTES) ?: return null
+        return runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull()
+    }
+
+    private fun fetchBytes(url: String, maxBytes: Int): ByteArray? {
+        return runCatching {
+            val request = Request.Builder()
+                .url(normalizeHttpUrl(url))
+                .header("User-Agent", "TubeStream/1.0 CloudStreamBridge")
+                .header("Cache-Control", "no-cache")
+                .build()
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val body = response.body ?: return null
+                val announced = body.contentLength()
+                if (announced > maxBytes) return null
+                body.byteStream().use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > maxBytes) return null
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+            }
+        }.onFailure { Log.w(TAG, "HTTP fetch failed: $url", it) }.getOrNull()
+    }
+
+    private fun normalizeHttpUrl(raw: String): String {
+        val uri = URI(raw.trim())
+        require(uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) {
+            "Only HTTP(S) repository URLs are supported."
+        }
+        require(!uri.host.isNullOrBlank()) { "The URL has no valid host." }
+        return uri.toASCIIString()
+    }
+
+    private fun resolveUrl(base: String, relative: String): String =
+        runCatching { URI(base).resolve(relative).toASCIIString() }.getOrDefault(relative)
+
+    private fun inferRepoName(url: String): String =
+        url.substringAfter("://").substringBefore("?").substringAfterLast('/').removeSuffix(".json")
+            .ifBlank { "External repository" }
+
+    private fun readIntProperty(value: Any, name: String): Int? =
+        (readProperty(value, name) as? Number)?.toInt()
+
+    private fun readProperty(value: Any, name: String): Any? {
+        val suffix = name.replaceFirstChar { it.uppercase() }
+        val getter = value.javaClass.methods.firstOrNull {
+            it.name == "get$suffix" && it.parameterCount == 0
+        } ?: value.javaClass.methods.firstOrNull {
+            it.name == "is$suffix" && it.parameterCount == 0
+        }
+        return runCatching { getter?.invoke(value) }.getOrNull()
+    }
+
+    private fun normalizeMediaType(raw: String?): String {
+        val type = raw.orEmpty().lowercase()
+        return if (type.contains("series") || type.contains("anime") ||
+            type.contains("cartoon") || type == "ova" || type == "tv") "series" else "movie"
+    }
+
+    private fun qualityLabel(quality: Int): String =
+        if (quality > 0 && quality <= 4320) "${quality}p" else "Unknown"
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun extensionFile(internalName: String): File {
+        val safe = internalName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+        return File(appContext.filesDir, "cs_extensions/$safe.cs3")
+    }
+
+    private fun prefs() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun readStringArray(key: String): MutableList<String> {
+        val raw = prefs().getString(key, "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toMutableList()
+        }.getOrDefault(mutableListOf())
+    }
+
+    private fun writeStringArray(key: String, values: List<String>) {
+        val array = JSONArray()
+        values.forEach(array::put)
+        prefs().edit().putString(key, array.toString()).apply()
+    }
+
+    private fun writeJsonArray(key: String, values: List<JSONObject>) {
+        val array = JSONArray()
+        values.forEach(array::put)
+        prefs().edit().putString(key, array.toString()).apply()
+    }
+
+    private fun ensureInitialized() {
+        check(::appContext.isInitialized) { "CloudStreamBridge.initialize(context) was not called." }
+    }
+}
