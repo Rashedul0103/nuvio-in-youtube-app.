@@ -60,7 +60,8 @@ data class CloudStreamExtension(
     val iconUrl: String?,
     val fileHash: String?,
     val installed: Boolean,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val installedVersion: Int?
 )
 
 data class CloudStreamSearchResult(
@@ -117,6 +118,7 @@ object CloudStreamBridge {
     private val loadedApis = ConcurrentHashMap<String, MainAPI>()
     private val classLoaders = ConcurrentHashMap<String, DexClassLoader>()
     private val pluginInstances = ConcurrentHashMap<String, BasePlugin>()
+    private val loadedExtensions = ConcurrentHashMap.newKeySet<String>()
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
@@ -236,6 +238,7 @@ object CloudStreamBridge {
             val file = extensionFile(internalName)
             runCatching { file.setWritable(true); file.delete() }
             val path = file.absolutePath
+            loadedExtensions.remove(internalName)
             val plugin = pluginInstances.remove(internalName)
             runCatching { plugin?.beforeUnload() }
             loadedApis.entries.removeIf { it.key.startsWith("$internalName::") }
@@ -451,7 +454,7 @@ object CloudStreamBridge {
         val file = extensionFile(internalName)
         if (!file.exists()) return
         val currentPath = file.absolutePath
-        if (loadedApis.keys.any { it.startsWith("$internalName::") }) return
+        if (internalName in loadedExtensions) return
 
         runCatching {
             val manifest = readManifest(file)
@@ -478,7 +481,7 @@ object CloudStreamBridge {
                     plugin.filename = currentPath
                     plugin.load()
                 }
-                else -> invokeForeignPlugin(plugin, appContext)
+                else -> error("Unsupported CloudStream plugin class: it must extend BasePlugin.")
             }
 
             val newlyRegistered = synchronized(APIHolder.allProviders) {
@@ -503,24 +506,13 @@ object CloudStreamBridge {
                 }
             }
 
+            loadedExtensions.add(internalName)
             Log.i(TAG, "Loaded $internalName with ${newlyRegistered.size} CloudStream provider(s)")
         }.onFailure {
             Log.e(TAG, "Could not load CloudStream extension $internalName", it)
         }
     }
 
-    private fun invokeForeignPlugin(instance: Any, context: Context) {
-        val clazz = instance.javaClass
-        val loadContext = clazz.methods.firstOrNull { it.name == "load" && it.parameterTypes.contentEquals(arrayOf(Context::class.java)) }
-        val loadActivity = clazz.methods.firstOrNull { it.name == "load" && it.parameterTypes.contentEquals(arrayOf(Activity::class.java)) }
-        val loadNoArg = clazz.methods.firstOrNull { it.name == "load" && it.parameterCount == 0 }
-        when {
-            loadContext != null -> loadContext.invoke(instance, context)
-            loadActivity != null -> loadActivity.invoke(instance, CloudStreamRuntimeContext.activity())
-            loadNoArg != null -> loadNoArg.invoke(instance)
-            else -> error("Unsupported CloudStream plugin entry class: ${clazz.name}")
-        }
-    }
 
     private fun loadPluginResources(file: File): Resources? = runCatching {
         val constructor = AssetManager::class.java.getDeclaredConstructor()
@@ -653,7 +645,8 @@ object CloudStreamBridge {
             iconUrl = entry.optString("iconUrl").ifBlank { null },
             fileHash = entry.optString("fileHash").ifBlank { null },
             installed = isInstalled,
-            enabled = installed?.optBoolean("enabled", true) ?: false
+            enabled = installed?.optBoolean("enabled", true) ?: false,
+            installedVersion = installed?.optInt("version")
         )
     }
 
