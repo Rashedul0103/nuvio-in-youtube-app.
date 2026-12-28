@@ -23,6 +23,22 @@ open class CloudStreamApp {
         var cfUserAgent: String =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
 
+        @JvmStatic fun <T : Any> getKeyClass(path: String, valueType: Class<T>): T? =
+            context?.let { com.lagradost.cloudstream3.utils.DataStore.run { it.getKey(path, valueType) } }
+
+        @JvmStatic fun <T : Any> setKeyClass(path: String, value: T) {
+            context?.let { com.lagradost.cloudstream3.utils.DataStore.run { it.setKey(path, value) } }
+        }
+
+        @JvmStatic fun removeKey(path: String) =
+            com.lagradost.cloudstream3.utils.DataStore.removeKey(context, path)
+
+        @JvmStatic fun removeKeys(folder: String): Int? =
+            context?.let { com.lagradost.cloudstream3.utils.DataStore.run { it.removeKeys(folder) } }
+
+        @JvmStatic fun getKeys(folder: String): List<String>? =
+            context?.let { com.lagradost.cloudstream3.utils.DataStore.run { it.getKeys(folder) } }
+
         @JvmStatic fun <T> setKey(path: String, value: T) =
             com.lagradost.cloudstream3.utils.DataStore.setKey(context, path, value)
 
