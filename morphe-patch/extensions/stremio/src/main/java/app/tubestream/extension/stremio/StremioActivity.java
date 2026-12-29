@@ -431,6 +431,7 @@ public final class StremioActivity extends Activity {
                     surface2Color = HostUiBridge.blendTowards(hostBg, lift, 0.12f);
                 }
             }
+            if (materialMode && android.os.Build.VERSION.SDK_INT >= 31) applyMaterialYouColors();
             if (getWindow() != null) {
                 getWindow().setBackgroundDrawable(new ColorDrawable(bgColor));
             }
@@ -3068,7 +3069,7 @@ public final class StremioActivity extends Activity {
         ));
         bodyContainer.addView(storageCard);
 
-        TextView footer = label("TubeStream for YouTube · Target YT 21.35.448", 11, false, textSecondary);
+        TextView footer = label("TubeStream", 11, false, textSecondary);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, dp(6));
         bodyContainer.addView(footer);
@@ -3166,7 +3167,7 @@ public final class StremioActivity extends Activity {
         appCard.addView(spacer(5));
         appCard.addView(label(
             "material".equals(libraryStore.getThemeMode())
-                ? "Material 3 cool tonal surfaces with Apple blue accent (follows Dark/Light mode)."
+                ? "Material You colours from your wallpaper (Android 12+), following Dark/Light mode."
                 : "Auto follows YouTube's active theme (currently detected: " + (darkMode ? "Dark" : "Light") + ").",
             11, false, textSecondary
         ));
@@ -3266,7 +3267,7 @@ public final class StremioActivity extends Activity {
         card.setPadding(dp(6), dp(4), dp(6), dp(4));
         if (rows.isEmpty()) {
             card.setPadding(dp(12), dp(12), dp(12), dp(12));
-            card.addView(label("No rows yet. Add an addon in Addons & Sources first.", 12, false, textSecondary));
+            card.addView(label("No rows yet. Add an addon in Settings → CloudStream first.", 12, false, textSecondary));
         } else {
             fillRowEditor(card, rows);
         }
@@ -4571,6 +4572,18 @@ public final class StremioActivity extends Activity {
         bodyContainer.addView(addonCard);
     }
 
+    @android.annotation.TargetApi(31)
+    private void applyMaterialYouColors() {
+        bgColor = getColor(darkMode ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_10);
+        surfaceColor = getColor(darkMode ? android.R.color.system_neutral1_800 : android.R.color.system_neutral1_50);
+        surface2Color = getColor(darkMode ? android.R.color.system_neutral2_700 : android.R.color.system_neutral2_100);
+        textPrimary = getColor(darkMode ? android.R.color.system_neutral1_50 : android.R.color.system_neutral1_900);
+        textSecondary = getColor(darkMode ? android.R.color.system_neutral2_200 : android.R.color.system_neutral2_700);
+        accentColor = getColor(darkMode ? android.R.color.system_accent1_500 : android.R.color.system_accent1_600);
+        accentContainerColor = getColor(darkMode ? android.R.color.system_accent2_700 : android.R.color.system_accent1_100);
+        onAccentContainerColor = getColor(darkMode ? android.R.color.system_accent1_100 : android.R.color.system_accent1_900);
+    }
+
     private void renderCloudStreamPage() {
         final CloudstreamRepoStore consent = CloudstreamRepoStore.getInstance(this);
         if (!consent.hasUserConsent()) {
@@ -4878,7 +4891,7 @@ public final class StremioActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         if (targets.isEmpty()) {
-            Toast.makeText(this, "Enable a CloudStream plugin or .cs3 extension in Addons & Sources first.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Enable a CloudStream plugin or .cs3 extension in Settings → CloudStream first.", Toast.LENGTH_SHORT).show();
             return;
         }
         final CloudstreamIdMapStore mapStore = bridge.getIdMapStore();
@@ -7617,7 +7630,7 @@ public final class StremioActivity extends Activity {
                     cb.setMinWidth(0);
                     cb.setMinimumWidth(0);
                     cb.setPadding(dp(11), dp(5), dp(11), dp(5));
-                    cb.setBackground(roundedBg(active ? accentColor : surfaceColor, 10, active ? 0 : dividerColor, active ? 0 : 1));
+                    cb.setBackground(roundedBg(active ? accentColor : surfaceColor, materialMode ? 999 : 10, active ? 0 : dividerColor, active ? 0 : 1));
                     cb.setOnClickListener(v -> {
                         st.activeStreamFilter = f;
                         renderDetailsSources(st);
@@ -7688,11 +7701,22 @@ public final class StremioActivity extends Activity {
         }
 
         int shown = 0;
+        java.util.Map<String, List<StremioClient.StreamCandidate>> groups = new java.util.LinkedHashMap<>();
         for (StremioClient.StreamCandidate sc : st.streams) {
             String flt = st.activeStreamFilter;
             if (!"All".equals(flt) && !flt.equals(sc.quality) && !flt.equals(sc.addonName)) continue;
             shown++;
-            st.sourcesListWrap.addView(buildNuvioStreamCard(st, sc));
+            groups.computeIfAbsent(sc.addonName, k -> new ArrayList<>()).add(sc);
+        }
+        for (java.util.Map.Entry<String, List<StremioClient.StreamCandidate>> group : groups.entrySet()) {
+            if (groups.size() > 1) {
+                TextView header = label(group.getKey() + " · " + group.getValue().size(), 12, true, accentColor);
+                header.setPadding(dp(4), dp(10), 0, dp(6));
+                st.sourcesListWrap.addView(header);
+            }
+            for (StremioClient.StreamCandidate sc : group.getValue()) {
+                st.sourcesListWrap.addView(buildNuvioStreamCard(st, sc));
+            }
         }
         for (StremioClient.StreamCandidate sc : st.externals) {
             String flt = st.activeStreamFilter;
@@ -7717,7 +7741,16 @@ public final class StremioActivity extends Activity {
                     report.append(e.getKey()).append(": ").append(e.getValue());
                 }
                 TextView reportTv = label(report.toString(), 11, false, textSecondary);
-                reportTv.setPadding(dp(4), dp(8), dp(4), dp(4));
+                reportTv.setPadding(dp(4), dp(2), dp(4), dp(4));
+                reportTv.setVisibility(View.GONE);
+                Button status = flatButton("Show add-on status", textSecondary);
+                status.setOnClickListener(v -> {
+                    boolean hidden = reportTv.getVisibility() != View.VISIBLE;
+                    reportTv.setVisibility(hidden ? View.VISIBLE : View.GONE);
+                    status.setText(hidden ? "Hide add-on status" : "Show add-on status");
+                });
+                st.sourcesListWrap.addView(status, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
                 st.sourcesListWrap.addView(reportTv);
                 Button again = outlineButton("Reload sources");
                 again.setOnClickListener(v -> {
