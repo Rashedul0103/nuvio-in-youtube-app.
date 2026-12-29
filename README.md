@@ -35,7 +35,7 @@ The original Morphe patch source is retained in this repository as a reference. 
 
 ## Requirements
 
-- Android 8.0 (API 26) or newer.
+- Android 8.0 (API 26) or newer, on a 64-bit ARM (arm64-v8a) device.
 - Internet access for addon manifests, metadata, artwork and streams.
 - A compatible Stremio addon manifest URL for catalogs and streams. Cinemeta is the only preinstalled catalog; no stream sources are bundled.
 

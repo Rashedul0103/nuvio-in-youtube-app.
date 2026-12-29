@@ -49,6 +49,8 @@ android {
         applicationId = "app.tubestream.nuvio"
         minSdk = 26
         targetSdk = 35
+        // 64-bit ARM only: the FFmpeg decoders are large, and 32-bit phones aren't supported
+        ndk { abiFilters += "arm64-v8a" }
         versionCode = buildNumber.coerceAtLeast(1)
         versionName = "$versionBase.$buildNumber"
 

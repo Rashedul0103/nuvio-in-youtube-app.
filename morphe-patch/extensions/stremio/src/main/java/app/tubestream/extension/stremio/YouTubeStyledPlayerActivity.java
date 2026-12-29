@@ -15,15 +15,15 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.SystemClock;
+import android.text.SpannableStringBuilder;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -51,7 +51,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -151,6 +150,17 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private FrameLayout videoStage;
     private SurfaceView videoSurface;
     private TextView subtitleText;
+    private TextView topSubtitleText;
+    private PlayerViews.BitmapCues bitmapCues;
+    private PlayerViews.Gauge brightnessGauge;
+    private PlayerViews.Gauge volumeGauge;
+    private PlayerViews.SeekRipple seekRipple;
+    private long rippleUntilMs = 0L;
+    private boolean rippleForward = false;
+    private int rippleSeconds = 0;
+    private List<SkipSegments.Segment> markedSegments;
+    private long markedDurationMs = -1L;
+    private float boostRate = 2.0f;
     private AudioManager audioManager;
     private DefaultHttpDataSource.Factory httpFactory;
     // Set when a link's address doesn't reveal that it is an HLS or DASH playlist
@@ -294,7 +304,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
 
     private LinearLayout topBar;
     private LinearLayout bottomBar;
-    private SeekBar seekBar;
+    private PlayerViews.TimeBar seekBar;
     private TextView timeCurrent;
     private TextView timeEnd;
     private FrameLayout centerControls;
@@ -326,6 +336,11 @@ public final class YouTubeStyledPlayerActivity extends Activity {
 
     private final Runnable hideHudRunnable = () -> {
         if (gestureHud != null) gestureHud.setVisibility(View.GONE);
+    };
+
+    private final Runnable hideGaugesRunnable = () -> {
+        if (brightnessGauge != null) brightnessGauge.setVisibility(View.GONE);
+        if (volumeGauge != null) volumeGauge.setVisibility(View.GONE);
     };
 
     private final Runnable hideUnlockRunnable = () -> {
@@ -456,6 +471,10 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         videoStage.addView(videoSurface, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER
         ));
+        bitmapCues = new PlayerViews.BitmapCues(this);
+        videoStage.addView(bitmapCues, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER
+        ));
         videoStage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateSurfaceAspect());
         root.addView(videoStage, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -474,6 +493,16 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         );
         flp.setMargins(dp(28), 0, dp(28), dp(104));
         root.addView(subtitleText, flp);
+
+        topSubtitleText = new TextView(this);
+        topSubtitleText.setGravity(Gravity.CENTER_HORIZONTAL);
+        topSubtitleText.setVisibility(View.GONE);
+        FrameLayout.LayoutParams topSubLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL
+        );
+        topSubLp.setMargins(dp(28), dp(24), dp(28), 0);
+        root.addView(topSubtitleText, topSubLp);
         applySubtitleStyle();
 
         // Nuvio top bar (soft dark scrim, clean title stack, minimal glass icon controls)
@@ -539,6 +568,14 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         );
         hudLp.topMargin = dp(58);
         root.addView(gestureHud, hudLp);
+
+        seekRipple = new PlayerViews.SeekRipple(this);
+        root.addView(seekRipple, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        // Each gauge sits opposite the swiping finger, so the hand never covers it
+        brightnessGauge = addGauge(root, Gravity.END);
+        volumeGauge = addGauge(root, Gravity.START);
 
         // Screen-lock floating unlock button
         unlockBtn = new Button(this);
@@ -628,7 +665,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END
         );
-        nlp.setMargins(0, 0, dp(18), dp(108));
+        nlp.setMargins(0, 0, dp(18), dp(132));
         root.addView(nextBanner, nlp);
 
         startOverBtn = new Button(this);
@@ -645,7 +682,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         FrameLayout.LayoutParams solp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(36), Gravity.BOTTOM | Gravity.START
         );
-        solp.setMargins(dp(18), 0, 0, dp(110));
+        solp.setMargins(dp(18), 0, 0, dp(134));
         root.addView(startOverBtn, solp);
 
         skipBtn = new Button(this);
@@ -660,7 +697,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         FrameLayout.LayoutParams sklp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), Gravity.BOTTOM | Gravity.END
         );
-        sklp.setMargins(0, 0, dp(18), dp(110));
+        sklp.setMargins(0, 0, dp(18), dp(134));
         root.addView(skipBtn, sklp);
 
         // Nuvio right-side glass drawer (replaces jarring stock AlertDialogs)
@@ -768,26 +805,19 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             @Override
             public void onCues(CueGroup cueGroup) {
                 if (cueGroup == null || subtitleText == null) return;
-                StringBuilder sb = new StringBuilder();
-                for (Cue cue : cueGroup.cues) {
-                    if (cue.text != null && cue.text.length() > 0) {
-                        if (sb.length() > 0) sb.append('\n');
-                        sb.append(cue.text);
-                    }
-                }
-                final String cueText = sb.toString();
+                final List<Cue> cues = new ArrayList<>(cueGroup.cues);
                 if (subtitleDelayMs > 0L && !currentSubUsesShiftedFile) {
                     long delay = Math.max(0L, Math.round(subtitleDelayMs / Math.max(0.25f, speed)));
                     final Runnable[] ref = new Runnable[1];
                     ref[0] = () -> {
                         pendingCueRunnables.remove(ref[0]);
                         if (isFinishing() || isDestroyed() || !captionsActive) return;
-                        applyCueText(cueText);
+                        applyCues(cues);
                     };
                     pendingCueRunnables.addLast(ref[0]);
                     main.postDelayed(ref[0], delay);
                 } else {
-                    applyCueText(cueText);
+                    applyCues(cues);
                 }
             }
 
@@ -882,7 +912,21 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             }
 
             @Override
+            public boolean onSingleTapUp(MotionEvent e) {
+                if (screenLocked || isDrawerOpen() || pinching) return false;
+                float third = videoStage.getWidth() / 3f;
+                if ((e.getX() >= third * 2f && rippleActive(true)) || (e.getX() <= third && rippleActive(false))) {
+                    tapSeek(e.getX() >= third * 2f);
+                }
+                return false;
+            }
+
+            @Override
             public boolean onSingleTapConfirmed(MotionEvent e) {
+                // Taps that are adding to a seek must not also toggle the controls
+                float side = videoStage.getWidth() / 3f;
+                if (!screenLocked && ((e.getX() >= side * 2f && rippleActive(true))
+                        || (e.getX() <= side && rippleActive(false)))) return true;
                 if (isDrawerOpen()) {
                     closeDrawer();
                     return true;
@@ -912,10 +956,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                     }
                     return true;
                 }
-                boolean forward = e.getX() >= third * 2f;
-                long stepMs = libraryStore.getDoubleTapSeekSec() * 1000L;
-                seekRelative(forward ? stepMs : -stepMs);
-                showHud((forward ? "+" : "-") + libraryStore.getDoubleTapSeekSec() + "s");
+                tapSeek(e.getX() >= third * 2f);
                 return true;
             }
 
@@ -923,8 +964,9 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             public void onLongPress(MotionEvent e) {
                 if (screenLocked || isDrawerOpen() || pinching || player == null || !player.isPlaying() || dragMode != DRAG_NONE) return;
                 speedBoost = true;
-                player.setPlaybackParameters(new PlaybackParameters(2.0f));
-                showHud("2× speed");
+                boostRate = 2.0f;
+                player.setPlaybackParameters(new PlaybackParameters(boostRate));
+                showHud("2× speed · slide to adjust");
                 main.removeCallbacks(hideHudRunnable);
             }
         });
@@ -950,10 +992,11 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             @Override
             public void onScaleEnd(ScaleGestureDetector d) {
                 if (screenLocked || isDrawerOpen()) return;
-                if (total > 1.08f && aspectMode != 1) {
-                    setAspectMode(1);
+                // Spread steps Fit → Fill → Stretch; pinching in steps back
+                if (total > 1.08f && aspectMode != 3) {
+                    setAspectMode(aspectMode == 0 ? 1 : 3);
                 } else if (total < 0.92f && aspectMode != 0) {
-                    setAspectMode(0);
+                    setAspectMode(aspectMode == 1 ? 0 : 1);
                 }
             }
         });
@@ -991,7 +1034,17 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                     int now = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
                     gestureStartVolume = now >= max ? 1f + volumeBoost : now / (float) max;
                 }
-            } else if (action == MotionEvent.ACTION_MOVE && !speedBoost) {
+            } else if (action == MotionEvent.ACTION_MOVE && speedBoost) {
+                // Every 48dp of sideways travel is a quarter step between 1.5× and 3×
+                int steps = Math.round((ev.getX() - gestureStartX) / dp(48));
+                float rate = Math.max(1.5f, Math.min(3.0f, 2.0f + steps * 0.25f));
+                if (rate != boostRate && player != null) {
+                    boostRate = rate;
+                    player.setPlaybackParameters(new PlaybackParameters(rate));
+                    showHud(formatSpeed(rate) + " speed");
+                    main.removeCallbacks(hideHudRunnable);
+                }
+            } else if (action == MotionEvent.ACTION_MOVE) {
                 float dx = ev.getX() - gestureStartX;
                 float dy = gestureStartY - ev.getY();
                 if (dragMode == DRAG_NONE && Math.max(Math.abs(dx), Math.abs(dy)) > dp(22)) {
@@ -1005,15 +1058,15 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                         int target = Math.round(Math.min(1f, level) * maxVol);
                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
                         setVolumeBoost(level - 1f);
-                        showHud("Volume " + Math.round(volumeBoost > 0f
-                            ? 100f + volumeBoost * 100f : (target * 100f) / maxVol) + "%");
+                        showGauge(volumeGauge, "Volume", volumeBoost > 0f
+                            ? 1f + volumeBoost : target / (float) maxVol);
                     } else {
                         float level = Math.max(0.05f, Math.min(1.5f, gestureStartBrightness + delta));
                         WindowManager.LayoutParams lp = getWindow().getAttributes();
                         lp.screenBrightness = Math.min(1f, level);
                         getWindow().setAttributes(lp);
                         setBrightnessBoost(level - 1f);
-                        showHud("Brightness " + Math.round(level * 100f) + "%");
+                        showGauge(brightnessGauge, "Light", level);
                     }
                 } else if (dragMode == DRAG_SEEK && player != null && v.getWidth() > 0 && player.getDuration() > 0) {
                     // A full-width swipe moves two minutes
@@ -1477,53 +1530,40 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             new int[]{Color.argb(235, 0, 0, 0), Color.argb(165, 0, 0, 0), Color.argb(42, 0, 0, 0), Color.TRANSPARENT}
         ));
 
-        // Sleek Nuvio 3.5dp white cinema seekbar with circular thumb
-        seekBar = new SeekBar(this);
-        seekBar.setMax(1000);
-        seekBar.setBackground(null);
-        seekBar.setProgressDrawable(makeSeekBarTrackDrawable());
-        seekBar.setThumb(makeSeekBarThumbDrawable());
-        seekBar.setThumbOffset(dp(7));
-        seekBar.setSplitTrack(false);
-        seekBar.setMinimumHeight(dp(22));
-        seekBar.setPadding(dp(7), dp(4), dp(7), dp(4));
-        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        seekBar = new PlayerViews.TimeBar(this, new PlayerViews.TimeBar.Listener() {
             @Override
-            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (fromUser && player != null) {
-                    long dur = player.getDuration();
-                    if (dur > 0) {
-                        long pos = (dur * progress) / 1000L;
-                        if (timeCurrent != null) timeCurrent.setText(formatMs(pos));
-                        if (timeEnd != null) {
-                            timeEnd.setText(showRemainingTime ? "-" + formatMs(Math.max(0L, dur - pos)) : formatMs(dur));
-                        }
-                    }
-                }
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar sb) {
+            public void onScrubStart() {
                 userScrubbing = true;
                 main.removeCallbacks(hideControlsRunnable);
             }
 
             @Override
-            public void onStopTrackingTouch(SeekBar sb) {
+            public void onScrubMove(int progress) {
+                if (player == null) return;
+                long dur = player.getDuration();
+                if (dur <= 0) return;
+                long pos = (dur * progress) / PlayerViews.TimeBar.MAX;
+                if (timeCurrent != null) timeCurrent.setText(formatMs(pos));
+                if (timeEnd != null) {
+                    timeEnd.setText(showRemainingTime ? "-" + formatMs(Math.max(0L, dur - pos)) : formatMs(dur));
+                }
+            }
+
+            @Override
+            public void onScrubStop(int progress) {
                 userScrubbing = false;
                 if (player != null) {
                     long dur = player.getDuration();
                     if (dur > 0) {
-                        long target = Math.max(0L, Math.min(dur, (dur * sb.getProgress()) / 1000L));
-                        player.seekTo(target);
+                        player.seekTo(Math.max(0L, Math.min(dur, (dur * progress) / PlayerViews.TimeBar.MAX)));
                     }
                 }
                 scheduleControlsAutoHide();
             }
+        }, progress -> {
+            long dur = player != null ? Math.max(0L, player.getDuration()) : 0L;
+            return formatMs((dur * progress) / PlayerViews.TimeBar.MAX);
         });
-        bar.addView(seekBar, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
-        ));
 
         // Time row (elapsed on left, tappable remaining/total on right)
         LinearLayout timeRow = new LinearLayout(this);
@@ -1553,6 +1593,12 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         });
         timeRow.addView(timeEnd);
         bar.addView(timeRow);
+        bar.addView(seekBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        ));
+        lastSeekProgress = -1;
+        lastBufferedProgress = -1;
+        markedSegments = null;
 
         // Nuvio centered vector quick-action dock
         LinearLayout dock = new LinearLayout(this);
@@ -1624,47 +1670,6 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         textLp.topMargin = dp(3);
         item.addView(textTv, textLp);
         return item;
-    }
-
-    private Drawable makeSeekBarTrackDrawable() {
-        int trackHeight = Math.max(dp(3), Math.round(3.5f * getResources().getDisplayMetrics().density));
-        float radius = trackHeight / 2f;
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(radius);
-        bg.setColor(Color.argb(62, 255, 255, 255));
-
-        GradientDrawable secFill = new GradientDrawable();
-        secFill.setShape(GradientDrawable.RECTANGLE);
-        secFill.setCornerRadius(radius);
-        secFill.setColor(Color.argb(96, 255, 255, 255));
-        ClipDrawable secClip = new ClipDrawable(secFill, Gravity.START, ClipDrawable.HORIZONTAL);
-
-        GradientDrawable progFill = new GradientDrawable();
-        progFill.setShape(GradientDrawable.RECTANGLE);
-        progFill.setCornerRadius(radius);
-        progFill.setColor(Color.WHITE);
-        ClipDrawable progClip = new ClipDrawable(progFill, Gravity.START, ClipDrawable.HORIZONTAL);
-
-        LayerDrawable layers = new LayerDrawable(new Drawable[]{bg, secClip, progClip});
-        layers.setId(0, android.R.id.background);
-        layers.setId(1, android.R.id.secondaryProgress);
-        layers.setId(2, android.R.id.progress);
-        for (int i = 0; i < 3; i++) {
-            layers.setLayerHeight(i, trackHeight);
-            layers.setLayerGravity(i, Gravity.CENTER_VERTICAL);
-        }
-        return layers;
-    }
-
-    private Drawable makeSeekBarThumbDrawable() {
-        int size = dp(14);
-        GradientDrawable thumb = new GradientDrawable();
-        thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(Color.WHITE);
-        thumb.setSize(size, size);
-        return thumb;
     }
 
     private FrameLayout buildCenterControls() {
@@ -1811,9 +1816,11 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             }
         }
         if (seekBar != null && dur > 0L) {
-            int progress = (int) Math.min(1000L, Math.max(0L, (pos * 1000L) / dur));
+            long max = PlayerViews.TimeBar.MAX;
+            markSegments(dur);
+            int progress = (int) Math.min(max, Math.max(0L, (pos * max) / dur));
             long buffered = Math.max(pos, player.getBufferedPosition());
-            int secondary = (int) Math.min(1000L, Math.max(0L, (buffered * 1000L) / dur));
+            int secondary = (int) Math.min(max, Math.max(0L, (buffered * max) / dur));
             if (progress != lastSeekProgress) {
                 lastSeekProgress = progress;
                 seekBar.setProgress(progress);
@@ -1854,6 +1861,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             if (attach) {
                 boostSurface = new TextureView(this);
                 videoStage.addView(boostSurface, new FrameLayout.LayoutParams(videoSurface.getLayoutParams()));
+                if (bitmapCues != null) bitmapCues.bringToFront();
             }
             ColorMatrix gain = new ColorMatrix();
             gain.setScale(1f + boost, 1f + boost, 1f + boost, 1f);
@@ -1904,6 +1912,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             Math.max(1, targetW), Math.max(1, targetH), Gravity.CENTER
         );
         videoSurface.setLayoutParams(lp);
+        if (bitmapCues != null) bitmapCues.setLayoutParams(new FrameLayout.LayoutParams(lp));
         if (boostSurface != null) boostSurface.setLayoutParams(new FrameLayout.LayoutParams(lp));
     }
 
@@ -1955,14 +1964,73 @@ public final class YouTubeStyledPlayerActivity extends Activity {
 
     private void setControlsVisible(boolean visible) {
         controlsVisible = visible && !screenLocked && !inPip;
-        int visibility = controlsVisible ? View.VISIBLE : View.GONE;
-        if (topBar != null) topBar.setVisibility(visibility);
-        if (bottomBar != null) bottomBar.setVisibility(visibility);
-        if (centerControls != null) centerControls.setVisibility(visibility);
+        fade(topBar, controlsVisible);
+        fade(bottomBar, controlsVisible);
+        fade(centerControls, controlsVisible);
         positionSubtitles();
         if (controlsVisible) scheduleControlsAutoHide();
         else main.removeCallbacks(hideControlsRunnable);
         syncUiTicker();
+    }
+
+    private void fade(View view, boolean show) {
+        if (view == null) return;
+        view.animate().cancel();
+        if (show) {
+            if (view.getVisibility() != View.VISIBLE) view.setAlpha(0f);
+            view.setVisibility(View.VISIBLE);
+            view.animate().alpha(1f).setDuration(160L).withEndAction(null).start();
+        } else if (view.getVisibility() == View.VISIBLE && !inPip && !screenLocked) {
+            view.animate().alpha(0f).setDuration(200L)
+                .withEndAction(() -> view.setVisibility(View.GONE)).start();
+        } else {
+            view.setVisibility(View.GONE);
+        }
+    }
+
+    private PlayerViews.Gauge addGauge(FrameLayout root, int side) {
+        PlayerViews.Gauge gauge = new PlayerViews.Gauge(this);
+        gauge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(52), dp(180), side | Gravity.CENTER_VERTICAL);
+        lp.setMargins(dp(36), 0, dp(36), 0);
+        root.addView(gauge, lp);
+        return gauge;
+    }
+
+    private void showGauge(PlayerViews.Gauge gauge, String label, float level) {
+        if (gauge == null || inPip) return;
+        main.removeCallbacks(hideGaugesRunnable);
+        gauge.show(label, level);
+        main.postDelayed(hideGaugesRunnable, 900L);
+    }
+
+    private void markSegments(long durationMs) {
+        if (seekBar == null || (markedSegments == skipSegments && markedDurationMs == durationMs)) return;
+        markedSegments = skipSegments;
+        markedDurationMs = durationMs;
+        List<float[]> marks = new ArrayList<>();
+        for (SkipSegments.Segment segment : skipSegments) {
+            long end = segment.endMs < 0 ? durationMs : Math.min(segment.endMs, durationMs);
+            if (end > segment.startMs) {
+                marks.add(new float[]{segment.startMs / (float) durationMs, end / (float) durationMs});
+            }
+        }
+        seekBar.setSegments(marks);
+    }
+
+    private boolean rippleActive(boolean forward) {
+        return forward == rippleForward && SystemClock.uptimeMillis() < rippleUntilMs;
+    }
+
+    /** One more step in this direction; quick taps add up on screen. */
+    private void tapSeek(boolean forward) {
+        if (player == null) return;
+        int step = libraryStore.getDoubleTapSeekSec();
+        rippleSeconds = (rippleActive(forward) ? rippleSeconds : 0) + step;
+        rippleForward = forward;
+        rippleUntilMs = SystemClock.uptimeMillis() + 700L;
+        seekRelative((forward ? step : -step) * 1000L);
+        if (seekRipple != null && !inPip) seekRipple.show(forward, rippleSeconds);
     }
 
     private void syncUiTicker() {
@@ -2023,6 +2091,13 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     }
 
     private void applySubtitleStyle() {
+        styleSubtitle(subtitleText);
+        styleSubtitle(topSubtitleText);
+        lastSubBottomMarginDp = -1;
+        positionSubtitles();
+    }
+
+    private void styleSubtitle(TextView subtitleText) {
         if (subtitleText == null) return;
         subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, SUB_SIZE_SP[subtitleSizeIdx]);
         int colorIdx = Math.max(0, Math.min(SUB_COLORS.length - 1, libraryStore.getSubColorIdx()));
@@ -2037,14 +2112,12 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         else if (edge == 1) subtitleText.setShadowLayer(10f, 0f, 0f, Color.BLACK);
         else subtitleText.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
         subtitleText.setPadding(dp(14), dp(5), dp(14), dp(5));
-        lastSubBottomMarginDp = -1;
-        positionSubtitles();
     }
 
     private void positionSubtitles() {
         if (subtitleText == null || !(subtitleText.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) return;
         int extra = inPip ? 0 : libraryStore.getSubBottomOffsetDp();
-        int targetDp = (inPip ? 4 : controlsVisible && !screenLocked ? 98 : 28) + extra;
+        int targetDp = (inPip ? 4 : controlsVisible && !screenLocked ? 122 : 28) + extra;
         if (targetDp == lastSubBottomMarginDp) return;
         lastSubBottomMarginDp = targetDp;
         lp.bottomMargin = dp(targetDp);
@@ -2674,10 +2747,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 subtitleDelayMs = 0L;
                 clearPendingCues();
                 pendingAddonSub = false;
-                if (subtitleText != null) {
-                    subtitleText.setText("");
-                    subtitleText.setVisibility(View.GONE);
-                }
+                clearCueViews();
                 setCaptionsActive(false);
                 fallback.reset();
                 lastPosSec = -1L;
@@ -3037,7 +3107,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             clearPendingCues();
             libraryStore.setSubLang("off");
             applyTrackPreferences();
-            subtitleText.setVisibility(View.GONE);
+            clearCueViews();
             setCaptionsActive(false);
         }));
         int embedded = 0;
@@ -3046,7 +3116,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             for (int i = 0; i < g.length; i++) {
                 Format f = g.getTrackFormat(i);
                 if (f.id != null && f.id.endsWith(ADDON_SUB_ID)) continue;
-                if (!g.isTrackSupported(i) || isImageSubtitle(f)) continue;
+                if (!g.isTrackSupported(i)) continue;
                 embedded++;
                 String label = languageName(f.language, "Track " + embedded);
                 String sub = "Embedded" + (f.label != null ? " · " + f.label : "");
@@ -3080,15 +3150,37 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         openDrawer("Subtitles", menu);
     }
 
-    private void applyCueText(String text) {
+    /** Keeps the file's italics and colours, puts top-placed lines on top and draws image cues. */
+    private void applyCues(List<Cue> cues) {
         if (subtitleText == null) return;
-        if (text != null && !text.isEmpty()) {
-            subtitleText.setText(text);
-            subtitleText.setVisibility(View.VISIBLE);
-        } else {
-            subtitleText.setText("");
-            subtitleText.setVisibility(View.GONE);
+        SpannableStringBuilder bottom = new SpannableStringBuilder();
+        SpannableStringBuilder top = new SpannableStringBuilder();
+        List<Cue> images = new ArrayList<>();
+        for (Cue cue : cues) {
+            if (cue.bitmap != null) {
+                images.add(cue);
+            } else if (cue.text != null && cue.text.length() > 0) {
+                boolean upper = cue.line != Cue.DIMEN_UNSET
+                    && (cue.lineType == Cue.LINE_TYPE_FRACTION ? cue.line < 0.4f
+                        : cue.lineType == Cue.LINE_TYPE_NUMBER && cue.line >= 0f && cue.line < 5f);
+                SpannableStringBuilder out = upper ? top : bottom;
+                if (out.length() > 0) out.append('\n');
+                out.append(cue.text);
+            }
         }
+        showCueText(subtitleText, bottom);
+        showCueText(topSubtitleText, top);
+        if (bitmapCues != null) bitmapCues.setCues(images);
+    }
+
+    private void showCueText(TextView view, CharSequence text) {
+        if (view == null) return;
+        view.setText(text);
+        view.setVisibility(text.length() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void clearCueViews() {
+        applyCues(Collections.emptyList());
     }
 
     private void clearPendingCues() {
@@ -3240,11 +3332,6 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             if (i < lines.length - 1) out.append('\n');
         }
         return out.toString();
-    }
-
-    private static boolean isImageSubtitle(Format f) {
-        String kind = (f.sampleMimeType + " " + f.codecs).toLowerCase(Locale.US);
-        return kind.contains("pgs") || kind.contains("vobsub") || kind.contains("dvbsubs");
     }
 
     private void setCaptionsActive(boolean active) {
@@ -3738,6 +3825,9 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             if (gestureHud != null) gestureHud.setVisibility(View.GONE);
             if (errorOverlay != null) errorOverlay.setVisibility(View.GONE);
             if (subtitleText != null) subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+            if (topSubtitleText != null) topSubtitleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+            if (seekRipple != null) seekRipple.setVisibility(View.GONE);
+            hideGaugesRunnable.run();
             positionSubtitles();
         } else {
             applySubtitleStyle();
@@ -3810,6 +3900,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         main.removeCallbacks(nextCountdownTick);
         main.removeCallbacks(hideControlsRunnable);
         main.removeCallbacks(hideHudRunnable);
+        main.removeCallbacks(hideGaugesRunnable);
         main.removeCallbacks(hideUnlockRunnable);
         main.removeCallbacks(hideStartOverRunnable);
         main.removeCallbacks(sleepTimerRunnable);
