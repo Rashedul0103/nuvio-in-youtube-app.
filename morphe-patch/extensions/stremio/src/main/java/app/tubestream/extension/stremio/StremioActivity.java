@@ -176,6 +176,8 @@ public final class StremioActivity extends Activity {
     private String cloudStreamDraftRepoUrl = "";
     private String cloudStreamStatusMessage = "";
     private boolean cloudStreamBusy = false;
+    private String cloudStreamTab = "installed";
+    private String cloudStreamQuery = "";
     private LinearLayout libraryDownloadsWrap = null;
     private final Runnable downloadsPollRunnable = new Runnable() {
         @Override
@@ -2895,6 +2897,7 @@ public final class StremioActivity extends Activity {
             case "appearance": return "Appearance";
             case "home": return "Home & Layout";
             case "addons": return "Addons & Sources";
+            case "cloudstream": return "CloudStream";
             case "playback": return "Playback & Player";
             case "languages": return "Audio & Subtitles";
             case "data": return "Data & Storage";
@@ -2945,6 +2948,7 @@ public final class StremioActivity extends Activity {
             case "appearance": renderAppearancePage(); break;
             case "home": renderHomePage(); break;
             case "addons": renderAddonsPage(); break;
+            case "cloudstream": renderCloudStreamPage(); break;
             case "playback": renderPlaybackPage(); break;
             case "languages": renderLanguagePage(); break;
             default: renderDataPage(); break;
@@ -3027,6 +3031,12 @@ public final class StremioActivity extends Activity {
             "⊞", "Addons & Sources", "Install, reorder and test manifest links",
             enabledAddons + " active",
             null, () -> openSettingsPage("addons")
+        ));
+        generalCard.addView(insetDivider(50));
+        generalCard.addView(settingsNavRow(
+            "☁", "CloudStream", "Repositories and extensions",
+            app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions().size() + " installed",
+            null, () -> openSettingsPage("cloudstream")
         ));
         bodyContainer.addView(generalCard);
 
@@ -4559,293 +4569,301 @@ public final class StremioActivity extends Activity {
             addonCard.addView(btnScroll);
         }
         bodyContainer.addView(addonCard);
-        renderCloudstreamBridgeSection();
     }
 
-    private void renderCloudstreamBridgeSection() {
-        final CloudstreamBridge bridge = new CloudstreamBridge(this);
-        final CloudstreamRepoStore csStore = bridge.getRepoStore();
-        final CloudstreamIdMapStore mapStore = bridge.getIdMapStore();
-        final JSONArray repos = csStore.loadReposJson();
-        final List<CloudStreamExtension> installedCs3 = app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions();
-        final int installedCs3Enabled = (int) installedCs3.stream().filter(CloudStreamExtension::getEnabled).count();
-
-        bodyContainer.addView(sectionHeader("CloudStream Bridge"));
-        LinearLayout csCard = settingsCard();
-        csCard.addView(label(
-            ".cs3 runtime · " + installedCs3Enabled + " .cs3 active · " + mapStore.count() + " ID links",
-            11, false, textSecondary
-        ));
-        csCard.addView(spacer(6));
-
-        if (!csStore.hasUserConsent()) {
-            csCard.addView(label(
-                "Third-party CloudStream repositories supply external .cs3 packages containing executable code (not sandboxed). Review repository sources before enabling.",
-                11, false, textSecondary
-            ));
-            csCard.addView(spacer(8));
-            Button consentBtn = primaryRoundedButton("Understand and enable bridge");
-            consentBtn.setOnClickListener(v -> {
-                csStore.setUserConsent(true);
+    private void renderCloudStreamPage() {
+        final CloudstreamRepoStore consent = CloudstreamRepoStore.getInstance(this);
+        if (!consent.hasUserConsent()) {
+            LinearLayout card = settingsCard();
+            card.addView(label("Before you start", 15, true, textPrimary));
+            TextView warning = label("CloudStream extensions are third-party code. They run inside this app and can read its data. Only add repositories you trust.",
+                12, false, textSecondary);
+            warning.setPadding(0, dp(6), 0, dp(12));
+            card.addView(warning);
+            Button accept = primaryRoundedButton("I understand, continue");
+            accept.setOnClickListener(v -> {
+                consent.setUserConsent(true);
                 renderActiveTab();
             });
-            csCard.addView(consentBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
-            bodyContainer.addView(csCard);
+            card.addView(accept, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+            bodyContainer.addView(card);
             return;
         }
 
-        final EditText repoInput = new EditText(this);
-        repoInput.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
-        repoInput.setHint("https://.../repo.json or plugins.json");
-        repoInput.setSingleLine(true);
-        repoInput.setTextSize(13f);
-        repoInput.setTextColor(textPrimary);
-        repoInput.setHintTextColor(textSecondary);
-        repoInput.setBackground(roundedBg(bgColor, 10, dividerColor, 1));
-        repoInput.setPadding(dp(12), dp(9), dp(12), dp(9));
-        repoInput.setText(cloudStreamDraftRepoUrl);
-        repoInput.setEnabled(!cloudStreamBusy);
-        csCard.addView(repoInput);
-        csCard.addView(spacer(8));
-
-        final String defaultCncRepoUrl =
-            "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json";
-        boolean hasCncRepo = false;
-        for (int i = 0; i < repos.length(); i++) {
-            JSONObject r = repos.optJSONObject(i);
-            if (r != null && defaultCncRepoUrl.equalsIgnoreCase(r.optString("repoUrl", "").trim())) {
-                hasCncRepo = true;
-                break;
-            }
-        }
-
-        LinearLayout actionRow = new LinearLayout(this);
-        actionRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button addRepoBtn = primaryRoundedButton(cloudStreamBusy ? "Syncing..." : "Add repository");
-        addRepoBtn.setEnabled(!cloudStreamBusy);
-        actionRow.addView(addRepoBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        View actionGap = new View(this);
-        actionRow.addView(actionGap, new LinearLayout.LayoutParams(dp(8), 1));
-        Button refreshAllBtn = outlineButton("Refresh all");
-        refreshAllBtn.setEnabled(!cloudStreamBusy);
-        actionRow.addView(refreshAllBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        csCard.addView(actionRow);
-
-        if (!cloudStreamStatusMessage.isEmpty()) {
-            csCard.addView(spacer(6));
-            csCard.addView(label(cloudStreamStatusMessage, 11, false, textSecondary));
-        }
-
-        addRepoBtn.setOnClickListener(v -> {
-            if (cloudStreamBusy) return;
-            String raw = repoInput.getText().toString().trim();
-            if (raw.isEmpty()) {
-                Toast.makeText(this, "Paste a repo.json or plugins.json URL first.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (raw.toLowerCase(Locale.US).contains("cncverse.dpdns.org") && raw.toLowerCase(Locale.US).contains("manifest.json")) {
-                Toast.makeText(this, "Paste a profile-specific CNCVerse manifest URL in Addons above, or tap Quick add · CNC Repo.", Toast.LENGTH_LONG).show();
-                return;
-            }
-            cloudStreamDraftRepoUrl = raw;
-            cloudStreamBusy = true;
-            cloudStreamStatusMessage = "Syncing repository and .cs3 index...";
-            hideKeyboard(repoInput);
-            renderActiveTab();
-            safeExec(() -> {
-                StremioClient.Result<JSONObject> res = bridge.syncRepository(raw);
-                String rtMsg;
-                try {
-                    rtMsg = app.tubestream.extension.cloudstream.CloudStreamBridge.addRepository(raw);
-                } catch (Throwable t) {
-                    rtMsg = "Runtime sync: " + (t.getMessage() != null ? t.getMessage() : "unavailable");
-                }
-                final String finalRtMsg = rtMsg;
-                main.post(() -> {
-                    cloudStreamBusy = false;
-                    if (isFinishing() || isDestroyed()) return;
-                    if (res.error != null || res.data == null) {
-                        cloudStreamStatusMessage = finalRtMsg;
-                        Toast.makeText(this, res.error != null ? res.error : finalRtMsg, Toast.LENGTH_LONG).show();
-                        renderActiveTab();
-                        return;
-                    }
-                    cloudStreamDraftRepoUrl = "";
-                    bridge.syncVirtualAddonRegistration(addonStore);
-                    String rName = res.data.optString("name", "Repository");
-                    JSONArray pArr = res.data.optJSONArray("plugins");
-                    int count = pArr != null ? pArr.length() : 0;
-                    cloudStreamStatusMessage = "Synced " + rName + " (" + count + " plugins). " + finalRtMsg;
-                    Toast.makeText(this, "Synced " + rName + " (" + count + " plugins)", Toast.LENGTH_SHORT).show();
-                    reloadAddonsAndRender();
-                });
-            });
-        });
-
-        refreshAllBtn.setOnClickListener(v -> {
-            if (cloudStreamBusy) return;
-            cloudStreamBusy = true;
-            cloudStreamStatusMessage = "Refreshing all CloudStream repositories...";
-            renderActiveTab();
-            safeExec(() -> {
-                for (int i = 0; i < repos.length(); i++) {
-                    JSONObject r = repos.optJSONObject(i);
-                    String url = r != null ? r.optString("repoUrl", "").trim() : "";
-                    if (!url.isEmpty()) bridge.syncRepository(url);
-                }
-                String rtMsg;
-                try {
-                    rtMsg = app.tubestream.extension.cloudstream.CloudStreamBridge.refreshRepositories();
-                } catch (Throwable t) {
-                    rtMsg = "Refresh finished with note: " + (t.getMessage() != null ? t.getMessage() : "runtime skipped");
-                }
-                final String message = rtMsg;
-                main.post(() -> {
-                    cloudStreamBusy = false;
-                    cloudStreamStatusMessage = message;
-                    if (!isFinishing() && !isDestroyed() && "settings".equals(activeTab)
-                            && "addons".equals(settingsPage)) renderActiveTab();
-                });
-            });
-        });
-
-        if (!hasCncRepo) {
-            csCard.addView(spacer(6));
-            Button quickCncBtn = outlineButton("Quick add · CNC Repo (All Languages)");
-            quickCncBtn.setEnabled(!cloudStreamBusy);
-            quickCncBtn.setOnClickListener(v -> {
-                if (cloudStreamBusy) return;
-                cloudStreamBusy = true;
-                cloudStreamStatusMessage = "Syncing CNC Repo...";
+        LinearLayout tabs = new LinearLayout(this);
+        String[][] items = {{"installed", "Installed"}, {"browse", "Browse"}, {"repos", "Repositories"}};
+        for (String[] item : items) {
+            boolean active = item[0].equals(cloudStreamTab);
+            Button tab = active ? primaryRoundedButton(item[1]) : outlineButton(item[1]);
+            tab.setOnClickListener(v -> {
+                cloudStreamTab = item[0];
                 renderActiveTab();
-                safeExec(() -> {
-                    StremioClient.Result<JSONObject> res = bridge.syncRepository(defaultCncRepoUrl);
-                    String rtMsg = "";
-                    try {
-                        rtMsg = app.tubestream.extension.cloudstream.CloudStreamBridge.addRepository(defaultCncRepoUrl);
-                    } catch (Throwable ignored) {}
-                    final String finalRtMsg = rtMsg;
-                    main.post(() -> {
-                        cloudStreamBusy = false;
-                        if (isFinishing() || isDestroyed()) return;
-                        if (res.error != null || res.data == null) {
-                            cloudStreamStatusMessage = res.error != null ? res.error : "CNC Repo sync failed.";
-                            Toast.makeText(this, cloudStreamStatusMessage, Toast.LENGTH_LONG).show();
-                            renderActiveTab();
-                            return;
-                        }
-                        bridge.syncVirtualAddonRegistration(addonStore);
-                        JSONArray pArr = res.data.optJSONArray("plugins");
-                        int count = pArr != null ? pArr.length() : 0;
-                        cloudStreamStatusMessage = "Synced CNC Repo (" + count + " plugins)." + (finalRtMsg.isEmpty() ? "" : " " + finalRtMsg);
-                        Toast.makeText(this, "Synced CNC Repo (" + count + " plugins)", Toast.LENGTH_SHORT).show();
-                        reloadAddonsAndRender();
-                    });
-                });
             });
-            csCard.addView(quickCncBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            lp.setMargins(dp(3), 0, dp(3), dp(10));
+            tabs.addView(tab, lp);
+        }
+        bodyContainer.addView(tabs);
+
+        if (cloudStreamBusy || !cloudStreamStatusMessage.isEmpty()) {
+            LinearLayout status = settingsCard();
+            status.setOrientation(LinearLayout.HORIZONTAL);
+            status.setGravity(Gravity.CENTER_VERTICAL);
+            if (cloudStreamBusy) {
+                ProgressBar spinner = new ProgressBar(this);
+                spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accentColor));
+                status.addView(spinner, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            }
+            TextView message = label(cloudStreamStatusMessage, 12, false, textPrimary);
+            message.setPadding(cloudStreamBusy ? dp(10) : 0, 0, 0, 0);
+            status.addView(message, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bodyContainer.addView(status, cardSpacing());
         }
 
-        for (int i = 0; i < repos.length(); i++) {
-            final JSONObject repo = repos.optJSONObject(i);
-            if (repo == null) continue;
-            final String repoId = repo.optString("id", "");
-            final String repoName = repo.optString("name", "Repository");
-            final String repoUrl = repo.optString("repoUrl", "");
-            final JSONArray plugins = repo.optJSONArray("plugins");
-            final int totalPlugins = plugins != null ? plugins.length() : 0;
+        if ("repos".equals(cloudStreamTab)) renderCloudStreamRepos();
+        else if ("browse".equals(cloudStreamTab)) renderCloudStreamBrowse();
+        else renderCloudStreamInstalled();
+    }
 
-            csCard.addView(spacer(8));
-            csCard.addView(divider());
-            csCard.addView(spacer(8));
+    private LinearLayout.LayoutParams cardSpacing() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(8));
+        return lp;
+    }
 
-            csCard.addView(label(repoName, 13, true, textPrimary));
-            csCard.addView(label(totalPlugins + " plugins · " + AddonStore.redactForDisplay(repoUrl), 10, false, textSecondary));
-            csCard.addView(spacer(4));
+    private void addCloudStreamEmpty(String title, String text, String action, String targetTab) {
+        LinearLayout card = settingsCard();
+        card.addView(label(title, 14, true, textPrimary));
+        TextView body = label(text, 12, false, textSecondary);
+        body.setPadding(0, dp(4), 0, dp(10));
+        card.addView(body);
+        Button go = primaryRoundedButton(action);
+        go.setOnClickListener(v -> {
+            cloudStreamTab = targetTab;
+            renderActiveTab();
+        });
+        card.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
+        bodyContainer.addView(card, cardSpacing());
+    }
 
-            LinearLayout actions = new LinearLayout(this);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
-            Button refreshBtn = flatButton("Refresh", textSecondary);
-            refreshBtn.setOnClickListener(v -> safeExec(() -> {
-                StremioClient.Result<JSONObject> res = bridge.syncRepository(repoUrl);
-                try {
-                    app.tubestream.extension.cloudstream.CloudStreamBridge.addRepository(repoUrl);
-                    app.tubestream.extension.cloudstream.CloudStreamBridge.refreshRepositories();
-                } catch (Throwable ignored) {}
-                main.post(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, res.error == null ? "Refreshed " + repoName : res.error, Toast.LENGTH_SHORT).show();
-                    renderActiveTab();
-                });
-            }));
-            actions.addView(refreshBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+    private interface CloudStreamTask { String run() throws Exception; }
 
-            Button removeRepoBtn = flatButton("Remove", accentColor);
-            removeRepoBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+    /** Runs repository or extension work off the main thread and reports the outcome. */
+    private void runCloudStreamTask(String progress, String dialogTitle, CloudStreamTask task) {
+        if (cloudStreamBusy) return;
+        cloudStreamBusy = true;
+        cloudStreamStatusMessage = progress;
+        renderActiveTab();
+        safeExec(() -> {
+            String result;
+            try {
+                result = task.run();
+            } catch (Throwable t) {
+                result = "Failed: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+            }
+            final String message = result;
+            main.post(() -> {
+                cloudStreamBusy = false;
+                cloudStreamStatusMessage = message;
+                syncExtensionAddons();
+                client.expireCached();
+                if (isFinishing() || isDestroyed()) return;
+                reloadAddonsAndRender();
+                if ("settings".equals(activeTab) && "cloudstream".equals(settingsPage)) renderActiveTab();
+                if (dialogTitle != null) {
+                    new AlertDialog.Builder(this)
+                        .setTitle(dialogTitle)
+                        .setMessage(message)
+                        .setPositiveButton("OK", null)
+                        .show();
+                }
+            });
+        });
+    }
+
+    private void renderCloudStreamRepos() {
+        LinearLayout add = settingsCard();
+        add.addView(label("Add a repository", 14, true, textPrimary));
+        final EditText input = cloudStreamField("Paste a repo.json or plugins.json link", cloudStreamDraftRepoUrl);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        LinearLayout.LayoutParams inputLp = cardSpacing();
+        inputLp.setMargins(0, dp(10), 0, dp(10));
+        add.addView(input, inputLp);
+        Button addButton = primaryRoundedButton("Add repository");
+        addButton.setOnClickListener(v -> {
+            String url = input.getText().toString().trim();
+            if (url.isEmpty()) {
+                Toast.makeText(this, "Paste a repository link first.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            cloudStreamDraftRepoUrl = url;
+            hideKeyboard(input);
+            runCloudStreamTask("Reading repository…", null, () -> {
+                String message = app.tubestream.extension.cloudstream.CloudStreamBridge.addRepository(url);
+                if (!message.startsWith("Could not")) cloudStreamDraftRepoUrl = "";
+                return message;
+            });
+        });
+        add.addView(addButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        bodyContainer.addView(add, cardSpacing());
+
+        List<app.tubestream.extension.cloudstream.CloudStreamRepository> repos =
+            app.tubestream.extension.cloudstream.CloudStreamBridge.repositories();
+        if (repos.isEmpty()) return;
+        bodyContainer.addView(sectionHeader("Your repositories"));
+        for (app.tubestream.extension.cloudstream.CloudStreamRepository repo : repos) {
+            LinearLayout card = settingsCard();
+            card.addView(label(repo.getName(), 14, true, textPrimary));
+            card.addView(label(AddonStore.redactForDisplay(repo.getUrl()), 11, false, textSecondary));
+            Button remove = flatButton("Remove", accentColor);
+            remove.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Remove repository?")
-                .setMessage("Remove \"" + repoName + "\" from the list? Already installed .cs3 files stay until removed below.")
-                .setPositiveButton("Remove", (d, w) -> {
-                    csStore.removeRepo(repoId);
-                    try {
-                        app.tubestream.extension.cloudstream.CloudStreamBridge.removeRepository(repoUrl);
-                    } catch (Throwable ignored) {}
-                    bridge.syncVirtualAddonRegistration(addonStore);
-                    reloadAddonsAndRender();
-                })
+                .setMessage("Installed extensions from \"" + repo.getName() + "\" stay until you remove them.")
+                .setPositiveButton("Remove", (d, w) -> runCloudStreamTask("Removing…", null, () -> {
+                    app.tubestream.extension.cloudstream.CloudStreamBridge.removeRepository(repo.getUrl());
+                    return "Repository removed.";
+                }))
                 .setNegativeButton("Cancel", null)
                 .show());
-            actions.addView(removeRepoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
-            csCard.addView(actions);
+            card.addView(remove, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+            bodyContainer.addView(card, cardSpacing());
         }
+        Button refresh = outlineButton("Refresh all repositories");
+        refresh.setOnClickListener(v -> runCloudStreamTask("Refreshing repositories…", null,
+            app.tubestream.extension.cloudstream.CloudStreamBridge::refreshRepositories));
+        bodyContainer.addView(refresh, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+    }
 
-        appendCloudStreamRuntimeLists(csCard);
+    private EditText cloudStreamField(String hint, String text) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setText(text);
+        field.setSingleLine(true);
+        field.setTextSize(13f);
+        field.setTextColor(textPrimary);
+        field.setHintTextColor(textSecondary);
+        field.setBackground(roundedBg(surface2Color, 14, 0, 0));
+        field.setPadding(dp(14), dp(11), dp(14), dp(11));
+        return field;
+    }
 
-        csCard.addView(spacer(6));
-        LinearLayout utilRow = new LinearLayout(this);
-        utilRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button manifestBtn = flatButton("Virtual manifest", textSecondary);
-        manifestBtn.setOnClickListener(v -> {
-            final String json = bridge.buildVirtualManifest().toString();
-            new AlertDialog.Builder(this)
-                .setTitle("Cloudstream Bridge Manifest")
-                .setMessage(json)
-                .setNeutralButton("Copy JSON", (d, w) -> {
-                    try {
-                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                        if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("Cloudstream Bridge Manifest", json));
-                            Toast.makeText(this, "Copied virtual manifest JSON", Toast.LENGTH_SHORT).show();
-                        }
-                    } catch (Throwable ignored) {}
-                })
-                .setPositiveButton("Close", null)
-                .show();
-        });
-        utilRow.addView(manifestBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
-
-        Button copyJsonBtn = flatButton("Copy JSON", textSecondary);
-        copyJsonBtn.setOnClickListener(v -> {
-            try {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("Cloudstream Bridge Manifest", bridge.buildVirtualManifest().toString()));
-                    Toast.makeText(this, "Copied virtual manifest JSON", Toast.LENGTH_SHORT).show();
-                }
-            } catch (Throwable ignored) {}
-        });
-        utilRow.addView(copyJsonBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
-
-        if (mapStore.count() > 0) {
-            Button clearMapBtn = flatButton("Clear ID map", textSecondary);
-            clearMapBtn.setOnClickListener(v -> {
-                mapStore.clear();
-                Toast.makeText(this, "Cleared ID mapping cache", Toast.LENGTH_SHORT).show();
-                renderActiveTab();
-            });
-            utilRow.addView(clearMapBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+    private void renderCloudStreamBrowse() {
+        final List<CloudStreamExtension> all =
+            app.tubestream.extension.cloudstream.CloudStreamBridge.availableExtensions();
+        if (all.isEmpty()) {
+            addCloudStreamEmpty("Nothing to browse yet", "Add a repository to see its extensions.",
+                "Add repository", "repos");
+            return;
         }
-        csCard.addView(utilRow);
-        bodyContainer.addView(csCard);
+        final EditText search = cloudStreamField("Search " + all.size() + " extensions", cloudStreamQuery);
+        bodyContainer.addView(search, cardSpacing());
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.addView(list);
+        final int[] limit = {30};
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            list.removeAllViews();
+            String query = cloudStreamQuery.trim().toLowerCase(Locale.US);
+            int matches = 0;
+            for (CloudStreamExtension extension : all) {
+                if (!query.isEmpty() && !(extension.getName() + " " + extension.getDescription())
+                        .toLowerCase(Locale.US).contains(query)) continue;
+                if (++matches <= limit[0]) list.addView(cloudStreamExtensionCard(extension), cardSpacing());
+            }
+            if (matches == 0) list.addView(label("No extension matches your search.", 12, false, textSecondary));
+            if (matches > limit[0]) {
+                Button more = outlineButton("Show more (" + (matches - limit[0]) + ")");
+                more.setOnClickListener(v -> {
+                    limit[0] += 30;
+                    fill[0].run();
+                });
+                list.addView(more, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+            }
+        };
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                cloudStreamQuery = s.toString();
+                limit[0] = 30;
+                fill[0].run();
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        fill[0].run();
+    }
+
+    private void renderCloudStreamInstalled() {
+        List<CloudStreamExtension> installed =
+            app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions();
+        if (installed.isEmpty()) {
+            addCloudStreamEmpty("No extensions yet", "Add a repository, then install extensions from Browse.",
+                app.tubestream.extension.cloudstream.CloudStreamBridge.repositories().isEmpty()
+                    ? "Add repository" : "Browse extensions",
+                app.tubestream.extension.cloudstream.CloudStreamBridge.repositories().isEmpty() ? "repos" : "browse");
+            return;
+        }
+        List<CloudStreamExtension> available =
+            app.tubestream.extension.cloudstream.CloudStreamBridge.availableExtensions();
+        for (CloudStreamExtension extension : installed) {
+            // The repository's copy knows about newer versions
+            CloudStreamExtension shown = extension;
+            for (CloudStreamExtension candidate : available) {
+                if (candidate.getInternalName().equals(extension.getInternalName())) shown = candidate;
+            }
+            bodyContainer.addView(cloudStreamExtensionCard(shown), cardSpacing());
+        }
+    }
+
+    private View cloudStreamExtensionCard(CloudStreamExtension extension) {
+        LinearLayout card = settingsCard();
+        card.addView(label(extension.getName(), 14, true, textPrimary));
+        boolean update = extension.getInstalled() && extension.getInstalledVersion() != null
+            && extension.getVersion() > extension.getInstalledVersion();
+        card.addView(label("v" + extension.getVersion()
+            + (update ? " · update available" : extension.getInstalled() ? " · installed" : ""),
+            11, false, update ? accentColor : textSecondary));
+        if (!extension.getDescription().isEmpty()) {
+            TextView description = label(extension.getDescription(), 11, false, textSecondary);
+            description.setMaxLines(2);
+            description.setEllipsize(TextUtils.TruncateAt.END);
+            description.setPadding(0, dp(4), 0, 0);
+            card.addView(description);
+        }
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.END);
+        actions.setPadding(0, dp(8), 0, 0);
+        if (extension.getInstalled()) {
+            Button remove = flatButton("Remove", textSecondary);
+            remove.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Remove " + extension.getName() + "?")
+                .setMessage("Restart the app afterwards to fully unload its code.")
+                .setPositiveButton("Remove", (d, w) -> runCloudStreamTask("Removing…", null, () -> {
+                    app.tubestream.extension.cloudstream.CloudStreamBridge.uninstallExtension(extension.getInternalName());
+                    return extension.getName() + " removed.";
+                }))
+                .setNegativeButton("Cancel", null)
+                .show());
+            actions.addView(remove, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        }
+        if (!extension.getInstalled() || update) {
+            Button install = primaryRoundedButton(update ? "Update" : "Install");
+            install.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle((update ? "Update " : "Install ") + extension.getName() + "?")
+                .setMessage("This is third-party code that runs inside the app and can read its data. Only continue if you trust its repository.")
+                .setPositiveButton(update ? "Update" : "Install", (d, w) -> runCloudStreamTask(
+                    (update ? "Updating " : "Installing ") + extension.getName() + "…", extension.getName(), () -> {
+                        String result = app.tubestream.extension.cloudstream.CloudStreamBridge
+                            .installExtension(extension.getInternalName());
+                        return update ? result + " Restart the app to load the new version." : result;
+                    }))
+                .setNegativeButton("Cancel", null)
+                .show());
+            actions.addView(install, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        }
+        card.addView(actions);
+        return card;
     }
 
     private void showCloudstreamRefineMatchDialog(DetailsPageState st) {
@@ -4940,110 +4958,6 @@ public final class StremioActivity extends Activity {
             });
         }
         builder.show();
-    }
-
-    private void appendCloudStreamRuntimeLists(LinearLayout card) {
-        List<CloudStreamExtension> available = app.tubestream.extension.cloudstream.CloudStreamBridge.availableExtensions();
-        if (!available.isEmpty()) {
-            card.addView(spacer(6));
-            card.addView(sectionHeader("Installable .cs3 extensions"));
-            for (CloudStreamExtension extension : available) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                LinearLayout info = new LinearLayout(this);
-                info.setOrientation(LinearLayout.VERTICAL);
-                info.addView(label(extension.getName() + " · v" + extension.getVersion(), 12, true, textPrimary));
-                if (!extension.getDescription().isEmpty())
-                    info.addView(label(extension.getDescription(), 10, false, textSecondary));
-                info.addView(label("Repo: " + AddonStore.redactForDisplay(extension.getRepositoryUrl()), 9, false, textSecondary));
-                row.addView(info, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                boolean updateAvailable = extension.getInstalled()
-                    && extension.getInstalledVersion() != null
-                    && extension.getVersion() > extension.getInstalledVersion();
-                if (extension.getInstalled() && !updateAvailable) {
-                    TextView installed = label(extension.getEnabled() ? "Installed" : "Paused", 10, true, textSecondary);
-                    row.addView(installed);
-                } else {
-                    String actionLabel = updateAvailable ? "Update" : "Install";
-                    Button install = flatButton(actionLabel, accentColor);
-                    install.setTextSize(11f);
-                    install.setOnClickListener(v -> new AlertDialog.Builder(this)
-                        .setTitle(updateAvailable ? "Update extension?" : "Install third-party extension?")
-                        .setMessage(
-                            "This .cs3 package contains executable code and will run inside TubeStream. " +
-                            "It is not sandboxed and may access data and permissions available to the app, " +
-                            "including network access. Only continue when you trust this repository and its maintainers. " +
-                            "The package structure and any published SHA-256 hash will be checked, but that does not prove the code is safe."
-                        )
-                        .setPositiveButton(updateAvailable ? "Update anyway" : "Install anyway", (d, w) -> {
-                            if (cloudStreamBusy) return;
-                            cloudStreamBusy = true;
-                            cloudStreamStatusMessage = (updateAvailable ? "Updating " : "Installing ") + extension.getName() + "...";
-                            renderActiveTab();
-                            safeExec(() -> {
-                                String result;
-                                try { result = app.tubestream.extension.cloudstream.CloudStreamBridge.installExtension(extension.getInternalName()); }
-                                catch (Throwable t) { result = (updateAvailable ? "Update failed: " : "Installation failed: ") + t.getMessage(); }
-                                final String message = updateAvailable
-                                    ? result + " Restart TubeStream to load the updated code."
-                                    : result;
-                                main.post(() -> {
-                                    cloudStreamBusy = false;
-                                    cloudStreamStatusMessage = message;
-                                    syncExtensionAddons();
-                                    client.expireCached();
-                                    if (isFinishing() || isDestroyed()) return;
-                                    reloadAddonsAndRender();
-                                    if ("settings".equals(activeTab) && "addons".equals(settingsPage)) renderActiveTab();
-                                    new AlertDialog.Builder(this)
-                                        .setTitle(extension.getName())
-                                        .setMessage(message)
-                                        .setPositiveButton("OK", null)
-                                        .show();
-                                });
-                            });
-                        })
-                        .setNegativeButton("Cancel", null)
-                        .show());
-                    row.addView(install);
-                }
-                card.addView(row);
-                card.addView(divider());
-            }
-        }
-
-        List<CloudStreamExtension> installed = app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions();
-        if (!installed.isEmpty()) {
-            card.addView(spacer(6));
-            card.addView(sectionHeader("Installed .cs3 extensions"));
-            for (CloudStreamExtension extension : installed) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                TextView name = label(extension.getName() + " · v" + extension.getVersion(), 12, true, textPrimary);
-                row.addView(name, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                Button uninstall = flatButton("Remove", accentColor);
-                uninstall.setTextSize(10f);
-                uninstall.setOnClickListener(v -> new AlertDialog.Builder(this)
-                    .setTitle("Remove extension?")
-                    .setMessage("Remove " + extension.getName() + "? Restart TubeStream afterwards to fully unload extension code.")
-                    .setPositiveButton("Remove", (d, w) -> {
-                        app.tubestream.extension.cloudstream.CloudStreamBridge.uninstallExtension(extension.getInternalName());
-                        syncExtensionAddons();
-                        cloudStreamStatusMessage = "Extension removed. Restart TubeStream to fully unload its code.";
-                        reloadAddonsAndRender();
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show());
-                row.addView(uninstall);
-                card.addView(row);
-                card.addView(divider());
-            }
-        }
     }
 
     private void renderDataPage() {
