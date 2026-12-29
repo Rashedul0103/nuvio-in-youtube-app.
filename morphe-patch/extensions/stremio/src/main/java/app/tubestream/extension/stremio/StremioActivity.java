@@ -6973,6 +6973,7 @@ public final class StremioActivity extends Activity {
         tile.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
         TextView text = label("", 11, false, textSecondary);
         text.setSingleLine(true);
+        text.setGravity(Gravity.CENTER_HORIZONTAL);
         text.setPadding(0, dp(4), 0, 0);
         tile.addView(text);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(58), 1f);
@@ -7719,7 +7720,6 @@ public final class StremioActivity extends Activity {
                 st.sourcesEpTag.setVisibility(View.VISIBLE);
             } else {
                 st.sourcesEpTag.setText("");
-                st.sourcesEpTag.setVisibility(View.GONE);
             }
         }
 
@@ -8970,11 +8970,14 @@ public final class StremioActivity extends Activity {
             lp.setMargins(0, 0, horizontal ? dp(10) : 0, horizontal ? 0 : dp(8));
             box.addView(block, lp);
         }
-        android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, 0.4f);
+        android.animation.ObjectAnimator pulse = android.animation.ObjectAnimator.ofFloat(box, View.ALPHA, 1f, 0.4f);
         pulse.setDuration(700);
-        pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
-        pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
-        box.startAnimation(pulse);
+        pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        box.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { pulse.start(); }
+            @Override public void onViewDetachedFromWindow(View v) { pulse.cancel(); }
+        });
         return box;
     }
 
