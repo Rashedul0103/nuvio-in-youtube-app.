@@ -212,6 +212,26 @@ public final class UiIcons {
                 c.drawPath(poly(false, 15f, 20f, 15f, 15f, 20f, 15f), p);
                 c.drawPath(poly(false, 4f, 15f, 9f, 15f, 9f, 20f), p);
                 break;
+            case "user":
+                c.drawCircle(12f, 8.2f, 3.8f, p);
+                c.drawArc(new RectF(4.8f, 14.2f, 19.2f, 25f), 195f, 150f, false, p);
+                break;
+            case "star":
+                c.drawPath(poly(true,
+                    12f, 3.5f, 14.6f, 8.8f, 20.5f, 9.6f, 16.2f, 13.7f, 17.3f, 19.5f,
+                    12f, 16.7f, 6.7f, 19.5f, 7.8f, 13.7f, 3.5f, 9.6f, 9.4f, 8.8f), p);
+                break;
+            case "star_fill":
+                fill(c, p, poly(true,
+                    12f, 3.5f, 14.6f, 8.8f, 20.5f, 9.6f, 16.2f, 13.7f, 17.3f, 19.5f,
+                    12f, 16.7f, 6.7f, 19.5f, 7.8f, 13.7f, 3.5f, 9.6f, 9.4f, 8.8f));
+                break;
+            case "sync":
+                c.drawArc(new RectF(4.5f, 4.5f, 19.5f, 19.5f), -135f, 115f, false, p);
+                c.drawPath(poly(false, 15.8f, 3.5f, 18.2f, 7.2f, 14.2f, 8.2f), p);
+                c.drawArc(new RectF(4.5f, 4.5f, 19.5f, 19.5f), 45f, 115f, false, p);
+                c.drawPath(poly(false, 8.2f, 20.5f, 5.8f, 16.8f, 9.8f, 15.8f), p);
+                break;
             default: // "movie"
                 c.drawRoundRect(new RectF(3.5f, 5f, 20.5f, 19f), 2.5f, 2.5f, p);
                 fill(c, p, poly(true, 10f, 9f, 15f, 12f, 10f, 15f));

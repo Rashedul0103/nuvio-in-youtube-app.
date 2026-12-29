@@ -24,6 +24,8 @@ public final class LibraryStore {
     private static final String KEY_PROGRESS = "continue_watching_json";
     private static final String KEY_IMPORTED_COLLECTIONS = "imported_addon_collections_json";
     private static final String KEY_DOWNLOADS = "downloads_json";
+    private static final String KEY_WATCHED_TIMESTAMPS = "watched_timestamps_json";
+    private static final String KEY_RATINGS = "user_ratings_json";
 
     public static final class SavedItem {
         public String id;
@@ -94,14 +96,43 @@ public final class LibraryStore {
         public long startedAtMs;
     }
 
+    public static final class RatingItem {
+        public String metaId;
+        public String type;
+        public String title;
+        public String year;
+        public int rating; // 1..10, or 0 when deleted tombstone
+        public long updatedAt;
+        public boolean deleted;
+    }
+
+    public static final class WatchedStamp {
+        public boolean watched;
+        public long updatedAt;
+    }
+
     private final SharedPreferences prefs;
     private Map<String, SavedItem> cachedSaved;
     private Map<String, ProgressItem> cachedProgress;
     private List<AddonCollectionGroup> cachedImportedCollections;
     private Set<String> cachedWatched;
+    private Map<String, WatchedStamp> cachedWatchedStamps;
+    private Map<String, RatingItem> cachedRatings;
     private List<String> cachedRecentSearches;
     private Set<String> cachedHiddenCatalogs;
     private List<DownloadRecord> cachedDownloads;
+    private volatile Runnable dataChangedListener;
+
+    public void setOnDataChangedListener(Runnable listener) {
+        this.dataChangedListener = listener;
+    }
+
+    private void notifyDataChanged() {
+        Runnable l = this.dataChangedListener;
+        if (l != null) {
+            try { l.run(); } catch (Throwable ignored) {}
+        }
+    }
 
     private static LibraryStore instance;
 
@@ -136,6 +167,34 @@ public final class LibraryStore {
             map.put(key, item);
         }
         saveSavedMap(map);
+        notifyDataChanged();
+    }
+
+    public synchronized void putSavedItemDirectly(SavedItem item) {
+        if (item == null || item.id == null || item.id.trim().isEmpty()) return;
+        Map<String, SavedItem> map = getSavedMap();
+        String key = savedKey(item.id, item.type);
+        SavedItem existing = map.get(key);
+        if (existing == null || item.savedAt >= existing.savedAt) {
+            map.put(key, item);
+            saveSavedMap(map);
+        }
+    }
+
+    public synchronized void removeSaved(String metaId, String type) {
+        if (metaId == null) return;
+        Map<String, SavedItem> map = getSavedMap();
+        if (map.remove(savedKey(metaId, type)) != null) {
+            saveSavedMap(map);
+            notifyDataChanged();
+        }
+    }
+
+    public synchronized boolean hasMeaningfulData() {
+        return !getSavedMap().isEmpty()
+            || !getWatchedSetInternal().isEmpty()
+            || !getProgressMap().isEmpty()
+            || getActiveRatingCount() > 0;
     }
 
     public synchronized List<SavedItem> getSavedItems() {
@@ -169,19 +228,256 @@ public final class LibraryStore {
         if (watched) set.add(videoId);
         else set.remove(videoId);
         cachedWatched = set;
+        long now = System.currentTimeMillis();
+        Map<String, WatchedStamp> stamps = getWatchedStampsInternal();
+        WatchedStamp ws = new WatchedStamp();
+        ws.watched = watched;
+        ws.updatedAt = now;
+        stamps.put(videoId, ws);
         prefs.edit().putStringSet(KEY_WATCHED, set).apply();
+        saveWatchedStamps(stamps);
+        notifyDataChanged();
     }
 
     public synchronized void setManyWatched(List<String> videoIds, boolean watched) {
         if (videoIds == null || videoIds.isEmpty()) return;
         Set<String> set = new HashSet<>(getWatchedSetInternal());
+        Map<String, WatchedStamp> stamps = getWatchedStampsInternal();
+        long now = System.currentTimeMillis();
         for (String id : videoIds) {
             if (id == null || id.isEmpty()) continue;
             if (watched) set.add(id);
             else set.remove(id);
+            WatchedStamp ws = new WatchedStamp();
+            ws.watched = watched;
+            ws.updatedAt = now;
+            stamps.put(id, ws);
         }
         cachedWatched = set;
         prefs.edit().putStringSet(KEY_WATCHED, set).apply();
+        saveWatchedStamps(stamps);
+        notifyDataChanged();
+    }
+
+    public synchronized boolean applyRemoteWatched(String videoId, boolean watched, long updatedAt) {
+        if (videoId == null || videoId.isEmpty()) return false;
+        Map<String, WatchedStamp> stamps = getWatchedStampsInternal();
+        WatchedStamp existing = stamps.get(videoId);
+        if (existing != null && existing.updatedAt > updatedAt) return false;
+        Set<String> set = new HashSet<>(getWatchedSetInternal());
+        if (watched) set.add(videoId);
+        else set.remove(videoId);
+        cachedWatched = set;
+        WatchedStamp ws = new WatchedStamp();
+        ws.watched = watched;
+        ws.updatedAt = updatedAt > 0L ? updatedAt : System.currentTimeMillis();
+        stamps.put(videoId, ws);
+        prefs.edit().putStringSet(KEY_WATCHED, set).apply();
+        saveWatchedStamps(stamps);
+        return true;
+    }
+
+    public synchronized long getWatchedTimestamp(String videoId) {
+        if (videoId == null) return 0L;
+        WatchedStamp ws = getWatchedStampsInternal().get(videoId);
+        return ws != null ? ws.updatedAt : 0L;
+    }
+
+    public synchronized Set<String> getAllWatchedIdsCopy() {
+        return new HashSet<>(getWatchedSetInternal());
+    }
+
+    public synchronized Map<String, WatchedStamp> getAllWatchedStampsCopy() {
+        return new HashMap<>(getWatchedStampsInternal());
+    }
+
+    private Map<String, WatchedStamp> getWatchedStampsInternal() {
+        if (cachedWatchedStamps != null) return cachedWatchedStamps;
+        Map<String, WatchedStamp> out = new HashMap<>();
+        try {
+            JSONObject root = new JSONObject(prefs.getString(KEY_WATCHED_TIMESTAMPS, "{}"));
+            Iterator<String> keys = root.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                JSONObject o = root.optJSONObject(k);
+                if (o == null) continue;
+                WatchedStamp ws = new WatchedStamp();
+                ws.watched = o.optBoolean("w", false);
+                ws.updatedAt = o.optLong("t", 0L);
+                out.put(k, ws);
+            }
+        } catch (Throwable ignored) {}
+        cachedWatchedStamps = out;
+        return out;
+    }
+
+    private void saveWatchedStamps(Map<String, WatchedStamp> stamps) {
+        cachedWatchedStamps = stamps;
+        try {
+            JSONObject root = new JSONObject();
+            for (Map.Entry<String, WatchedStamp> e : stamps.entrySet()) {
+                JSONObject o = new JSONObject();
+                o.put("w", e.getValue().watched);
+                o.put("t", e.getValue().updatedAt);
+                root.put(e.getKey(), o);
+            }
+            prefs.edit().putString(KEY_WATCHED_TIMESTAMPS, root.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    // ---- 1-10 User Ratings with tombstones for two-way sync ----
+
+    public synchronized int getUserRating(String metaId) {
+        if (metaId == null || metaId.isEmpty()) return 0;
+        RatingItem item = getRatingsMapInternal().get(metaId);
+        if (item == null || item.deleted) return 0;
+        return item.rating;
+    }
+
+    public synchronized RatingItem getUserRatingItem(String metaId) {
+        if (metaId == null || metaId.isEmpty()) return null;
+        return getRatingsMapInternal().get(metaId);
+    }
+
+    public synchronized int getActiveRatingCount() {
+        int count = 0;
+        for (RatingItem r : getRatingsMapInternal().values()) {
+            if (!r.deleted && r.rating >= 1 && r.rating <= 10) count++;
+        }
+        return count;
+    }
+
+    public synchronized List<RatingItem> getAllUserRatings() {
+        return new ArrayList<>(getRatingsMapInternal().values());
+    }
+
+    public synchronized void setUserRating(String metaId, String type, String title, String year, int rating) {
+        if (metaId == null || metaId.trim().isEmpty()) return;
+        Map<String, RatingItem> map = getRatingsMapInternal();
+        RatingItem item = new RatingItem();
+        item.metaId = metaId.trim();
+        item.type = (type == null || type.trim().isEmpty()) ? "movie" : type.trim();
+        item.title = title != null ? title : "";
+        item.year = year != null ? year : "";
+        item.updatedAt = System.currentTimeMillis();
+        if (rating <= 0) {
+            item.rating = 0;
+            item.deleted = true;
+        } else {
+            item.rating = Math.max(1, Math.min(10, rating));
+            item.deleted = false;
+        }
+        map.put(item.metaId, item);
+        saveRatingsMap(map);
+        notifyDataChanged();
+    }
+
+    public synchronized boolean applyRemoteRating(
+        String metaId, String type, String title, String year, int rating, long updatedAt, boolean deleted
+    ) {
+        if (metaId == null || metaId.trim().isEmpty()) return false;
+        String key = metaId.trim();
+        Map<String, RatingItem> map = getRatingsMapInternal();
+        RatingItem existing = map.get(key);
+        if (existing != null && existing.updatedAt > updatedAt) return false;
+        RatingItem item = new RatingItem();
+        item.metaId = key;
+        item.type = (type == null || type.trim().isEmpty()) ? (existing != null ? existing.type : "movie") : type.trim();
+        item.title = (title != null && !title.isEmpty()) ? title : (existing != null ? existing.title : "");
+        item.year = (year != null && !year.isEmpty()) ? year : (existing != null ? existing.year : "");
+        item.deleted = deleted || rating <= 0;
+        item.rating = item.deleted ? 0 : Math.max(1, Math.min(10, rating));
+        item.updatedAt = updatedAt > 0L ? updatedAt : System.currentTimeMillis();
+        map.put(key, item);
+        saveRatingsMap(map);
+        return true;
+    }
+
+    private Map<String, RatingItem> getRatingsMapInternal() {
+        if (cachedRatings != null) return cachedRatings;
+        Map<String, RatingItem> out = new HashMap<>();
+        try {
+            JSONObject root = new JSONObject(prefs.getString(KEY_RATINGS, "{}"));
+            Iterator<String> keys = root.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                JSONObject o = root.optJSONObject(k);
+                if (o == null) continue;
+                RatingItem r = new RatingItem();
+                r.metaId = o.optString("metaId", k);
+                r.type = o.optString("type", "movie");
+                r.title = o.optString("title", "");
+                r.year = o.optString("year", "");
+                r.rating = o.optInt("rating", 0);
+                r.updatedAt = o.optLong("updatedAt", 0L);
+                r.deleted = o.optBoolean("deleted", r.rating <= 0);
+                out.put(k, r);
+            }
+        } catch (Throwable ignored) {}
+        cachedRatings = out;
+        return out;
+    }
+
+    private void saveRatingsMap(Map<String, RatingItem> map) {
+        cachedRatings = map;
+        try {
+            JSONObject root = new JSONObject();
+            for (Map.Entry<String, RatingItem> e : map.entrySet()) {
+                RatingItem r = e.getValue();
+                JSONObject o = new JSONObject();
+                o.put("metaId", r.metaId);
+                o.put("type", r.type != null ? r.type : "movie");
+                o.put("title", r.title != null ? r.title : "");
+                o.put("year", r.year != null ? r.year : "");
+                o.put("rating", r.rating);
+                o.put("updatedAt", r.updatedAt);
+                o.put("deleted", r.deleted);
+                root.put(e.getKey(), o);
+            }
+            prefs.edit().putString(KEY_RATINGS, root.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    public synchronized JSONObject exportRatingsJson() {
+        JSONObject root = new JSONObject();
+        try {
+            for (Map.Entry<String, RatingItem> e : getRatingsMapInternal().entrySet()) {
+                RatingItem r = e.getValue();
+                JSONObject o = new JSONObject();
+                o.put("metaId", r.metaId);
+                o.put("type", r.type != null ? r.type : "movie");
+                o.put("title", r.title != null ? r.title : "");
+                o.put("year", r.year != null ? r.year : "");
+                o.put("rating", r.rating);
+                o.put("updatedAt", r.updatedAt);
+                o.put("deleted", r.deleted);
+                root.put(e.getKey(), o);
+            }
+        } catch (Throwable ignored) {}
+        return root;
+    }
+
+    public synchronized JSONObject exportWatchedTimestampsJson() {
+        JSONObject root = new JSONObject();
+        try {
+            for (Map.Entry<String, WatchedStamp> e : getWatchedStampsInternal().entrySet()) {
+                JSONObject o = new JSONObject();
+                o.put("w", e.getValue().watched);
+                o.put("t", e.getValue().updatedAt);
+                root.put(e.getKey(), o);
+            }
+        } catch (Throwable ignored) {}
+        return root;
+    }
+
+    public synchronized boolean applyRemoteProgress(ProgressItem item) {
+        if (item == null || item.videoId == null) return false;
+        Map<String, ProgressItem> map = getProgressMap();
+        ProgressItem existing = map.get(item.videoId);
+        if (existing != null && existing.updatedAt > item.updatedAt) return false;
+        map.put(item.videoId, item);
+        saveProgressMap(map);
+        return true;
     }
 
     public synchronized void removeProgress(String videoId) {
@@ -347,7 +643,9 @@ public final class LibraryStore {
 
     public synchronized void clearWatched() {
         cachedWatched = new HashSet<>();
-        prefs.edit().remove(KEY_WATCHED).apply();
+        cachedWatchedStamps = new HashMap<>();
+        prefs.edit().remove(KEY_WATCHED).remove(KEY_WATCHED_TIMESTAMPS).apply();
+        notifyDataChanged();
     }
 
     public synchronized List<String> getRecentSearches() {
@@ -825,7 +1123,7 @@ public final class LibraryStore {
     public synchronized String exportBackupJson(List<String> addonManifestUrls, Set<String> disabledAddonUrls) {
         try {
             JSONObject root = new JSONObject();
-            root.put("version", 3);
+            root.put("version", 4);
             root.put("exportedAt", System.currentTimeMillis());
             JSONArray addonsArr = new JSONArray();
             if (addonManifestUrls != null) {
@@ -844,6 +1142,8 @@ public final class LibraryStore {
             root.put("saved", new JSONObject(prefs.getString(KEY_SAVED, "{}")));
             root.put("progress", new JSONObject(prefs.getString(KEY_PROGRESS, "{}")));
             root.put("importedCollections", new JSONArray(prefs.getString(KEY_IMPORTED_COLLECTIONS, "[]")));
+            root.put("ratings", exportRatingsJson());
+            root.put("watchedTimestamps", exportWatchedTimestampsJson());
             JSONArray watchedArr = new JSONArray();
             for (String w : prefs.getStringSet(KEY_WATCHED, new HashSet<>())) watchedArr.put(w);
             root.put("watched", watchedArr);
@@ -976,10 +1276,20 @@ public final class LibraryStore {
                 ed.putString(KEY_IMPORTED_COLLECTIONS, icArr.toString());
                 cachedImportedCollections = null;
             }
+            if (root.has("ratings")) {
+                JSONObject rObj = root.optJSONObject("ratings");
+                if (rObj != null) ed.putString(KEY_RATINGS, rObj.toString());
+            }
+            if (root.has("watchedTimestamps")) {
+                JSONObject wtObj = root.optJSONObject("watchedTimestamps");
+                if (wtObj != null) ed.putString(KEY_WATCHED_TIMESTAMPS, wtObj.toString());
+            }
             ed.apply();
             cachedSaved = null;
             cachedProgress = null;
             cachedWatched = null;
+            cachedRatings = null;
+            cachedWatchedStamps = null;
 
             JSONObject settings = root.optJSONObject("settings");
             if (settings == null) settings = root.optJSONObject("layoutPrefs");

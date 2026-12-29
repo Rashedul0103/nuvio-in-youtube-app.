@@ -189,6 +189,9 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private final SourceFallback fallback = new SourceFallback();
     private boolean[] episodeUnaired;
     private String imdbId;
+    private String yearStr;
+    private String lastScrobbleAction = "";
+    private long lastScrobbleMs = 0L;
     private final ExecutorService skipExecutor = Executors.newSingleThreadExecutor();
     private List<SkipSegments.Segment> skipSegments = Collections.emptyList();
     private SkipSegments.Segment offeredSkip;
@@ -359,6 +362,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         applyImmersiveMode();
 
         libraryStore = LibraryStore.getInstance(this);
+        app.tubestream.extension.tracking.TrackerSyncManager.initialize(getApplicationContext());
         addonStore = AddonStore.getInstance(this);
         client = new StremioClient(this);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -376,6 +380,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         episodeLabels = getIntent().getStringArrayExtra("episode_labels");
         episodeUnaired = getIntent().getBooleanArrayExtra("episode_unaired");
         imdbId = getIntent().getStringExtra("imdb_id");
+        yearStr = getIntent().getStringExtra("year");
         streamAddon = getIntent().getStringExtra("stream_addon");
         streamQuality = getIntent().getStringExtra("stream_quality");
         subtitleSizeIdx = libraryStore.getSubSizeIdx();
@@ -724,8 +729,15 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 updatePlayPauseButton();
                 updateProgressUi();
                 updatePipParams();
-                if (isPlaying) scheduleControlsAutoHide();
-                else main.removeCallbacks(hideControlsRunnable);
+                if (isPlaying) {
+                    scheduleControlsAutoHide();
+                    scrobblePlayback("start", -1.0);
+                } else {
+                    main.removeCallbacks(hideControlsRunnable);
+                    if (player != null && player.getPlaybackState() == Player.STATE_READY) {
+                        scrobblePlayback("pause", -1.0);
+                    }
+                }
                 syncUiTicker();
                 syncProgressSaver();
                 syncNextCountdown();
@@ -756,6 +768,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 if (state == Player.STATE_ENDED && videoId != null) {
                     hideNextBanner();
                     libraryStore.setWatched(videoId, true);
+                    scrobblePlayback("stop", 100.0);
+                    pushCurrentWatched();
                     if (libraryStore.getRememberProgress()) {
                         libraryStore.removeProgress(videoId);
                         queueNextUp();
@@ -2946,12 +2960,50 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         long rawDur = player.getDuration();
         long dur = rawDur > 0L ? rawDur : 0L;
         if (videoId.equals(creditsSkippedFor) || (dur > 0L && pos >= (long) (dur * WATCHED_FRACTION))) {
-            if (!libraryStore.isWatched(videoId)) libraryStore.setWatched(videoId, true);
+            if (!libraryStore.isWatched(videoId)) {
+                libraryStore.setWatched(videoId, true);
+                pushCurrentWatched();
+            }
             libraryStore.removeProgress(videoId);
             queueNextUp();
             return;
         }
         libraryStore.saveProgress(buildProgressItem(pos, dur));
+    }
+
+    private app.tubestream.extension.tracking.MediaRef buildTrackerMediaRef() {
+        return app.tubestream.extension.tracking.MediaRef.parse(
+            metaId != null ? metaId : videoId, videoId, mediaType, title, yearStr, imdbId
+        );
+    }
+
+    private void pushCurrentWatched() {
+        if (videoId == null) return;
+        try {
+            app.tubestream.extension.tracking.TrackerSyncManager.pushWatchedAsync(buildTrackerMediaRef(), true);
+        } catch (Throwable ignored) {}
+    }
+
+    private void scrobblePlayback(String action, double forcedPct) {
+        if (videoId == null || !app.tubestream.extension.tracking.TrackerSyncManager.hasAnyConnected()) return;
+        try {
+            double pct = forcedPct;
+            if (pct < 0.0) {
+                if (player == null) return;
+                long dur = player.getDuration();
+                long pos = Math.max(0L, player.getCurrentPosition());
+                if (dur <= 0L) return;
+                pct = (pos * 100.0) / dur;
+            }
+            pct = Math.max(0.0, Math.min(100.0, pct));
+            long now = System.currentTimeMillis();
+            if (action.equals(lastScrobbleAction) && (now - lastScrobbleMs) < 4000L && !"stop".equals(action)) {
+                return;
+            }
+            lastScrobbleAction = action;
+            lastScrobbleMs = now;
+            app.tubestream.extension.tracking.TrackerSyncManager.scrobbleAsync(action, buildTrackerMediaRef(), pct);
+        } catch (Throwable ignored) {}
     }
 
     /** After an episode finishes, Continue Watching offers the one that follows. */
@@ -3057,6 +3109,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             if (videoId != null) {
                 creditsSkippedFor = videoId;
                 libraryStore.setWatched(videoId, true);
+                scrobblePlayback("stop", 100.0);
+                pushCurrentWatched();
             }
             launchNextEpisode();
         } else {
@@ -3227,6 +3281,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         super.onStop();
         stopped = true;
         saveCurrentPosition();
+        scrobblePlayback("pause", -1.0);
         main.removeCallbacks(uiTick);
         main.removeCallbacks(progressSaver);
         main.removeCallbacks(nextCountdownTick);
@@ -3281,6 +3336,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             new File(getCacheDir(), "tubestream_sub_shifted.vtt").delete();
         } catch (Throwable ignored) {}
         saveCurrentPosition();
+        scrobblePlayback("stop", -1.0);
         if (pipReceiverOn) {
             pipReceiverOn = false;
             try { unregisterReceiver(pipReceiver); } catch (Throwable ignored) {}

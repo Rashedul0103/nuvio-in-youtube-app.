@@ -230,6 +230,63 @@ object CloudStreamBridge {
         // A loaded API stays in memory; search fan-out checks the enabled flag each time.
     }
 
+    /** Export only repository URLs for cloud backup (never executable .cs3 files). */
+    @JvmStatic
+    fun exportRepoUrls(): List<String> {
+        if (!::appContext.isInitialized) return emptyList()
+        return readStringArray(KEY_REPO_URLS)
+    }
+
+    /** Export metadata descriptors of installed extensions so restore can ask before re-downloading. */
+    @JvmStatic
+    fun exportInstalledDescriptorsJson(): JSONArray {
+        val out = JSONArray()
+        if (!::appContext.isInitialized) return out
+        installedEntries().forEach { entry ->
+            out.put(
+                JSONObject()
+                    .put("name", entry.optString("name", entry.optString("internalName")))
+                    .put("internalName", entry.optString("internalName"))
+                    .put("version", entry.optInt("version", 1))
+                    .put("repositoryUrl", entry.optString("repositoryUrl"))
+                    .put("fileHash", entry.optString("fileHash").takeIf { it.isNotBlank() && it != "null" } ?: JSONObject.NULL)
+                    .put("enabled", entry.optBoolean("enabled", true))
+            )
+        }
+        return out
+    }
+
+    /** Register restored repository URLs and refresh their indexes without executing any .cs3 binaries. */
+    @JvmStatic
+    fun mergeRepositoryUrls(urls: List<String>, replaceExisting: Boolean): Int {
+        if (!::appContext.isInitialized) return 0
+        val current = if (replaceExisting) mutableListOf() else readStringArray(KEY_REPO_URLS)
+        urls.forEach { raw ->
+            runCatching { normalizeHttpUrl(raw) }.getOrNull()?.let { normalized ->
+                if (!current.contains(normalized)) current.add(normalized)
+            }
+        }
+        writeStringArray(KEY_REPO_URLS, current)
+        if (current.isEmpty()) return 0
+        return runBlocking(Dispatchers.IO) { refreshRepositoriesInternal() }
+    }
+
+    /** Return restored plugin descriptors that are not currently installed locally. */
+    @JvmStatic
+    fun findMissingDescriptors(descriptors: JSONArray): List<JSONObject> {
+        if (!::appContext.isInitialized) return emptyList()
+        val installedNames = installedEntries().map { it.optString("internalName") }.toSet()
+        val missing = mutableListOf<JSONObject>()
+        for (i in 0 until descriptors.length()) {
+            val d = descriptors.optJSONObject(i) ?: continue
+            val internalName = d.optString("internalName").trim()
+            if (internalName.isNotEmpty() && internalName !in installedNames) {
+                missing.add(d)
+            }
+        }
+        return missing
+    }
+
     @JvmStatic
     fun uninstallExtension(internalName: String) {
         ensureInitialized()

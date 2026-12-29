@@ -94,6 +94,9 @@ public final class StremioActivity extends Activity {
     private static final int REQ_EXPORT_BACKUP = 4101;
     private static final int REQ_IMPORT_BACKUP = 4102;
     private static final int REQ_IMPORT_COLLECTIONS = 4103;
+    private static final int REQ_DRIVE_AUTH = 4104;
+    private String pendingDriveAction = "connect"; // "connect" | "backup" | "restore"
+    private volatile boolean pairingDialogCancelled = false;
     private String homeHeroRowKey = "";
     private boolean draggingRow;
     private static final int MAX_BACKUP_BYTES = 4 * 1024 * 1024;
@@ -370,6 +373,8 @@ public final class StremioActivity extends Activity {
             new CloudstreamBridge(this).syncVirtualAddonRegistration(addonStore);
             syncExtensionAddons();
             libraryStore = LibraryStore.getInstance(this);
+            app.tubestream.extension.account.BackupManager.initialize(getApplicationContext());
+            app.tubestream.extension.tracking.TrackerSyncManager.initialize(getApplicationContext());
             streamFilter = new StreamFilter(this);
             client = new StremioClient(this);
             density = getResources().getDisplayMetrics().density;
@@ -607,6 +612,7 @@ public final class StremioActivity extends Activity {
             heroTouched = false;
             restartHeroTimer();
             PosterLoader.scheduleVisibilityCheck();
+            app.tubestream.extension.tracking.TrackerSyncManager.flushQueueAsync();
         } catch (Throwable t) {
             showStartupError(t);
         }
@@ -698,6 +704,19 @@ public final class StremioActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_DRIVE_AUTH) {
+            if (resultCode != RESULT_OK || data == null) {
+                Toast.makeText(this, "Google sign-in cancelled.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String token = app.tubestream.extension.account.GoogleDriveBackupClient.extractAccessTokenFromIntent(this, data);
+            if (token == null || token.isEmpty()) {
+                Toast.makeText(this, "Could not authorize Google Drive app folder.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            handleDriveAuthorized(token);
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
 
@@ -2880,6 +2899,8 @@ public final class StremioActivity extends Activity {
             case "home": return "Home & Layout";
             case "addons": return "Addons & Sources";
             case "cloudstream": return "CloudStream";
+            case "account": return "Account & Backup";
+            case "tracking": return "Tracking";
             case "playback": return "Playback & Player";
             case "languages": return "Audio & Subtitles";
             case "data": return "Data & Storage";
@@ -2931,6 +2952,8 @@ public final class StremioActivity extends Activity {
             case "home": renderHomePage(); break;
             case "addons": renderAddonsPage(); break;
             case "cloudstream": renderCloudStreamPage(); break;
+            case "account": renderAccountPage(); break;
+            case "tracking": renderTrackingPage(); break;
             case "playback": renderPlaybackPage(); break;
             case "languages": renderLanguagePage(); break;
             default: renderDataPage(); break;
@@ -3012,7 +3035,26 @@ public final class StremioActivity extends Activity {
         ));
         bodyContainer.addView(playbackCard);
 
-        // Group 3: Storage & Info
+        // Group 3: Account & Tracking
+        bodyContainer.addView(groupHeader("Account & Tracking"));
+        LinearLayout accountCard = settingsCard();
+        accountCard.setPadding(dp(12), dp(4), dp(12), dp(4));
+        String gEmail = app.tubestream.extension.account.SecureTokenStore.getGoogleEmail(this);
+        String gValue = app.tubestream.extension.account.SecureTokenStore.isGoogleConnected(this)
+            ? (gEmail.isEmpty() ? "Connected" : gEmail) : "Not signed in";
+        accountCard.addView(settingsNavRow(
+            "user", "Account & Backup", "Google Drive app folder auto-restore",
+            gValue, null, () -> openSettingsPage("account")
+        ));
+        accountCard.addView(insetDivider(52));
+        accountCard.addView(settingsNavRow(
+            "sync", "Tracking", "Trakt & SIMKL two-way sync, scrobbling and ratings",
+            app.tubestream.extension.tracking.TrackerSyncManager.connectedSummary(),
+            null, () -> openSettingsPage("tracking")
+        ));
+        bodyContainer.addView(accountCard);
+
+        // Group 4: Storage & Info
         bodyContainer.addView(groupHeader("Storage"));
         LinearLayout storageCard = settingsCard();
         storageCard.setPadding(dp(12), dp(4), dp(12), dp(4));
@@ -5026,6 +5068,538 @@ public final class StremioActivity extends Activity {
         bodyContainer.addView(cleanCard);
     }
 
+    // ==================== ACCOUNT & GOOGLE DRIVE BACKUP ====================
+    private String formatSyncTime(long ms) {
+        if (ms <= 0L) return "Never";
+        try {
+            return android.text.format.DateFormat.format("MMM d, HH:mm", ms).toString();
+        } catch (Throwable ignored) {
+            return "Saved";
+        }
+    }
+
+    private void startDriveAction(String action) {
+        pendingDriveAction = action;
+        Toast.makeText(this, "Connecting to Google Drive…", Toast.LENGTH_SHORT).show();
+        app.tubestream.extension.account.GoogleDriveBackupClient.requestDriveAuthorization(
+            this, REQ_DRIVE_AUTH,
+            new app.tubestream.extension.account.GoogleDriveBackupClient.AuthCallback() {
+                @Override public void onAuthorized(String accessToken) {
+                    runOnUiThread(() -> handleDriveAuthorized(accessToken));
+                }
+                @Override public void onResolutionLaunched() { }
+                @Override public void onError(String message) {
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(StremioActivity.this, message, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        );
+    }
+
+    private void handleDriveAuthorized(String token) {
+        String action = pendingDriveAction;
+        safeExec(() -> {
+            kotlin.Pair<String, String> userInfo =
+                app.tubestream.extension.account.GoogleDriveBackupClient.fetchAccountEmailBestEffort(token);
+            String email = userInfo.getFirst() != null ? userInfo.getFirst() : "";
+            String name = userInfo.getSecond() != null ? userInfo.getSecond() : "";
+            app.tubestream.extension.account.SecureTokenStore.setGoogleAccount(getApplicationContext(), email, name);
+
+            if ("backup".equals(action)) {
+                app.tubestream.extension.account.GoogleDriveBackupClient.OpResult res =
+                    app.tubestream.extension.account.GoogleDriveBackupClient.performBackupNow(getApplicationContext(), token);
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, res.getMessage(), Toast.LENGTH_LONG).show();
+                    if ("settings".equals(activeTab)) renderActiveTab();
+                });
+                return;
+            }
+
+            if ("restore".equals(action)) {
+                app.tubestream.extension.account.GoogleDriveBackupClient.OpResult inspected =
+                    app.tubestream.extension.account.GoogleDriveBackupClient.inspectRemoteBackup(getApplicationContext(), token);
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!inspected.getOk() || inspected.getFileId().isEmpty()) {
+                        Toast.makeText(this, inspected.getMessage(), Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    showDriveRestoreChoiceDialog(token, inspected.getFileId(), inspected.getRawJson());
+                });
+                return;
+            }
+
+            // "connect": check if an existing backup lives in Drive appDataFolder
+            app.tubestream.extension.account.GoogleDriveBackupClient.OpResult inspected =
+                app.tubestream.extension.account.GoogleDriveBackupClient.inspectRemoteBackup(getApplicationContext(), token);
+            boolean hasLocal = libraryStore.hasMeaningfulData();
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (inspected.getOk() && !inspected.getFileId().isEmpty() && !inspected.getRawJson().isEmpty()) {
+                    if (!hasLocal) {
+                        new AlertDialog.Builder(this)
+                            .setTitle("Backup found in Google Drive")
+                            .setMessage("Restore your saved addons, library, watch progress, ratings, and settings now?")
+                            .setPositiveButton("Restore", (d, w) -> applyDriveRestoreAsync(
+                                token, inspected.getFileId(), inspected.getRawJson(),
+                                app.tubestream.extension.account.BackupManager.RestoreMode.REPLACE))
+                            .setNegativeButton("Later", (d, w) -> {
+                                if ("settings".equals(activeTab)) renderActiveTab();
+                            })
+                            .show();
+                    } else {
+                        showDriveRestoreChoiceDialog(token, inspected.getFileId(), inspected.getRawJson());
+                    }
+                } else {
+                    // Fresh account with no backup yet — create one automatically if local data exists.
+                    if (hasLocal) {
+                        safeExec(() -> {
+                            app.tubestream.extension.account.GoogleDriveBackupClient.OpResult up =
+                                app.tubestream.extension.account.GoogleDriveBackupClient.performBackupNow(getApplicationContext(), token);
+                            main.post(() -> {
+                                if (isFinishing() || isDestroyed()) return;
+                                Toast.makeText(this, up.getOk() ? "Signed in and backed up to Google Drive." : up.getMessage(), Toast.LENGTH_LONG).show();
+                                if ("settings".equals(activeTab)) renderActiveTab();
+                            });
+                        });
+                    } else {
+                        Toast.makeText(this, "Signed in to Google Drive backup.", Toast.LENGTH_SHORT).show();
+                        if ("settings".equals(activeTab)) renderActiveTab();
+                    }
+                }
+            });
+        });
+    }
+
+    private void showDriveRestoreChoiceDialog(String token, String fileId, String rawJson) {
+        app.tubestream.extension.account.BackupManager.SnapshotSummary sum =
+            app.tubestream.extension.account.BackupManager.parseSummary(rawJson);
+        String detail = sum != null
+            ? ("Drive backup (" + formatSyncTime(sum.getExportedAtMs()) + (sum.getDeviceLabel().isEmpty() ? "" : " · " + sum.getDeviceLabel()) + ")\n"
+                + sum.getSavedCount() + " saved · " + sum.getWatchedCount() + " watched · " + sum.getRatingsCount() + " rated")
+            : "A backup already exists in your Google Drive app folder.";
+        String[] choices = {
+            "Merge (keep newest changes)",
+            "Restore from Drive (replace local)",
+            "Keep local & back up now"
+        };
+        new AlertDialog.Builder(this)
+            .setTitle(detail)
+            .setItems(choices, (d, which) -> {
+                if (which == 0) {
+                    applyDriveRestoreAsync(token, fileId, rawJson,
+                        app.tubestream.extension.account.BackupManager.RestoreMode.MERGE);
+                } else if (which == 1) {
+                    applyDriveRestoreAsync(token, fileId, rawJson,
+                        app.tubestream.extension.account.BackupManager.RestoreMode.REPLACE);
+                } else {
+                    safeExec(() -> {
+                        app.tubestream.extension.account.GoogleDriveBackupClient.OpResult up =
+                            app.tubestream.extension.account.GoogleDriveBackupClient.performBackupNow(getApplicationContext(), token);
+                        main.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            Toast.makeText(this, up.getMessage(), Toast.LENGTH_LONG).show();
+                            if ("settings".equals(activeTab)) renderActiveTab();
+                        });
+                    });
+                }
+            })
+            .setNeutralButton("Cancel", (d, w) -> {
+                if ("settings".equals(activeTab)) renderActiveTab();
+            })
+            .show();
+    }
+
+    private void applyDriveRestoreAsync(
+        String token, String fileId, String rawJson,
+        app.tubestream.extension.account.BackupManager.RestoreMode mode
+    ) {
+        Toast.makeText(this, "Restoring backup…", Toast.LENGTH_SHORT).show();
+        safeExec(() -> {
+            app.tubestream.extension.account.GoogleDriveBackupClient.OpResult res =
+                app.tubestream.extension.account.GoogleDriveBackupClient.performRestoreNow(
+                    getApplicationContext(), mode, token, rawJson, fileId
+                );
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, res.getMessage(), Toast.LENGTH_LONG).show();
+                if (res.getOk()) {
+                    reloadAddonsAndRender();
+                    if (!res.getMissingExtensions().isEmpty()) {
+                        showPostRestoreExtensionsDialog(res.getMissingExtensions());
+                    }
+                }
+            });
+        });
+    }
+
+    private void showPostRestoreExtensionsDialog(List<JSONObject> missing) {
+        String[] labels = new String[missing.size()];
+        boolean[] checked = new boolean[missing.size()];
+        for (int i = 0; i < missing.size(); i++) {
+            JSONObject d = missing.get(i);
+            labels[i] = d.optString("name", d.optString("internalName")) + " (v" + d.optInt("version", 1) + ")";
+            checked[i] = true;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("Reinstall CloudStream extensions?")
+            .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+            .setPositiveButton("Install selected", (dialog, which) -> {
+                List<String> ids = new ArrayList<>();
+                for (int i = 0; i < missing.size(); i++) {
+                    if (checked[i]) {
+                        String id = missing.get(i).optString("internalName", "").trim();
+                        if (!id.isEmpty()) ids.add(id);
+                    }
+                }
+                if (ids.isEmpty()) return;
+                Toast.makeText(this, "Installing " + ids.size() + " extension(s)…", Toast.LENGTH_SHORT).show();
+                safeExec(() -> {
+                    int ok = 0;
+                    for (String id : ids) {
+                        String msg = app.tubestream.extension.cloudstream.CloudStreamBridge.installExtension(id);
+                        if (msg.startsWith("Installed ") && !msg.contains("could not load")) ok++;
+                    }
+                    final int installedOk = ok;
+                    main.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(this, "Reinstalled " + installedOk + "/" + ids.size() + " extension(s).", Toast.LENGTH_LONG).show();
+                        reloadAddonsAndRender();
+                    });
+                });
+            })
+            .setNegativeButton("Skip", null)
+            .show();
+    }
+
+    private void renderAccountPage() {
+        boolean connected = app.tubestream.extension.account.SecureTokenStore.isGoogleConnected(this);
+        String email = app.tubestream.extension.account.SecureTokenStore.getGoogleEmail(this);
+        String name = app.tubestream.extension.account.SecureTokenStore.getGoogleDisplayName(this);
+        long lastBackup = app.tubestream.extension.account.SecureTokenStore.getDriveLastBackupMs(this);
+        String lastDevice = app.tubestream.extension.account.SecureTokenStore.getDriveLastDevice(this);
+        String lastErr = app.tubestream.extension.account.SecureTokenStore.getDriveLastError(this);
+
+        bodyContainer.addView(sectionHeader("Google Drive app folder"));
+        LinearLayout card = settingsCard();
+        if (!connected) {
+            card.addView(label("Automatic reinstall restore", 14, true, textPrimary));
+            TextView intro = label(
+                "Sign in with Google to save a private backup inside your own Google Drive app folder. "
+                    + "Addons, library, watch progress, 1–10 ratings, and settings restore automatically after reinstall. "
+                    + "No third-party tokens or executable extension files are uploaded.",
+                12, false, textSecondary
+            );
+            intro.setPadding(0, dp(4), 0, dp(12));
+            card.addView(intro);
+            Button signInBtn = primaryRoundedButton("Sign in with Google");
+            signInBtn.setOnClickListener(v -> startDriveAction("connect"));
+            card.addView(signInBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        } else {
+            card.addView(label(!name.isEmpty() ? name : "Google account connected", 14, true, textPrimary));
+            TextView sub = label(
+                (!email.isEmpty() ? email + " · " : "") + "Last backup: " + formatSyncTime(lastBackup)
+                    + (lastDevice.isEmpty() ? "" : " · " + lastDevice),
+                12, false, textSecondary
+            );
+            sub.setPadding(0, dp(2), 0, dp(10));
+            card.addView(sub);
+
+            if (!lastErr.isEmpty()) {
+                TextView errTv = label(lastErr, 11, false, Color.parseColor("#FF8A80"));
+                errTv.setPadding(0, 0, 0, dp(8));
+                card.addView(errTv);
+            }
+
+            card.addView(toggleRow(
+                "Auto-backup changes",
+                "Syncs quietly in the background after edits",
+                app.tubestream.extension.account.SecureTokenStore.isDriveAutoBackupEnabled(this),
+                val -> app.tubestream.extension.account.SecureTokenStore.setDriveAutoBackupEnabled(this, val)
+            ));
+            card.addView(spacer(10));
+
+            LinearLayout btnRow = new LinearLayout(this);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button backUpBtn = primaryRoundedButton("Back up now");
+            backUpBtn.setOnClickListener(v -> startDriveAction("backup"));
+            btnRow.addView(backUpBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+            btnRow.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+            Button restoreBtn = outlineButton("Restore now");
+            restoreBtn.setOnClickListener(v -> startDriveAction("restore"));
+            btnRow.addView(restoreBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+            card.addView(btnRow);
+
+            card.addView(spacer(8));
+            Button signOutBtn = outlineButton("Sign out");
+            signOutBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Sign out of Google backup?")
+                .setMessage("Your Drive backup stays intact in your Google Drive app folder for future reinstalls.")
+                .setPositiveButton("Sign out", (d, w) -> {
+                    app.tubestream.extension.account.GoogleDriveBackupClient.signOut(this);
+                    renderActiveTab();
+                })
+                .setNegativeButton("Cancel", null)
+                .show());
+            card.addView(signOutBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+        }
+        bodyContainer.addView(card);
+
+        bodyContainer.addView(sectionHeader("No Google account?"));
+        LinearLayout fallbackCard = settingsCard();
+        fallbackCard.setPadding(dp(12), dp(4), dp(12), dp(4));
+        fallbackCard.addView(actionRow(
+            "Use local JSON backup",
+            "Export or import your full setup from device storage",
+            () -> openSettingsPage("data")
+        ));
+        bodyContainer.addView(fallbackCard);
+    }
+
+    // ==================== TRAKT & SIMKL TRACKING ====================
+    private void renderTrackingPage() {
+        bodyContainer.addView(sectionHeader("Media tracking"));
+        bodyContainer.addView(buildTrackerCard(
+            app.tubestream.extension.tracking.TrackerId.TRAKT,
+            "Movies & TV standard · real-time scrobbling, history, watchlist & 1–10 ratings. Note: free accounts have stricter list/app caps (HTTP 420) and 7-day tokens."
+        ));
+        bodyContainer.addView(buildTrackerCard(
+            app.tubestream.extension.tracking.TrackerId.SIMKL,
+            "Movies, TV & Anime · cross-IDs (IMDb, TMDB, MAL, AniList), 500 API req/day free tier, scrobbling & ratings."
+        ));
+        TextView foot = label(
+            "Both services pair with a short code—no redirect setup required. Tokens stay encrypted on this device and are never uploaded to Google Drive.",
+            11, false, textSecondary
+        );
+        foot.setPadding(dp(4), dp(6), dp(4), dp(8));
+        bodyContainer.addView(foot);
+    }
+
+    private View buildTrackerCard(app.tubestream.extension.tracking.TrackerId id, String description) {
+        app.tubestream.extension.tracking.TrackerStatus st =
+            app.tubestream.extension.tracking.TrackerSyncManager.getStatus(id);
+        LinearLayout card = settingsCard();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleWrap = new LinearLayout(this);
+        titleWrap.setOrientation(LinearLayout.VERTICAL);
+        titleWrap.addView(label(id.getDisplayName(), 15, true, textPrimary));
+        String statusLine = st.getConnected()
+            ? ((st.getUsername().isEmpty() ? "Connected" : "@" + st.getUsername())
+                + " · Synced " + formatSyncTime(st.getLastSyncAtMs())
+                + (st.getPendingQueueCount() > 0 ? " · " + st.getPendingQueueCount() + " queued" : ""))
+            : (st.getConfigured() ? "Not connected" : "API client ID needed");
+        titleWrap.addView(label(statusLine, 12, false, st.getConnected() ? accentColor : textSecondary));
+        header.addView(titleWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(header);
+
+        TextView desc = label(description, 11, false, textSecondary);
+        desc.setPadding(0, dp(6), 0, dp(10));
+        card.addView(desc);
+
+        if (!st.getLastError().isEmpty()) {
+            TextView errTv = label(st.getLastError(), 11, false, Color.parseColor("#FF8A80"));
+            errTv.setPadding(0, 0, 0, dp(8));
+            card.addView(errTv);
+        }
+
+        if (st.getConnected()) {
+            card.addView(toggleRow("Scrobbling", "Auto-send start, pause & stop progress", st.getScrobbleEnabled(),
+                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "scrobble", v)));
+            card.addView(divider());
+            card.addView(toggleRow("Two-way history & watchlist", "Sync watched items and saved list", st.getSyncHistoryEnabled(),
+                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "history", v)));
+            card.addView(divider());
+            card.addView(toggleRow("Sync 1–10 ratings", "Share ratings both ways", st.getSyncRatingsEnabled(),
+                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "ratings", v)));
+            card.addView(spacer(10));
+
+            LinearLayout btnRow = new LinearLayout(this);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button syncBtn = primaryRoundedButton("Sync now");
+            syncBtn.setOnClickListener(v -> {
+                Toast.makeText(this, "Syncing " + id.getDisplayName() + "…", Toast.LENGTH_SHORT).show();
+                safeExec(() -> {
+                    app.tubestream.extension.tracking.TrackerSyncResult res =
+                        app.tubestream.extension.tracking.TrackerSyncManager.syncNow(id);
+                    main.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(this, res.getMessage(), Toast.LENGTH_LONG).show();
+                        renderActiveTab();
+                    });
+                });
+            });
+            btnRow.addView(syncBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+            btnRow.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+            Button dcBtn = outlineButton("Disconnect");
+            dcBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Disconnect " + id.getDisplayName() + "?")
+                .setMessage("Local ratings and history stay on this device.")
+                .setPositiveButton("Disconnect", (d, w) -> {
+                    app.tubestream.extension.tracking.TrackerSyncManager.disconnect(id, true);
+                    renderActiveTab();
+                })
+                .setNegativeButton("Cancel", null)
+                .show());
+            btnRow.addView(dcBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+            card.addView(btnRow);
+        } else {
+            LinearLayout btnRow = new LinearLayout(this);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button pairBtn = primaryRoundedButton("Connect " + id.getDisplayName());
+            pairBtn.setOnClickListener(v -> {
+                if (!st.getConfigured()) {
+                    showTrackerCredentialsDialog(id, true);
+                } else {
+                    startTrackerPairingDialog(id);
+                }
+            });
+            btnRow.addView(pairBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+            btnRow.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+            Button keyBtn = outlineButton("API key");
+            keyBtn.setOnClickListener(v -> showTrackerCredentialsDialog(id, false));
+            btnRow.addView(keyBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+            card.addView(btnRow);
+        }
+
+        return card;
+    }
+
+    private void showTrackerCredentialsDialog(app.tubestream.extension.tracking.TrackerId id, boolean startAfterSave) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(12), dp(20), dp(4));
+
+        EditText clientIdInput = new EditText(this);
+        clientIdInput.setHint(id.getDisplayName() + " Client ID");
+        clientIdInput.setSingleLine(true);
+        form.addView(clientIdInput);
+
+        final EditText secretInput = (id == app.tubestream.extension.tracking.TrackerId.TRAKT) ? new EditText(this) : null;
+        if (secretInput != null) {
+            secretInput.setHint("Trakt Client Secret (optional)");
+            secretInput.setSingleLine(true);
+            form.addView(secretInput);
+        }
+
+        new AlertDialog.Builder(this)
+            .setTitle(id.getDisplayName() + " API credentials")
+            .setMessage("Enter your own " + id.getDisplayName() + " developer app client ID. Stored encrypted on this device.")
+            .setView(form)
+            .setPositiveButton("Save", (d, w) -> {
+                String cid = clientIdInput.getText().toString().trim();
+                String sec = secretInput != null ? secretInput.getText().toString().trim() : "";
+                if (cid.isEmpty()) {
+                    Toast.makeText(this, "Client ID cannot be empty.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                app.tubestream.extension.tracking.TrackerSyncManager.setCustomCredentials(id, cid, sec);
+                renderActiveTab();
+                if (startAfterSave) startTrackerPairingDialog(id);
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void startTrackerPairingDialog(app.tubestream.extension.tracking.TrackerId id) {
+        pairingDialogCancelled = false;
+        Toast.makeText(this, "Requesting " + id.getDisplayName() + " pairing code…", Toast.LENGTH_SHORT).show();
+        safeExec(() -> {
+            app.tubestream.extension.tracking.DeviceCodeSession session =
+                app.tubestream.extension.tracking.TrackerSyncManager.startPairing(id);
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (session == null) {
+                    Toast.makeText(this, "Could not start " + id.getDisplayName() + " pairing. Check API key & network.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                LinearLayout box = new LinearLayout(this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setGravity(Gravity.CENTER_HORIZONTAL);
+                box.setPadding(dp(20), dp(16), dp(20), dp(8));
+
+                TextView codeTv = new TextView(this);
+                codeTv.setText(session.getUserCode());
+                codeTv.setTextSize(28f);
+                codeTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                codeTv.setLetterSpacing(0.12f);
+                codeTv.setTextColor(accentColor);
+                codeTv.setPadding(0, dp(4), 0, dp(8));
+                box.addView(codeTv);
+
+                TextView hintTv = label("Open " + session.getVerificationUrl() + " and enter this code.", 12, false, textSecondary);
+                hintTv.setGravity(Gravity.CENTER);
+                box.addView(hintTv);
+
+                final TextView timerTv = label("Waiting for approval…", 11, false, textSecondary);
+                timerTv.setPadding(0, dp(8), 0, 0);
+                box.addView(timerTv);
+
+                AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Pair " + id.getDisplayName())
+                    .setView(box)
+                    .setPositiveButton("Copy & Open", null)
+                    .setNegativeButton("Cancel", (d, w) -> pairingDialogCancelled = true)
+                    .setOnDismissListener(d -> pairingDialogCancelled = true)
+                    .create();
+                dialog.show();
+
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Pairing code", session.getUserCode()));
+                    }
+                    Toast.makeText(this, "Code copied.", Toast.LENGTH_SHORT).show();
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(session.getVerificationUrl())));
+                    } catch (Throwable ignored) {}
+                });
+
+                safeExec(() -> {
+                    int intervalSec = Math.max(3, session.getIntervalSec());
+                    while (!pairingDialogCancelled && System.currentTimeMillis() < session.getExpiresAtMs()) {
+                        try { Thread.sleep(intervalSec * 1000L); } catch (InterruptedException ignored) { break; }
+                        if (pairingDialogCancelled) break;
+                        app.tubestream.extension.tracking.PollOutcome out =
+                            app.tubestream.extension.tracking.TrackerSyncManager.pollPairing(session);
+                        long leftSec = Math.max(0L, (session.getExpiresAtMs() - System.currentTimeMillis()) / 1000L);
+                        if (out.getState() == app.tubestream.extension.tracking.PollOutcome.State.AUTHORIZED) {
+                            main.post(() -> {
+                                pairingDialogCancelled = true;
+                                dialog.dismiss();
+                                Toast.makeText(this, "Connected " + id.getDisplayName() + " as " + out.getUsername(), Toast.LENGTH_LONG).show();
+                                if ("settings".equals(activeTab)) renderActiveTab();
+                            });
+                            return;
+                        } else if (out.getState() == app.tubestream.extension.tracking.PollOutcome.State.SLOW_DOWN) {
+                            intervalSec = Math.min(30, intervalSec + 5);
+                        } else if (out.getState() == app.tubestream.extension.tracking.PollOutcome.State.EXPIRED
+                                || out.getState() == app.tubestream.extension.tracking.PollOutcome.State.ERROR) {
+                            main.post(() -> {
+                                pairingDialogCancelled = true;
+                                dialog.dismiss();
+                                Toast.makeText(this, out.getMessage(), Toast.LENGTH_LONG).show();
+                            });
+                            return;
+                        } else {
+                            main.post(() -> {
+                                if (!pairingDialogCancelled && dialog.isShowing()) {
+                                    timerTv.setText("Waiting for approval… (" + leftSec + "s left)");
+                                }
+                            });
+                        }
+                    }
+                });
+            });
+        });
+    }
+
     // ==================== ADDON & NUVIO COLLECTIONS ====================
     private boolean isCollectionType(String type) {
         if (type == null) return false;
@@ -5955,6 +6529,7 @@ public final class StremioActivity extends Activity {
         TextView descTv;
         LinearLayout saveBtn;
         LinearLayout watchMarkBtn;
+        LinearLayout rateBtn;
         LinearLayout playBtn;
         String detailsTab = "episodes";
         LinearLayout tabsSlot;
@@ -6635,6 +7210,10 @@ public final class StremioActivity extends Activity {
                     intent.putExtra("video_id", fVideoId);
                     intent.putExtra("title", title != null ? title : fallbackName);
                     intent.putExtra("poster", poster != null ? poster : fallbackPoster);
+                    if (preview != null) {
+                        String pYear = preview.optString("year", preview.optString("releaseInfo", "")).trim();
+                        if (!pYear.isEmpty()) intent.putExtra("year", pYear);
+                    }
                     if (fEpLabel != null && !fEpLabel.isEmpty()) intent.putExtra("episode_label", fEpLabel);
                     if (fNextVid != null && !fNextVid.isEmpty()) intent.putExtra("next_video_id", fNextVid);
                     if ("series".equals(type) && fEpIds != null) {
@@ -6869,15 +7448,24 @@ public final class StremioActivity extends Activity {
         st.saveBtn = actionTile(actions);
         st.saveBtn.setOnClickListener(v -> {
             LibraryStore.SavedItem si = makeSavedItem(st.metaId, st.type, st.title, st.poster, st.year, st.rating);
+            boolean wasSaved = libraryStore.isSaved(st.metaId, st.type);
             libraryStore.toggleSaved(si);
+            app.tubestream.extension.tracking.MediaRef ref =
+                app.tubestream.extension.tracking.MediaRef.parse(st.metaId, null, st.type, st.title, st.year, st.imdbId);
+            app.tubestream.extension.tracking.TrackerSyncManager.pushWatchlistAsync(ref, !wasSaved);
             refreshDetailsActionRow(st);
         });
         st.watchMarkBtn = actionTile(actions);
         st.watchMarkBtn.setOnClickListener(v -> {
             boolean next = !libraryStore.isWatched(st.metaId);
             libraryStore.setWatched(st.metaId, next);
+            app.tubestream.extension.tracking.MediaRef ref =
+                app.tubestream.extension.tracking.MediaRef.parse(st.metaId, null, st.type, st.title, st.year, st.imdbId);
+            app.tubestream.extension.tracking.TrackerSyncManager.pushWatchedAsync(ref, next);
             refreshDetailsActionRow(st);
         });
+        st.rateBtn = actionTile(actions);
+        st.rateBtn.setOnClickListener(v -> showRatingDialog(st));
         if (app.tubestream.extension.cloudstream.CloudStreamBridge.hasEnabledExtensions()) {
             LinearLayout refine = actionTile(actions);
             setActionTile(refine, "search", "Fix match", false);
@@ -6996,6 +7584,57 @@ public final class StremioActivity extends Activity {
         setActionTile(st.saveBtn, saved ? "bookmark_fill" : "bookmark", saved ? "Saved" : "Save", saved);
         boolean watched = libraryStore.isWatched(st.metaId);
         setActionTile(st.watchMarkBtn, "check", watched ? "Watched" : "Mark watched", watched);
+        int userRating = libraryStore.getUserRating(st.metaId);
+        setActionTile(st.rateBtn, userRating > 0 ? "star_fill" : "star", userRating > 0 ? userRating + "/10" : "Rate", userRating > 0);
+    }
+
+    private void showRatingDialog(DetailsPageState st) {
+        int current = libraryStore.getUserRating(st.metaId);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(14), dp(18), dp(8));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Rate " + (st.title.isEmpty() ? "title" : st.title))
+            .setView(box)
+            .setNeutralButton(current > 0 ? "Remove rating" : null, (d, w) -> {
+                libraryStore.setUserRating(st.metaId, st.type, st.title, st.year, 0);
+                app.tubestream.extension.tracking.MediaRef ref =
+                    app.tubestream.extension.tracking.MediaRef.parse(st.metaId, null, st.type, st.title, st.year, st.imdbId);
+                app.tubestream.extension.tracking.TrackerSyncManager.pushRatingAsync(ref, 0);
+                refreshDetailsActionRow(st);
+                Toast.makeText(this, "Rating removed.", Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton("Cancel", null)
+            .create();
+
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(4), 0, dp(4));
+            for (int col = 1; col <= 5; col++) {
+                final int score = rowIdx * 5 + col;
+                boolean selected = score == current;
+                TextView btn = label(String.valueOf(score), 14, true, selected ? Color.WHITE : textPrimary);
+                btn.setGravity(Gravity.CENTER);
+                btn.setFontFeatureSettings("tnum");
+                btn.setBackground(pressable(roundedBg(selected ? accentColor : surfaceColor, 10, 0, 0)));
+                btn.setOnClickListener(v -> {
+                    libraryStore.setUserRating(st.metaId, st.type, st.title, st.year, score);
+                    app.tubestream.extension.tracking.MediaRef ref =
+                        app.tubestream.extension.tracking.MediaRef.parse(st.metaId, null, st.type, st.title, st.year, st.imdbId);
+                    app.tubestream.extension.tracking.TrackerSyncManager.pushRatingAsync(ref, score);
+                    refreshDetailsActionRow(st);
+                    Toast.makeText(this, "Rated " + score + "/10", Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+                if (col > 1) lp.leftMargin = dp(6);
+                row.addView(btn, lp);
+            }
+            box.addView(row);
+        }
+        dialog.show();
     }
 
     private void renderDetailsTabs(DetailsPageState st) {
@@ -8027,6 +8666,7 @@ public final class StremioActivity extends Activity {
         intent.putExtra("video_id", vid);
         intent.putExtra("title", st.title);
         intent.putExtra("poster", st.poster);
+        if (st.year != null && !st.year.isEmpty()) intent.putExtra("year", st.year);
         if (st.selectedEpisodeLabel != null) intent.putExtra("episode_label", st.selectedEpisodeLabel);
         if (st.selectedNextVideoId != null) intent.putExtra("next_video_id", st.selectedNextVideoId);
         if ("series".equals(st.type) && episodeIds != null) {

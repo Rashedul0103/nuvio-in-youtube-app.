@@ -1,0 +1,500 @@
+Current runner version: '2.338.2'
+Runner Image Provisioner
+  Hosted Compute Agent
+  Version: 20261207.648
+  Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+  Build Date: 2026-12-07T12:11:09Z
+  Worker ID: {3dfec57b-445c-4246-9693-6f164c51a641}
+  Region: eastus
+  Cloud: Azure
+Operating System
+  Ubuntu
+  26.04.1
+  LTS
+Runner Image
+  Image: ubuntu-26.04
+  Version: 20261214.36.1
+  Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+  Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+GITHUB_TOKEN Permissions
+  Contents: read
+  Metadata: read
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+Download action repository 'actions/setup-java@v4' (SHA:cf277c60eb25467037889841efdb72551f06f6c3)
+Download action repository 'gradle/actions@v4' (SHA:ed408507eac070d1f99cc633dbcf757c94c7933a)
+Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+Complete job name: build
+1s
+Run actions/checkout@v4
+  with:
+    repository: Rashedul0103/nuvio-in-youtube-app.
+    token: ***
+    ssh-strict: true
+    ssh-user: git
+    persist-credentials: true
+    clean: true
+    sparse-checkout-cone-mode: true
+    fetch-depth: 1
+    fetch-tags: false
+    show-progress: true
+    lfs: false
+    submodules: false
+    set-safe-directory: true
+    allow-unsafe-pr-checkout: false
+Syncing repository: Rashedul0103/nuvio-in-youtube-app.
+Getting Git version info
+  Working directory is '/home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app.'
+  /usr/bin/git version
+  git version 2.56.1
+Temporarily overriding HOME='/home/runner/work/_temp/f7cb53a2-39f1-4447-a3aa-b7518dec27d1' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+/usr/bin/git config --global --add safe.directory /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app.
+Deleting the contents of '/home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app.'
+Initializing the repository
+  /usr/bin/git init /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app.
+  hint: Using 'master' as the name for the initial branch. This default branch name
+  hint: will change to "main" in Git 3.0. To configure the initial branch name
+  hint: to use in all of your new repositories, which will suppress this warning,
+  hint: call:
+  hint:
+  hint: 	git config --global init.defaultBranch <name>
+  hint:
+  hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+  hint: 'development'. The just-created branch can be renamed via this command:
+  hint:
+  hint: 	git branch -m <name>
+  hint:
+  hint: Disable this message with "git config set advice.defaultBranchName false"
+  Initialized empty Git repository in /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app./.git/
+  /usr/bin/git remote add origin https://github.com/Rashedul0103/nuvio-in-youtube-app.
+Disabling automatic garbage collection
+  /usr/bin/git config --local gc.auto 0
+Setting up auth
+  /usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+  /usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+  /usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+  /usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+  /usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+  /usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+  /usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+Fetching the repository
+  /usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +855daaff4c339415d38ec81391e5fee150f49ce2:refs/remotes/origin/main
+  From https://github.com/Rashedul0103/nuvio-in-youtube-app.
+   * [new ref]         855daaff4c339415d38ec81391e5fee150f49ce2 -> origin/main
+Determining the checkout info
+/usr/bin/git sparse-checkout disable
+/usr/bin/git config --local --unset-all extensions.worktreeConfig
+Checking out the ref
+  /usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+  Switched to a new branch 'main'
+  branch 'main' set up to track 'origin/main'.
+/usr/bin/git log -1 --format=%H
+855daaff4c339415d38ec81391e5fee150f49ce2
+0s
+Run set -euo pipefail
+  set -euo pipefail
+  VERSION_NAME="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+  if [ -z "${VERSION_NAME}" ]; then
+    VERSION_NAME="1.0.0"
+  fi
+  SHORT_SHA="${COMMIT_SHA:0:7}"
+  APK_NAME="TubeStream-v${VERSION_NAME}-${SHORT_SHA}.apk"
+  echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+  echo "short_sha=${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+  echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
+  shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+  env:
+    COMMIT_SHA: 855daaff4c339415d38ec81391e5fee150f49ce2
+1s
+Run actions/setup-java@v4
+  with:
+    distribution: temurin
+    java-version: 17
+    java-package: jdk
+    check-latest: false
+    server-id: github
+    server-username: GITHUB_ACTOR
+    server-password: GITHUB_TOKEN
+    overwrite-settings: true
+    job-status: success
+    token: ***
+Warning: setup-java v4 is deprecated and will no longer receive updates. Please migrate to actions/setup-java@v5.
+Installed distributions
+  Resolved Java 17.0.21+2 from tool-cache
+  Setting Java 17.0.21+2 as the default
+  (node:2814) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+  (Use `node --trace-deprecation ...` to show where the warning was created)
+  Creating toolchains.xml for JDK version 17 from temurin
+  Writing to /home/runner/.m2/toolchains.xml
+  
+  Java configuration:
+    Distribution: temurin
+    Version: 17.0.21+2
+    Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+  
+Creating settings.xml with server-id: github
+Writing to /home/runner/.m2/settings.xml
+8s
+Run set -euo pipefail
+  set -euo pipefail
+  SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+  SDK_MANAGER="$(find "${SDK_ROOT}/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+  if [ -z "${SDK_MANAGER}" ]; then
+    echo "Android SDK Manager was not found under ${SDK_ROOT}" >&2
+    exit 1
+  fi
+  yes | "${SDK_MANAGER}" --licenses >/dev/null || true
+  "${SDK_MANAGER}" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+  shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+  env:
+    JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+yes: standard output: Broken pipe
+Loading package information...                                                  
+Loading local repository...                                                     
+[                                       ] 3% Loading local repository...        
+[                                       ] 3% Fetch remote repository...         
+[=                                      ] 3% Fetch remote repository...         
+[=                                      ] 4% Fetch remote repository...         
+[=                                      ] 5% Fetch remote repository...         
+[==                                     ] 5% Fetch remote repository...         
+[==                                     ] 6% Fetch remote repository...         
+[==                                     ] 7% Fetch remote repository...         
+[==                                     ] 7% Computing updates...               
+[===                                    ] 8% Computing updates...               
+[===                                    ] 10% Computing updates...              
+[=======================================] 100% Computing updates...             
+
+11s
+Run gradle/actions/setup-gradle@v4
+  with:
+    gradle-version: 8.13
+    cache-disabled: false
+    cache-read-only: false
+    cache-write-only: false
+    cache-overwrite-existing: false
+    cache-cleanup: on-success
+    gradle-home-cache-includes: caches
+  notifications
+  
+    add-job-summary: always
+    add-job-summary-as-pr-comment: never
+    dependency-graph: disabled
+    dependency-graph-report-dir: dependency-graph-reports
+    dependency-graph-continue-on-failure: true
+    build-scan-publish: false
+    validate-wrappers: true
+    allow-snapshot-wrappers: false
+    gradle-home-cache-strict-match: false
+    workflow-job-context: null
+    github-token: ***
+  env:
+    JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+Merged default JDK locations into /home/runner/.m2/toolchains.xml
+Preparing cache for cleanup.
+Restore Gradle state from cache
+  Cache hit for: gradle-home-v1|Linux-X64|build[950eaec8589fb4acbb839cd2eb2eeef7]-855daaff4c339415d38ec81391e5fee150f49ce2
+  Received 19817580 of 19817580 (100.0%), 77.5 MBs/sec
+  Cache Size: ~19 MB (19817580 B)
+  /usr/bin/tar -xf /home/runner/work/_temp/15b6a19d-4636-400d-a715-3e14e43353da/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  Cache restored successfully
+  Restored cache entry with key gradle-home-v1|Linux-X64|build[950eaec8589fb4acbb839cd2eb2eeef7]-855daaff4c339415d38ec81391e5fee150f49ce2 to /home/runner/.gradle/caches,/home/runner/.gradle/notifications,/home/runner/.gradle/.setup-gradle in 488ms
+  Cache hit for: gradle-instrumented-jars-v1-ff9643277c9b464d8c32e4c8576cbf37
+  Cache hit for: gradle-generated-gradle-jars-v1-17a19f2c81c308e6469d4947d2674735
+  Cache hit for: gradle-dependencies-v1-94de0987b40ace0f34f2f859b0f8ac66
+  Cache hit for: gradle-transforms-v1-f7af79053f742cdeb5649d116109e81a
+  Cache hit for: gradle-generated-gradle-jars-v1-697f81ec8d80712ce7da03f513960371
+  Cache hit for: gradle-kotlin-dsl-v1-25e9865f186d6fd25ddc73b5c7d6b5ff
+  Cache hit for: gradle-groovy-dsl-v1-3de50de5a2d48a9486b7914d01f8cc57
+  Received 76657 of 76657 (100.0%), 0.3 MBs/sec
+  Cache Size: ~0 MB (76657 B)
+  Received 206785 of 206785 (100.0%), 0.9 MBs/sec
+  Cache Size: ~0 MB (206785 B)
+  Received 166469 of 166469 (100.0%), 0.5 MBs/sec
+  Cache Size: ~0 MB (166469 B)
+  /usr/bin/tar -xf /home/runner/work/_temp/122d6afe-2c4f-410c-9fef-c03d9e1cb83b/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  Cache restored successfully
+  /usr/bin/tar -xf /home/runner/work/_temp/46ef3d14-b518-45ed-9f8e-dde3fb1375a1/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  Restored cache entry with key gradle-instrumented-jars-v1-ff9643277c9b464d8c32e4c8576cbf37 to /home/runner/.gradle/caches/jars-*/*/ in 981ms
+  /usr/bin/tar -xf /home/runner/work/_temp/d7ffe565-dec3-4b72-9198-2d1c928c283f/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  Cache restored successfully
+  Received 37971673 of 42165977 (90.1%), 36.0 MBs/sec
+  Restored cache entry with key gradle-groovy-dsl-v1-3de50de5a2d48a9486b7914d01f8cc57 to /home/runner/.gradle/caches/*/groovy-dsl/*/ in 1117ms
+  Received 79691776 of 215507204 (37.0%), 74.3 MBs/sec
+  Received 32480175 of 40868783 (79.5%), 30.7 MBs/sec
+  Cache restored successfully
+  Restored cache entry with key gradle-kotlin-dsl-v1-25e9865f186d6fd25ddc73b5c7d6b5ff to /home/runner/.gradle/caches/*/kotlin-dsl/accessors/*/,/home/runner/.gradle/caches/*/kotlin-dsl/scripts/*/ in 1170ms
+  Received 62914560 of 200738535 (31.3%), 59.9 MBs/sec
+  Received 42165977 of 42165977 (100.0%), 36.0 MBs/sec
+  Cache Size: ~40 MB (42165977 B)
+  Received 40868783 of 40868783 (100.0%), 33.6 MBs/sec
+  Cache Size: ~39 MB (40868783 B)
+  /usr/bin/tar -xf /home/runner/work/_temp/67a5283b-3b48-4993-b547-15ab355a3139/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  /usr/bin/tar -xf /home/runner/work/_temp/f7817087-1219-4b1a-97e0-82b0992c39df/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  Received 215507204 of 215507204 (100.0%), 114.6 MBs/sec
+  Cache Size: ~206 MB (215507204 B)
+  /usr/bin/tar -xf /home/runner/work/_temp/c921f20b-fbbc-4acd-b48f-e89918410651/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  Received 196544231 of 200738535 (97.9%), 93.5 MBs/sec
+  Received 200738535 of 200738535 (100.0%), 94.6 MBs/sec
+  Cache Size: ~191 MB (200738535 B)
+  Cache restored successfully
+  Restored cache entry with key gradle-generated-gradle-jars-v1-17a19f2c81c308e6469d4947d2674735 to /home/runner/.gradle/caches/9.6.0/generated-gradle-jars/gradle-api-9.6.0.jar in 2217ms
+  /usr/bin/tar -xf /home/runner/work/_temp/235405df-6f88-4a3e-a2f3-6abe003f1efa/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  Cache restored successfully
+  Restored cache entry with key gradle-generated-gradle-jars-v1-697f81ec8d80712ce7da03f513960371 to /home/runner/.gradle/caches/8.13/generated-gradle-jars/gradle-api-8.13.jar in 2243ms
+  Cache restored successfully
+  Restored cache entry with key gradle-dependencies-v1-94de0987b40ace0f34f2f859b0f8ac66 to /home/runner/.gradle/caches/modules-*/files-*/*/*/*/* in 2784ms
+  Cache restored successfully
+  Restored cache entry with key gradle-transforms-v1-f7af79053f742cdeb5649d116109e81a to /home/runner/.gradle/caches/transforms-4/*/,/home/runner/.gradle/caches/*/transforms/*/ in 4835ms
+All Gradle Wrapper jars are valid
+  
+Provision Gradle 8.13
+  Cache hit for: gradle-8.13
+  Received 134217728 of 136904052 (98.0%), 128.1 MBs/sec
+  Received 136904052 of 136904052 (100.0%), 126.3 MBs/sec
+  Cache Size: ~131 MB (136904052 B)
+  /usr/bin/tar -xf /home/runner/work/_temp/6612e904-1491-45bc-9521-eabf107ff0be/cache.tzst -P -C /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app. --use-compress-program unzstd
+  Cache restored successfully
+  Restored Gradle distribution gradle-8.13 from cache to /home/runner/work/_temp/.gradle-actions/gradle-installations/downloads/gradle-8.13-bin.zip
+  /usr/bin/unzip -o -q /home/runner/work/_temp/.gradle-actions/gradle-installations/downloads/gradle-8.13-bin.zip
+  Extracted Gradle 8.13 to /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.13
+  Provisioned Gradle executable /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.13/bin/gradle
+18s
+Run gradle :app:assembleDebug --no-daemon --stacktrace
+  gradle :app:assembleDebug --no-daemon --stacktrace
+  shell: /usr/bin/bash -e {0}
+  env:
+    JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    GRADLE_ACTION_ID: gradle/actions/setup-gradle
+    GRADLE_USER_HOME: /home/runner/.gradle
+    GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+    GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+    DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+    DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+    GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.13/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:copyLegacyAndroidSources
+> Task :app:preBuild
+> Task :app:preDebugBuild
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:checkDebugAarMetadata
+> Task :app:processDebugNavigationResources FROM-CACHE
+> Task :app:compileDebugNavigationResources FROM-CACHE
+> Task :app:generateDebugResValues FROM-CACHE
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources FROM-CACHE
+> Task :app:mergeDebugResources FROM-CACHE
+> Task :app:packageDebugResources FROM-CACHE
+> Task :app:parseDebugLocalResources FROM-CACHE
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug FROM-CACHE
+> Task :app:processDebugMainManifest FROM-CACHE
+> Task :app:processDebugManifest FROM-CACHE
+> Task :app:processDebugManifestForPackage FROM-CACHE
+> Task :app:processDebugResources FROM-CACHE
+> Task :app:compileDebugKotlin FROM-CACHE
+> Task :app:javaPreCompileDebug FROM-CACHE
+> Task :app:compileDebugJavaWithJavac FROM-CACHE
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets FROM-CACHE
+> Task :app:desugarDebugFileDependencies FROM-CACHE
+> Task :app:dexBuilderDebug FROM-CACHE
+> Task :app:mergeDebugGlobalSynthetics FROM-CACHE
+> Task :app:processDebugJavaRes
+> Task :app:mergeDebugJniLibFolders
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeDebugNativeLibs
+> Task :app:mergeExtDexDebug FROM-CACHE
+> Task :app:mergeLibDexDebug FROM-CACHE
+> Task :app:mergeProjectDexDebug FROM-CACHE
+
+> Task :app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libconscrypt_jni.so. Run with --info option to learn more.
+
+> Task :app:mergeDebugJavaResource
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1798563190807.json
+
+BUILD SUCCESSFUL in 17s
+39 actionable tasks: 17 executed, 22 from cache
+0s
+Run set -euo pipefail
+  set -euo pipefail
+  mkdir -p dist
+  cp app/build/outputs/apk/debug/app-debug.apk "dist/${APK_NAME}"
+  (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+  shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+  env:
+    JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    GRADLE_ACTION_ID: gradle/actions/setup-gradle
+    GRADLE_USER_HOME: /home/runner/.gradle
+    GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+    GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+    DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+    DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+    GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+    APK_NAME: TubeStream-v1.0.0-855daaf.apk
+1s
+Run actions/upload-artifact@v4
+  with:
+    name: TubeStream-apk
+    path: dist/*
+    if-no-files-found: error
+    retention-days: 14
+    compression-level: 6
+    overwrite: false
+    include-hidden-files: false
+  env:
+    JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    GRADLE_ACTION_ID: gradle/actions/setup-gradle
+    GRADLE_USER_HOME: /home/runner/.gradle
+    GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+    GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+    DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+    DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+    GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+(node:3303) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+With the provided path, there will be 2 files uploaded
+Artifact name is valid!
+Root directory input is valid!
+Beginning upload of artifact content to blob storage
+(node:3303) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+Uploaded bytes 8388608
+Uploaded bytes 16777216
+Uploaded bytes 17546343
+Finished uploading artifact content to blob storage!
+SHA256 digest of uploaded artifact zip is 74a1e25be720aca69389458c84a38428024813fb7ba8c7eca0766ba96eab005c
+Finalizing artifact upload
+Artifact TubeStream-apk.zip successfully finalized. Artifact ID 18164566866
+Artifact TubeStream-apk has been successfully uploaded! Final size is 17546343 bytes. Artifact ID is 18164566866
+Artifact download URL: https://github.com/Rashedul0103/nuvio-in-youtube-app./actions/runs/52568378982/artifacts/18164566866
+7s
+Post job cleanup.
+In post-action step
+Stopping Gradle daemons
+  Stopping Gradle daemons for /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.13
+  /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.13/bin/gradle --stop
+  No Gradle daemons are running.
+Provision Gradle >= 8.13
+  Gradle version 8.13 is available at /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.13/bin/gradle and >= 8.13. Not installing.
+Executing Gradle to clean up caches
+  Cleaning up caches last used before 1798563175987
+  /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.13/bin/gradle -g /home/runner/.gradle -I init.gradle --info --no-daemon --no-scan --build-cache -DGITHUB_DEPENDENCY_GRAPH_ENABLED=false -DGRADLE_ACTIONS_SKIP_BUILD_RESULT_CAPTURE=true noop
+  Initialized native services in: /home/runner/.gradle/native
+  Initialized jansi services in: /home/runner/.gradle/native
+  To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.13/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+  Starting process 'Gradle build daemon'. Working directory: /home/runner/.gradle/daemon/8.13 Command: /usr/lib/jvm/temurin-17-jdk-amd64/bin/java --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError -Xms256m -Xmx512m -Dfile.encoding=UTF-8 -Duser.country -Duser.language=en -Duser.variant -cp /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.13/lib/gradle-daemon-main-8.13.jar -javaagent:/home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.13/lib/agents/gradle-instrumentation-agent-8.13.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.13
+  Successfully started process 'Gradle build daemon'
+  An attempt to start the daemon took 0.941 secs.
+  The client will now receive all logging from the daemon (pid: 3438). The daemon log file: /home/runner/.gradle/daemon/8.13/daemon-3438.out.log
+  Daemon will be stopped at the end of the build 
+  Using 4 worker leases.
+  Received JVM installation metadata from '/usr/lib/jvm/temurin-17-jdk-amd64': {JAVA_HOME=/usr/lib/jvm/temurin-17-jdk-amd64, JAVA_VERSION=17.0.21.1, JAVA_VENDOR=Eclipse Adoptium, RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=17.0.21.1+2, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=17.0.21.1+2, VM_VENDOR=Eclipse Adoptium, OS_ARCH=amd64}
+  Watching the file system is configured to be enabled if available
+  Now considering [/home/runner/work/_temp/dummy-cleanup-project] as hierarchies to watch
+  File system watching is active
+  Caching disabled for Groovy DSL script compilation (cp_init) because:
+    Build cache is disabled
+    Not worth caching.
+  Compiling initialization script '/home/runner/work/_temp/dummy-cleanup-project/init.gradle' using SubsetScriptTransformer.
+  Caching disabled for Groovy DSL script compilation (init) because:
+    Build cache is disabled
+    Not worth caching.
+  Compiling initialization script '/home/runner/work/_temp/dummy-cleanup-project/init.gradle' using BuildScriptTransformer.
+  gradle/actions: Not capturing build results
+  Starting Build
+  Settings evaluated using settings file '/home/runner/work/_temp/dummy-cleanup-project/settings.gradle'.
+  Using local directory build cache for the root build (location = /home/runner/.gradle/caches/build-cache-1, remove unused entries = older than 2026-12-29 16:52:55 UTC).
+  Projects loaded. Root project using build file '/home/runner/work/_temp/dummy-cleanup-project/build.gradle'.
+  Included projects: [root project 'dummy-cleanup-project']
+  
+  > Configure project :
+  Evaluating root project 'dummy-cleanup-project' using build file '/home/runner/work/_temp/dummy-cleanup-project/build.gradle'.
+  All projects evaluated.
+  Task name matched 'noop'
+  Selected primary task 'noop' from project :
+  Tasks to be executed: [task ':noop']
+  Tasks that were excluded: []
+  Resolve mutations for :noop (Thread[Execution worker,5,main]) started.
+  :noop (Thread[Execution worker,5,main]) started.
+  
+  > Task :noop UP-TO-DATE
+  Skipping task ':noop' as it has no actions.
+  
+  BUILD SUCCESSFUL in 5s
+  Build cache (/home/runner/.gradle/caches/build-cache-1) removing files not accessed on or after Tue Dec 29 16:52:55 UTC 2026.
+  Build cache (/home/runner/.gradle/caches/build-cache-1) cleanup deleted 0 files/directories.
+  Build cache (/home/runner/.gradle/caches/build-cache-1) cleaned up in 0.007 secs.
+  Artifact transforms cache (/home/runner/.gradle/caches/8.13/transforms) removing files not accessed on or after Tue Dec 29 16:52:55 UTC 2026.
+  Artifact transforms cache (/home/runner/.gradle/caches/8.13/transforms) cleanup deleted 0 files/directories.
+  Artifact transforms cache (/home/runner/.gradle/caches/8.13/transforms) cleaned up in 0.243 secs.
+  dependencies-accessors (/home/runner/.gradle/caches/8.13/dependencies-accessors) removing files not accessed on or after Tue Dec 29 16:52:55 UTC 2026.
+  dependencies-accessors (/home/runner/.gradle/caches/8.13/dependencies-accessors) cleanup deleted 0 files/directories.
+  dependencies-accessors (/home/runner/.gradle/caches/8.13/dependencies-accessors) cleaned up in 0.0 secs.
+  jars (/home/runner/.gradle/caches/jars-9) cleanup deleted 0 files/directories.
+  jars (/home/runner/.gradle/caches/jars-9) removing files not accessed on or after Tue Dec 29 16:52:55 UTC 2026.
+  jars (/home/runner/.gradle/caches/jars-9) cleanup deleted 1 files/directories.
+  jars (/home/runner/.gradle/caches/jars-9) cleaned up in 0.01 secs.
+  groovy-dsl (/home/runner/.gradle/caches/8.13/groovy-dsl) removing files not accessed on or after Tue Dec 29 16:52:55 UTC 2026.
+  groovy-dsl (/home/runner/.gradle/caches/8.13/groovy-dsl) cleanup deleted 2 files/directories.
+  groovy-dsl (/home/runner/.gradle/caches/8.13/groovy-dsl) cleaned up in 0.007 secs.
+  artifact cache (/home/runner/.gradle/caches/modules-2) cleanup deleted 0 files/directories.
+  artifact cache (/home/runner/.gradle/caches/modules-2) [subdir: /home/runner/.gradle/caches/modules-2/resources-2.1] cleanup deleted 0 files/directories.
+  artifact cache (/home/runner/.gradle/caches/modules-2) [subdir: /home/runner/.gradle/caches/modules-2/resources-2.1] removing files not accessed on or after Tue Dec 29 16:52:55 UTC 2026.
+  artifact cache (/home/runner/.gradle/caches/modules-2) [subdir: /home/runner/.gradle/caches/modules-2/resources-2.1] cleanup deleted 0 files/directories.
+  artifact cache (/home/runner/.gradle/caches/modules-2) [subdir: /home/runner/.gradle/caches/modules-2/files-2.1] cleanup deleted 0 files/directories.
+  artifact cache (/home/runner/.gradle/caches/modules-2) [subdir: /home/runner/.gradle/caches/modules-2/files-2.1] removing files not accessed on or after Tue Dec 29 16:52:55 UTC 2026.
+  artifact cache (/home/runner/.gradle/caches/modules-2) [subdir: /home/runner/.gradle/caches/modules-2/files-2.1] cleanup deleted 0 files/directories.
+  artifact cache (/home/runner/.gradle/caches/modules-2) [subdir: /home/runner/.gradle/caches/modules-2/metadata-2.107] cleanup deleted 0 files/directories.
+  artifact cache (/home/runner/.gradle/caches/modules-2) cleanup deleted 0 files/directories.
+  artifact cache (/home/runner/.gradle/caches/modules-2) cleaned up in 0.052 secs.
+Caching Gradle state
+  Cache hit occurred on the cache key gradle-home-v1|Linux-X64|build[950eaec8589fb4acbb839cd2eb2eeef7]-855daaff4c339415d38ec81391e5fee150f49ce2, not saving cache.
+Generating Job Summary
+Completed post-action step
+1s
+Post job cleanup.
+(node:3501) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+0s
+Post job cleanup.
+/usr/bin/git version
+git version 2.56.1
+Temporarily overriding HOME='/home/runner/work/_temp/372c04de-e198-4a3d-9c26-c2428c7be458' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+/usr/bin/git config --global --add safe.directory /home/runner/work/nuvio-in-youtube-app./nuvio-in-youtube-app.
+/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+http.https://github.com/.extraheader
+/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+0s
+Evaluate and set job outputs
+Set output 'version_name'
+Set output 'short_sha'
+Set output 'apk_name'
+Cleaning up orphan processes
+Warning: Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-java@v4, actions/upload-artifact@v4, gradle/actions/setup-gradle@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

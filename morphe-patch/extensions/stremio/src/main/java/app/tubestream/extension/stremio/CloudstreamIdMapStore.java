@@ -130,6 +130,48 @@ public final class CloudstreamIdMapStore {
         return loadAll().length();
     }
 
+    /** Export only user-pinned manual match overrides for backup/restore. */
+    public synchronized JSONArray exportOverridesJson() {
+        JSONArray out = new JSONArray();
+        JSONArray list = loadAll();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject entry = list.optJSONObject(i);
+            if (entry != null && entry.optBoolean("userOverride", false)) {
+                out.put(entry);
+            }
+        }
+        return out;
+    }
+
+    /** Merge user-pinned manual match overrides using updatedAt last-write-wins. */
+    public synchronized void mergeOverridesJson(JSONArray incoming, boolean replaceExisting) {
+        if (incoming == null) return;
+        JSONArray base = replaceExisting ? new JSONArray() : loadAll();
+        java.util.LinkedHashMap<String, JSONObject> map = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < base.length(); i++) {
+            JSONObject item = base.optJSONObject(i);
+            if (item == null) continue;
+            String k = item.optString("key", "");
+            if (!k.isEmpty()) map.put(k, item);
+        }
+        for (int i = 0; i < incoming.length(); i++) {
+            JSONObject item = incoming.optJSONObject(i);
+            if (item == null) continue;
+            String k = item.optString("key", "");
+            if (k.isEmpty()) continue;
+            JSONObject existing = map.get(k);
+            if (existing == null || item.optLong("updatedAt", 0L) >= existing.optLong("updatedAt", 0L)) {
+                map.put(k, item);
+            }
+        }
+        JSONArray next = new JSONArray();
+        for (JSONObject item : map.values()) {
+            next.put(item);
+            if (next.length() >= MAX_ENTRIES) break;
+        }
+        prefs.edit().putString(KEY_ENTRIES, next.toString()).apply();
+    }
+
     private JSONArray loadAll() {
         String raw = prefs.getString(KEY_ENTRIES, "[]");
         try {

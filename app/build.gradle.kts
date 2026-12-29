@@ -22,9 +22,21 @@ val copyLegacyAndroidSources = tasks.register<Copy>("copyLegacyAndroidSources") 
     )
 }
 
+fun secretOrProp(name: String): String =
+    (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: ""
+
+fun escapeBuildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "app.tubestream.nuvio"
     compileSdk = 36
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     defaultConfig {
         applicationId = "app.tubestream.nuvio"
@@ -32,6 +44,32 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
+
+        buildConfigField("String", "TRAKT_CLIENT_ID", escapeBuildConfigString(secretOrProp("TRAKT_CLIENT_ID")))
+        buildConfigField("String", "TRAKT_CLIENT_SECRET", escapeBuildConfigString(secretOrProp("TRAKT_CLIENT_SECRET")))
+        buildConfigField("String", "SIMKL_CLIENT_ID", escapeBuildConfigString(secretOrProp("SIMKL_CLIENT_ID")))
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", escapeBuildConfigString(secretOrProp("GOOGLE_WEB_CLIENT_ID")))
+    }
+
+    val keystorePath = secretOrProp("KEYSTORE_PATH")
+    val keystorePassword = secretOrProp("KEYSTORE_PASSWORD")
+    val keyAlias = secretOrProp("KEY_ALIAS")
+    val keyPassword = secretOrProp("KEY_PASSWORD")
+    val hasPersistentKeystore = keystorePath.isNotBlank() &&
+        file(keystorePath).exists() &&
+        keystorePassword.isNotBlank() &&
+        keyAlias.isNotBlank() &&
+        keyPassword.isNotBlank()
+
+    signingConfigs {
+        if (hasPersistentKeystore) {
+            create("persistent") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
     }
 
     sourceSets {
@@ -49,12 +87,18 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            if (hasPersistentKeystore) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
         }
         release {
             // Keep the first migration build easy to debug. Enable R8 only after
             // the standalone smoke tests cover all reflected and dynamically loaded code.
             isMinifyEnabled = false
             isShrinkResources = false
+            if (hasPersistentKeystore) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
         }
     }
 
@@ -99,4 +143,10 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // Google Sign-In (Credential Manager) + hidden Drive appDataFolder authorization.
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }
