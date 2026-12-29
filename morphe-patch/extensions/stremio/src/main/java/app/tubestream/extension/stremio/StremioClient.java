@@ -75,6 +75,7 @@ public final class StremioClient {
             this.cacheDir = new File(appCtx.getCacheDir(), CACHE_DIR);
             if (this.cacheDir.exists() || this.cacheDir.mkdirs()) this.cacheDirReady = true;
             this.cloudstreamBridge = new CloudstreamBridge(appCtx);
+            app.tubestream.extension.cloudstream.CloudStreamBridge.initialize(appCtx);
         }
     }
 
@@ -198,6 +199,8 @@ public final class StremioClient {
             return Result.ok(cloudstreamBridge.buildVirtualManifest());
         }
         if (normalized.isEmpty()) return Result.fail("Invalid HTTP/HTTPS or stremio:// manifest link.");
+        // Built from the installed extension, so never served from the cache
+        if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(normalized)) return getJson(normalized);
         return getJsonCached(normalized, TTL_MANIFEST_MS);
     }
 
@@ -207,6 +210,7 @@ public final class StremioClient {
         if (CloudstreamBridge.isVirtualManifestUrl(normalized) && cloudstreamBridge != null) {
             return cloudstreamBridge.buildVirtualManifest();
         }
+        if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(normalized)) return getJson(normalized).data;
         return normalized.isEmpty() ? null : peek(normalized);
     }
 
@@ -854,6 +858,13 @@ public final class StremioClient {
     }
 
     private Result<JSONObject> getJson(String targetUrl, int connectTimeoutMs, int readTimeoutMs, String userAgent) {
+        if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(targetUrl)) {
+            try {
+                return Result.ok(app.tubestream.extension.cloudstream.CloudStreamAddon.handle(targetUrl));
+            } catch (Throwable t) {
+                return Result.fail(t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+            }
+        }
         String current = targetUrl;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             if (!current.startsWith("https://") && !current.startsWith("http://")) {

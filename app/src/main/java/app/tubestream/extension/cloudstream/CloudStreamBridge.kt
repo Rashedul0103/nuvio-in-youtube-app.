@@ -314,45 +314,6 @@ object CloudStreamBridge {
     }
 
     @JvmStatic
-    fun search(query: String): List<CloudStreamSearchResult> {
-        ensureInitialized()
-        val cleanQuery = query.trim()
-        if (cleanQuery.isEmpty()) return emptyList()
-
-        return runBlocking(Dispatchers.IO) {
-            val providers = activeProviders()
-            val semaphore = Semaphore(4)
-            coroutineScope {
-                providers.map { (providerId, api) ->
-                    async {
-                        semaphore.withPermit {
-                            withTimeoutOrNull(PROVIDER_SEARCH_TIMEOUT_MS) {
-                                runCatching { api.search(cleanQuery, 1)?.items.orEmpty() }
-                                    .getOrDefault(emptyList())
-                                    .mapNotNull { result ->
-                                        val targetUrl = result.url.trim()
-                                        if (targetUrl.isBlank()) return@mapNotNull null
-                                        CloudStreamSearchResult(
-                                            providerId = providerId,
-                                            providerName = api.name.ifBlank { providerId.substringAfter("::") },
-                                            url = targetUrl,
-                                            title = result.name.ifBlank { "Untitled" },
-                                            posterUrl = result.posterUrl,
-                                            mediaType = normalizeMediaType(result.type?.toString()),
-                                            year = readIntProperty(result, "year")
-                                        )
-                                    }
-                            }.orEmpty()
-                        }
-                    }
-                }.awaitAll().flatten()
-                    .distinctBy { "${it.providerId}\u0000${it.url}" }
-                    .take(80)
-            }
-        }
-    }
-
-    @JvmStatic
     fun loadDetails(providerId: String, providerUrl: String): CloudStreamDetail? {
         ensureInitialized()
         val api = getProvider(providerId) ?: return null
@@ -403,7 +364,12 @@ object CloudStreamBridge {
     }
 
     @JvmStatic
-    fun resolveStreams(providerId: String, providerUrl: String, data: String): List<CloudStreamSource> {
+    fun resolveStreams(
+        providerId: String,
+        providerUrl: String,
+        data: String,
+        subtitleSink: MutableList<SubtitleFile>? = null
+    ): List<CloudStreamSource> {
         ensureInitialized()
         val api = getProvider(providerId) ?: return emptyList()
         return runBlocking(Dispatchers.IO) {
@@ -414,7 +380,7 @@ object CloudStreamBridge {
                     api.loadLinks(
                         data = data,
                         isCasting = false,
-                        subtitleCallback = { subtitles.add(it) },
+                        subtitleCallback = { subtitles.add(it); subtitleSink?.add(it) },
                         callback = { links.add(it) }
                     )
                 }
@@ -451,10 +417,13 @@ object CloudStreamBridge {
         mediaType: String,
         season: Int?,
         episode: Int?,
-        queries: List<String>?
+        queries: List<String>?,
+        onlyExtension: String? = null,
+        subtitleSink: MutableList<SubtitleFile>? = null
     ): List<CloudStreamSource> {
         ensureInitialized()
         val providers = activeProviders()
+            .filter { onlyExtension == null || it.first.substringBefore("::") == onlyExtension }
         if (providers.isEmpty()) {
             val failed = loadErrors.entries.joinToString("; ") { "${it.key}: ${it.value}" }
             check(failed.isEmpty()) { "Extension did not load. $failed" }
@@ -549,7 +518,7 @@ object CloudStreamBridge {
                                     episodes.firstOrNull()
                                 } else {
                                     episodes.firstOrNull { ep ->
-                                        (season == null || ep.season == season) && episode != null && ep.episode == episode
+                                        (season == null || ep.season == season || (ep.season == null && season == 1)) && episode != null && ep.episode == episode
                                     } ?: if (season == null && episode != null) {
                                         episodes.firstOrNull { ep -> ep.episode == episode }
                                     } else {
@@ -560,7 +529,7 @@ object CloudStreamBridge {
                                     return@withPermit emptyList<CloudStreamSource>()
                                 }
 
-                                runCatching { resolveStreams(providerId, best.url, pickedEpisode.data) }
+                                runCatching { resolveStreams(providerId, best.url, pickedEpisode.data, subtitleSink) }
                                     .onFailure { problems[api.name] = "links failed: " + describe(it) }
                                     .getOrDefault(emptyList())
                                     .also { if (it.isEmpty()) problems.putIfAbsent(api.name, "returned no links") }
@@ -631,6 +600,33 @@ object CloudStreamBridge {
 
         score += if (canonicalMatchType(cand.mediaType) == targetType) 10 else -8
         return score.coerceIn(0, 100)
+    }
+
+    internal fun context(): Context? = if (::appContext.isInitialized) appContext else null
+
+    /** The loaded providers of one installed extension, or a readable error. */
+    internal fun providersOf(internalName: String): List<Pair<String, MainAPI>> {
+        ensureInitialized()
+        loadExtension(internalName)
+        val found = loadedApis.entries
+            .filter { it.key.substringBefore("::") == internalName }
+            .map { it.key to it.value }
+            .sortedBy { it.first }
+        check(found.isNotEmpty()) {
+            loadErrors[internalName]?.let { "Extension did not load. $it" } ?: "Extension has no providers."
+        }
+        return found
+    }
+
+    /** Title and year of an IMDb id, from the public Cinemeta addon. */
+    internal fun fetchCinemeta(type: String, imdbId: String): Pair<String, String?>? {
+        val kind = if (type == "series") "series" else "movie"
+        val body = fetchText("https://v3-cinemeta.strem.io/meta/$kind/$imdbId.json") ?: return null
+        return runCatching {
+            val meta = JSONObject(body).getJSONObject("meta")
+            val year = meta.optString("year").ifBlank { meta.optString("releaseInfo") }.take(4)
+            meta.getString("name") to year.ifBlank { null }
+        }.getOrNull()
     }
 
     private fun getProvider(providerId: String): MainAPI? {
@@ -945,7 +941,7 @@ object CloudStreamBridge {
         return runCatching { getter?.invoke(value) }.getOrNull()
     }
 
-    private fun normalizeMediaType(raw: String?): String {
+    internal fun normalizeMediaType(raw: String?): String {
         val type = raw.orEmpty().lowercase()
         return if (type.contains("series") || type.contains("anime") ||
             type.contains("cartoon") || type == "ova" || type == "tv") "series" else "movie"
