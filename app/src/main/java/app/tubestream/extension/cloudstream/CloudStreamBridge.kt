@@ -38,7 +38,7 @@ import java.util.zip.ZipFile
 
 private const val TAG = "TubeStreamCloudStream"
 private const val MAX_REPO_BYTES = 5 * 1024 * 1024
-private const val MAX_EXTENSION_BYTES = 10 * 1024 * 1024
+private const val MAX_EXTENSION_BYTES = 30 * 1024 * 1024
 private const val PROVIDER_SEARCH_TIMEOUT_MS = 14_000L
 private const val PROVIDER_LOAD_TIMEOUT_MS = 30_000L
 private const val PROVIDER_LINK_TIMEOUT_MS = 60_000L
@@ -119,6 +119,7 @@ object CloudStreamBridge {
     private val classLoaders = ConcurrentHashMap<String, DexClassLoader>()
     private val pluginInstances = ConcurrentHashMap<String, BasePlugin>()
     private val loadedExtensions = ConcurrentHashMap.newKeySet<String>()
+    private val loadErrors = ConcurrentHashMap<String, String>()
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
@@ -271,10 +272,10 @@ object CloudStreamBridge {
         if (downloadUrl.isBlank()) return@runBlocking "This extension has no download URL."
 
         val bytes = fetchBytes(downloadUrl, MAX_EXTENSION_BYTES)
-            ?: return@runBlocking "Download failed or the extension is larger than 10 MB."
+            ?: return@runBlocking "Download failed or the extension is larger than 30 MB."
 
         val expectedHash = entry.optString("fileHash").trim().lowercase()
-            .removePrefix("sha256:").ifBlank { null }
+            .removePrefix("sha256-").removePrefix("sha256:").ifBlank { null }
         val actualHash = sha256(bytes)
         if (expectedHash != null && expectedHash != actualHash) {
             return@runBlocking "Integrity check failed. The downloaded file hash does not match the repository."
@@ -300,7 +301,16 @@ object CloudStreamBridge {
         val installed = installedEntries().filterNot { it.optString("internalName") == internalName }.toMutableList()
         installed.add(JSONObject(entry.toString()).put("enabled", true).put("installedAt", System.currentTimeMillis()))
         writeJsonArray(KEY_INSTALLED, installed)
-        "Installed ${entry.optString("name", internalName)}. It is enabled for search."
+        val label = entry.optString("name", internalName)
+        // Load now, so a broken extension is reported here instead of silently giving no sources later.
+        loadExtension(internalName)
+        val failure = loadErrors[internalName]
+        val count = loadedApis.keys.count { it.startsWith("$internalName::") }
+        when {
+            failure != null -> "Installed $label, but it could not load: $failure"
+            count == 0 -> "Installed $label, but it registered no providers."
+            else -> "Installed $label. $count provider(s) ready."
+        }
     }
 
     @JvmStatic
@@ -317,7 +327,7 @@ object CloudStreamBridge {
                     async {
                         semaphore.withPermit {
                             withTimeoutOrNull(PROVIDER_SEARCH_TIMEOUT_MS) {
-                                runCatching { api.search(cleanQuery).orEmpty() }
+                                runCatching { api.search(cleanQuery, 1)?.items.orEmpty() }
                                     .getOrDefault(emptyList())
                                     .mapNotNull { result ->
                                         val targetUrl = result.url.trim()
@@ -350,7 +360,9 @@ object CloudStreamBridge {
             withTimeoutOrNull(PROVIDER_LOAD_TIMEOUT_MS) {
                 val loaded = runCatching { api.load(providerUrl) }.getOrNull() ?: return@withTimeoutOrNull null
                 val episodes = mutableListOf<CloudStreamEpisode>()
-                val rawEpisodes = readProperty(loaded, "episodes") as? List<*>
+                val episodeValue = readProperty(loaded, "episodes")
+                val rawEpisodes = (episodeValue as? Map<*, *>)?.values?.flatMap { (it as? List<*>).orEmpty() }
+                    ?: episodeValue as? List<*>
                 if (!rawEpisodes.isNullOrEmpty()) {
                     rawEpisodes.forEachIndexed { index, rawEpisode ->
                         if (rawEpisode == null) return@forEachIndexed
@@ -398,7 +410,7 @@ object CloudStreamBridge {
             withTimeoutOrNull(PROVIDER_LINK_TIMEOUT_MS) {
                 val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
                 val subtitles = Collections.synchronizedList(mutableListOf<SubtitleFile>())
-                runCatching {
+                val linkResult = runCatching {
                     api.loadLinks(
                         data = data,
                         isCasting = false,
@@ -406,6 +418,7 @@ object CloudStreamBridge {
                         callback = { links.add(it) }
                     )
                 }
+                if (links.isEmpty()) linkResult.getOrThrow()
                 links.mapNotNull { link ->
                     val url = link.url.trim()
                     if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return@mapNotNull null
@@ -442,7 +455,12 @@ object CloudStreamBridge {
     ): List<CloudStreamSource> {
         ensureInitialized()
         val providers = activeProviders()
-        if (providers.isEmpty()) return emptyList()
+        if (providers.isEmpty()) {
+            val failed = loadErrors.entries.joinToString("; ") { "${it.key}: ${it.value}" }
+            check(failed.isEmpty()) { "Extension did not load. $failed" }
+            return emptyList()
+        }
+        val problems = ConcurrentHashMap<String, String>()
 
         val searchQueries = LinkedHashSet<String>()
         queries?.forEach { q ->
@@ -458,7 +476,7 @@ object CloudStreamBridge {
         val primaryQueryList = searchQueries.take(3)
         val sem = Semaphore(3)
 
-        return runBlocking(Dispatchers.IO) {
+        val found = runBlocking(Dispatchers.IO) {
             withTimeoutOrNull(45_000L) {
                 coroutineScope {
                     providers.map { (providerId, api) ->
@@ -467,7 +485,9 @@ object CloudStreamBridge {
                                 val candidates = mutableListOf<CloudStreamSearchResult>()
                                 for (q in primaryQueryList) {
                                     val found = withTimeoutOrNull(PROVIDER_SEARCH_TIMEOUT_MS) {
-                                        runCatching { api.search(q).orEmpty() }.getOrDefault(emptyList())
+                                        runCatching { api.search(q, 1)?.items.orEmpty() }
+                                            .onFailure { problems["${api.name}"] = "search failed: " + describe(it) }
+                                            .getOrDefault(emptyList())
                                     }.orEmpty()
                                     found.take(12).forEach { resp ->
                                         val url = resp.url.trim()
@@ -499,7 +519,10 @@ object CloudStreamBridge {
                                                 scoreCandidate(q, targetYear, targetType, cand)
                                             } ?: 0
                                         )
-                                    } ?: return@withPermit emptyList<CloudStreamSource>()
+                                    } ?: run {
+                                        problems.putIfAbsent(api.name, "no search results")
+                                        return@withPermit emptyList<CloudStreamSource>()
+                                    }
 
                                 val bestScore = maxOf(
                                     scoreCandidate(baseTitle, targetYear, targetType, best),
@@ -507,11 +530,20 @@ object CloudStreamBridge {
                                         scoreCandidate(q, targetYear, targetType, best)
                                     } ?: 0
                                 )
-                                if (bestScore < 45) return@withPermit emptyList<CloudStreamSource>()
+                                if (bestScore < 45) {
+                                    problems[api.name] = "no close title match (closest: ${best.title})"
+                                    return@withPermit emptyList<CloudStreamSource>()
+                                }
 
-                                val detail = loadDetails(providerId, best.url) ?: return@withPermit emptyList<CloudStreamSource>()
+                                val detail = loadDetails(providerId, best.url) ?: run {
+                                    problems[api.name] = "details did not load"
+                                    return@withPermit emptyList<CloudStreamSource>()
+                                }
                                 val episodes = detail.episodes
-                                if (episodes.isEmpty()) return@withPermit emptyList<CloudStreamSource>()
+                                if (episodes.isEmpty()) {
+                                    problems[api.name] = "no playable item"
+                                    return@withPermit emptyList<CloudStreamSource>()
+                                }
 
                                 val pickedEpisode = if (targetType != "series" || episodes.size == 1) {
                                     episodes.firstOrNull()
@@ -523,15 +555,25 @@ object CloudStreamBridge {
                                     } else {
                                         null
                                     }
-                                } ?: return@withPermit emptyList<CloudStreamSource>()
+                                } ?: run {
+                                    problems[api.name] = "episode not found"
+                                    return@withPermit emptyList<CloudStreamSource>()
+                                }
 
-                                resolveStreams(providerId, best.url, pickedEpisode.data)
+                                runCatching { resolveStreams(providerId, best.url, pickedEpisode.data) }
+                                    .onFailure { problems[api.name] = "links failed: " + describe(it) }
+                                    .getOrDefault(emptyList())
+                                    .also { if (it.isEmpty()) problems.putIfAbsent(api.name, "returned no links") }
                             }
                         }
                     }.awaitAll().flatten().distinctBy { it.url }
                 }
             }.orEmpty()
         }
+        if (found.isEmpty()) {
+            error(problems.entries.joinToString("; ") { "${it.key}: ${it.value}" }.ifEmpty { "Timed out." }.take(400))
+        }
+        return found
     }
 
     private fun canonicalMatchType(raw: String?): String {
@@ -640,7 +682,7 @@ object CloudStreamBridge {
                     if (manifest.optBoolean("requiresResources", false)) {
                         plugin.resources = loadPluginResources(file)
                     }
-                    plugin.load(appContext)
+                    plugin.load(CloudStreamRuntimeContext.activity() ?: appContext)
                 }
                 is BasePlugin -> {
                     plugin.filename = currentPath
@@ -672,12 +714,20 @@ object CloudStreamBridge {
             }
 
             loadedExtensions.add(internalName)
+            loadErrors.remove(internalName)
             Log.i(TAG, "Loaded $internalName with ${newlyRegistered.size} CloudStream provider(s)")
         }.onFailure {
+            loadErrors[internalName] = describe(it)
             Log.e(TAG, "Could not load CloudStream extension $internalName", it)
         }
     }
 
+
+    private fun describe(error: Throwable): String {
+        var cause = error
+        while (cause is java.lang.reflect.InvocationTargetException) cause = cause.cause ?: break
+        return (cause.javaClass.simpleName + (cause.message?.let { ": $it" } ?: "")).take(200)
+    }
 
     private fun loadPluginResources(file: File): Resources? = runCatching {
         val constructor = AssetManager::class.java.getDeclaredConstructor()

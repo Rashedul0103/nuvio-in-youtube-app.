@@ -237,11 +237,8 @@ public final class CloudstreamBridge {
      */
     public void syncVirtualAddonRegistration(AddonStore addonStore) {
         if (addonStore == null) return;
-        boolean hasEnabled = !repoStore.getEnabledPlugins().isEmpty();
-        boolean registered = addonStore.getManifestUrls().contains(VIRTUAL_MANIFEST_URL);
-        if (hasEnabled && !registered) {
-            addonStore.addManifestUrl(VIRTUAL_MANIFEST_URL);
-        } else if (!hasEnabled && registered) {
+        // The virtual addon never executed extensions; .cs3 sources come from CloudStreamBridge.
+        if (addonStore.getManifestUrls().contains(VIRTUAL_MANIFEST_URL)) {
             addonStore.removeManifestUrl(VIRTUAL_MANIFEST_URL);
         }
     }

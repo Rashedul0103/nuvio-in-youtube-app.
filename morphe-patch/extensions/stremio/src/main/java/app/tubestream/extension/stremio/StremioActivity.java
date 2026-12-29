@@ -363,6 +363,7 @@ public final class StremioActivity extends Activity {
             app.tubestream.extension.cloudstream.CloudStreamBridge.initialize(getApplicationContext());
             app.tubestream.extension.cloudstream.CloudStreamBridge.setActivity(this);
             addonStore = AddonStore.getInstance(this);
+            new CloudstreamBridge(this).syncVirtualAddonRegistration(addonStore);
             libraryStore = LibraryStore.getInstance(this);
             client = new StremioClient(this);
             density = getResources().getDisplayMetrics().density;
@@ -4616,14 +4617,13 @@ public final class StremioActivity extends Activity {
         final CloudstreamRepoStore csStore = bridge.getRepoStore();
         final CloudstreamIdMapStore mapStore = bridge.getIdMapStore();
         final JSONArray repos = csStore.loadReposJson();
-        final int enabledCount = csStore.getEnabledPlugins().size();
         final List<CloudStreamExtension> installedCs3 = app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions();
         final int installedCs3Enabled = (int) installedCs3.stream().filter(CloudStreamExtension::getEnabled).count();
 
         bodyContainer.addView(sectionHeader("CloudStream Bridge"));
         LinearLayout csCard = settingsCard();
         csCard.addView(label(
-            "Unified bridge + .cs3 runtime · " + enabledCount + " mapped · " + installedCs3Enabled + " .cs3 active · " + mapStore.count() + " ID links",
+            ".cs3 runtime · " + installedCs3Enabled + " .cs3 active · " + mapStore.count() + " ID links",
             11, false, textSecondary
         ));
         csCard.addView(spacer(6));
@@ -4815,10 +4815,6 @@ public final class StremioActivity extends Activity {
 
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
-            Button manageBtn = flatButton("Toggle plugins", accentColor);
-            manageBtn.setOnClickListener(v -> showCloudstreamPluginsDialog(csStore, repo));
-            actions.addView(manageBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
-
             Button refreshBtn = flatButton("Refresh", textSecondary);
             refreshBtn.setOnClickListener(v -> safeExec(() -> {
                 StremioClient.Result<JSONObject> res = bridge.syncRepository(repoUrl);
@@ -4837,7 +4833,7 @@ public final class StremioActivity extends Activity {
             Button removeRepoBtn = flatButton("Remove", accentColor);
             removeRepoBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Remove repository?")
-                .setMessage("Remove \"" + repoName + "\" and its plugin toggles? Already installed .cs3 files stay until removed below.")
+                .setMessage("Remove \"" + repoName + "\" from the list? Already installed .cs3 files stay until removed below.")
                 .setPositiveButton("Remove", (d, w) -> {
                     csStore.removeRepo(repoId);
                     try {
@@ -4913,7 +4909,6 @@ public final class StremioActivity extends Activity {
                 targets.add(globalCs);
             }
         } catch (Throwable ignored) {}
-        targets.addAll(bridge.getRepoStore().getEnabledPlugins());
         if (targets.isEmpty()) {
             Toast.makeText(this, "Enable a CloudStream plugin or .cs3 extension in Addons & Sources first.", Toast.LENGTH_SHORT).show();
             return;
@@ -4997,36 +4992,6 @@ public final class StremioActivity extends Activity {
         builder.show();
     }
 
-    private void showCloudstreamPluginsDialog(CloudstreamRepoStore csStore, JSONObject repo) {
-        final String repoId = repo.optString("id", "");
-        final JSONArray plugins = repo.optJSONArray("plugins");
-        if (plugins == null || plugins.length() == 0) {
-            Toast.makeText(this, "No plugins discovered in this repository.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final String[] labels = new String[plugins.length()];
-        final String[] pluginIds = new String[plugins.length()];
-        final boolean[] checked = new boolean[plugins.length()];
-        for (int i = 0; i < plugins.length(); i++) {
-            JSONObject p = plugins.optJSONObject(i);
-            labels[i] = p != null ? p.optString("name", "Plugin") + " (" + p.optString("language", "multi") + ")" : "Plugin";
-            pluginIds[i] = p != null ? p.optString("pluginId", "") : "";
-            checked[i] = p != null && p.optBoolean("enabled", false);
-        }
-        new AlertDialog.Builder(this)
-            .setTitle(repo.optString("name", "Plugins"))
-            .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
-                if (!pluginIds[which].isEmpty()) {
-                    csStore.setPluginEnabled(repoId, pluginIds[which], isChecked);
-                }
-            })
-            .setPositiveButton("Done", (d, w) -> {
-                new CloudstreamBridge(this).syncVirtualAddonRegistration(addonStore);
-                reloadAddonsAndRender();
-            })
-            .show();
-    }
-
     private void appendCloudStreamRuntimeLists(LinearLayout card) {
         List<CloudStreamExtension> available = app.tubestream.extension.cloudstream.CloudStreamBridge.availableExtensions();
         if (!available.isEmpty()) {
@@ -5078,8 +5043,13 @@ public final class StremioActivity extends Activity {
                                 main.post(() -> {
                                     cloudStreamBusy = false;
                                     cloudStreamStatusMessage = message;
-                                    if (!isFinishing() && !isDestroyed() && "settings".equals(activeTab)
-                                            && "addons".equals(settingsPage)) renderActiveTab();
+                                    if (isFinishing() || isDestroyed()) return;
+                                    if ("settings".equals(activeTab) && "addons".equals(settingsPage)) renderActiveTab();
+                                    new AlertDialog.Builder(this)
+                                        .setTitle(extension.getName())
+                                        .setMessage(message)
+                                        .setPositiveButton("OK", null)
+                                        .show();
                                 });
                             });
                         })
@@ -7220,8 +7190,7 @@ public final class StremioActivity extends Activity {
             libraryStore.setWatched(st.metaId, next);
             refreshDetailsActionRow(st);
         });
-        boolean hasEnabledCs = !CloudstreamRepoStore.getInstance(this).getEnabledPlugins().isEmpty()
-            || app.tubestream.extension.cloudstream.CloudStreamBridge.hasEnabledExtensions();
+        boolean hasEnabledCs = app.tubestream.extension.cloudstream.CloudStreamBridge.hasEnabledExtensions();
         btns.addView(watchMarkBtn, marginRight(34, hasEnabledCs ? 8 : 0));
         st.watchMarkBtn = watchMarkBtn;
 

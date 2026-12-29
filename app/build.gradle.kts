@@ -89,12 +89,14 @@ dependencies {
     implementation("androidx.media3:media3-common:$media3Version")
 
     // CloudStream's public extension API. The .cs3 loader and adapter are TubeStream code.
-    implementation("com.github.recloudstream.cloudstream:library:v4.7.0")
-    implementation("com.github.Blatzar:NiceHttp:0.4.17")
+    implementation("com.github.recloudstream.cloudstream:library:v4.9.1")
+    implementation("com.github.Blatzar:NiceHttp:0.4.18")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.13.1")
-    implementation("org.jsoup:jsoup:1.21.2")
+    implementation("org.jsoup:jsoup:1.22.1")
     implementation("org.conscrypt:conscrypt-android:2.5.2")
     implementation("androidx.core:core-ktx:1.17.0")
+    // Extensions reference AppCompat classes that the full CloudStream app ships.
+    implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }
