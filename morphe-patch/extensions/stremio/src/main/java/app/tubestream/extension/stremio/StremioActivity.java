@@ -49,6 +49,7 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.CheckBox;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -176,6 +177,7 @@ public final class StremioActivity extends Activity {
     private String cloudStreamDraftRepoUrl = "";
     private String cloudStreamStatusMessage = "";
     private boolean cloudStreamBusy = false;
+    private StreamFilter streamFilter;
     private String cloudStreamTab = "installed";
     private String cloudStreamQuery = "";
     private LinearLayout libraryDownloadsWrap = null;
@@ -364,6 +366,7 @@ public final class StremioActivity extends Activity {
             new CloudstreamBridge(this).syncVirtualAddonRegistration(addonStore);
             syncExtensionAddons();
             libraryStore = LibraryStore.getInstance(this);
+            streamFilter = new StreamFilter(this);
             client = new StremioClient(this);
             density = getResources().getDisplayMetrics().density;
             String themeMode = libraryStore.getThemeMode();
@@ -7553,6 +7556,105 @@ public final class StremioActivity extends Activity {
         }
     }
 
+    private void showStreamFilterDialog(DetailsPageState st) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(8), dp(20), dp(8));
+
+        // Options come from this title's sources, plus anything already chosen
+        java.util.Map<String, Integer> qualityCounts = new java.util.HashMap<>();
+        java.util.Map<String, Integer> languageCounts = new java.util.TreeMap<>();
+        for (StremioClient.StreamCandidate sc : st.streams) {
+            qualityCounts.merge(StreamFilter.qualityOf(sc), 1, Integer::sum);
+            for (String code : StreamFilter.languagesOf(sc)) languageCounts.merge(code, 1, Integer::sum);
+        }
+        for (String code : streamFilter.languages) languageCounts.putIfAbsent(code, 0);
+
+        final java.util.Map<String, CheckBox> qualityBoxes = new java.util.LinkedHashMap<>();
+        panel.addView(sectionHeader("Quality (none ticked = all)"));
+        for (String key : new String[]{"4k", "1080p", "720p", "480p", StreamFilter.UNKNOWN}) {
+            if (!qualityCounts.containsKey(key) && !streamFilter.qualities.contains(key)) continue;
+            String name = StreamFilter.UNKNOWN.equals(key) ? "Unknown" : "4k".equals(key) ? "4K" : key;
+            CheckBox box = filterBox(name + " (" + qualityCounts.getOrDefault(key, 0) + ")",
+                streamFilter.qualities.contains(key));
+            qualityBoxes.put(key, box);
+            panel.addView(box);
+        }
+
+        final java.util.Map<String, CheckBox> languageBoxes = new java.util.LinkedHashMap<>();
+        panel.addView(sectionHeader("Audio language (none ticked = all)"));
+        for (java.util.Map.Entry<String, Integer> entry : languageCounts.entrySet()) {
+            String code = entry.getKey();
+            String name = StreamFilter.UNKNOWN.equals(code) ? "Not stated" : languageLabel(code);
+            CheckBox box = filterBox(name + " (" + entry.getValue() + ")", streamFilter.languages.contains(code));
+            languageBoxes.put(code, box);
+            panel.addView(box);
+        }
+
+        panel.addView(sectionHeader("Largest file size"));
+        final int[] sizes = {0, 1, 2, 4, 8, 15};
+        final android.widget.RadioGroup sizeGroup = new android.widget.RadioGroup(this);
+        for (int i = 0; i < sizes.length; i++) {
+            android.widget.RadioButton option = new android.widget.RadioButton(this);
+            option.setId(i + 1);
+            option.setText(sizes[i] == 0 ? "Any size" : "Up to " + sizes[i] + " GB");
+            option.setTextColor(textPrimary);
+            sizeGroup.addView(option);
+            if (sizes[i] == streamFilter.maxSizeGb) sizeGroup.check(i + 1);
+        }
+        panel.addView(sizeGroup);
+
+        panel.addView(sectionHeader("Format"));
+        final CheckBox cam = filterBox("Hide CAM copies", streamFilter.hideCam);
+        final CheckBox hdr = filterBox("Hide HDR and Dolby Vision", streamFilter.hideHdr);
+        final CheckBox hevc = filterBox("Hide HEVC (x265)", streamFilter.hideHevc);
+        final CheckBox av1 = filterBox("Hide AV1", streamFilter.hideAv1);
+        panel.addView(cam);
+        panel.addView(hdr);
+        panel.addView(hevc);
+        panel.addView(av1);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        new AlertDialog.Builder(this)
+            .setTitle("Filter sources")
+            .setView(scroll)
+            .setPositiveButton("Apply", (d, w) -> {
+                applyFilterBoxes(qualityBoxes, streamFilter.qualities);
+                applyFilterBoxes(languageBoxes, streamFilter.languages);
+                int checked = sizeGroup.getCheckedRadioButtonId();
+                if (checked > 0) streamFilter.maxSizeGb = sizes[checked - 1];
+                streamFilter.hideCam = cam.isChecked();
+                streamFilter.hideHdr = hdr.isChecked();
+                streamFilter.hideHevc = hevc.isChecked();
+                streamFilter.hideAv1 = av1.isChecked();
+                streamFilter.save();
+                renderDetailsSources(st);
+            })
+            .setNeutralButton("Reset", (d, w) -> {
+                streamFilter.reset();
+                renderDetailsSources(st);
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private CheckBox filterBox(String text, boolean checked) {
+        CheckBox box = new CheckBox(this);
+        box.setText(text);
+        box.setTextColor(textPrimary);
+        box.setChecked(checked);
+        return box;
+    }
+
+    /** Keeps earlier choices that had no box this time. */
+    private static void applyFilterBoxes(java.util.Map<String, CheckBox> boxes, Set<String> chosen) {
+        for (java.util.Map.Entry<String, CheckBox> entry : boxes.entrySet()) {
+            if (entry.getValue().isChecked()) chosen.add(entry.getKey());
+            else chosen.remove(entry.getKey());
+        }
+    }
+
     private void renderDetailsSources(DetailsPageState st) {
         if (st == null || activeDetails != st || st.sourcesListWrap == null) return;
 
@@ -7598,15 +7700,18 @@ public final class StremioActivity extends Activity {
         // Filter chips (All · 4K · 1080p · 720p · Addons)
         if (st.filterChipScroll != null && st.filterChipRow != null) {
             st.filterChipRow.removeAllViews();
-            if (st.streams.size() > 1) {
+            if (!st.streams.isEmpty()) {
                 st.filterChipScroll.setVisibility(View.VISIBLE);
+                int applied = streamFilter.activeCount();
+                Button filterButton = applied > 0
+                    ? primaryRoundedButton("Filter (" + applied + ")") : outlineButton("Filter");
+                filterButton.setOnClickListener(v -> showStreamFilterDialog(st));
+                LinearLayout.LayoutParams filterLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+                filterLp.setMargins(0, 0, dp(8), 0);
+                st.filterChipRow.addView(filterButton, filterLp);
                 List<String> filterChips = new ArrayList<>();
                 filterChips.add("All");
-                for (String q : new String[]{"4K", "1080p", "720p", "480p"}) {
-                    for (StremioClient.StreamCandidate sc : st.streams) {
-                        if (q.equals(sc.quality)) { filterChips.add(q); break; }
-                    }
-                }
                 Set<String> seenAddons = new HashSet<>();
                 for (StremioClient.StreamCandidate sc : st.streams) {
                     if (seenAddons.add(sc.addonName) && seenAddons.size() <= 4) {
@@ -7701,10 +7806,15 @@ public final class StremioActivity extends Activity {
         }
 
         int shown = 0;
+        int hidden = 0;
         java.util.Map<String, List<StremioClient.StreamCandidate>> groups = new java.util.LinkedHashMap<>();
         for (StremioClient.StreamCandidate sc : st.streams) {
             String flt = st.activeStreamFilter;
-            if (!"All".equals(flt) && !flt.equals(sc.quality) && !flt.equals(sc.addonName)) continue;
+            if (!"All".equals(flt) && !flt.equals(sc.addonName)) continue;
+            if (!streamFilter.accepts(sc)) {
+                hidden++;
+                continue;
+            }
             shown++;
             groups.computeIfAbsent(sc.addonName, k -> new ArrayList<>()).add(sc);
         }
@@ -7720,7 +7830,7 @@ public final class StremioActivity extends Activity {
         }
         for (StremioClient.StreamCandidate sc : st.externals) {
             String flt = st.activeStreamFilter;
-            if (!"All".equals(flt) && !flt.equals(sc.quality) && !flt.equals(sc.addonName)) continue;
+            if (!"All".equals(flt) && !flt.equals(sc.addonName)) continue;
             shown++;
             TextView web = label("↗ " + sc.addonName + " · " + sc.title + "\nOpens in browser", 12, false, textPrimary);
             web.setPadding(dp(4), dp(11), dp(4), dp(11));
@@ -7729,8 +7839,20 @@ public final class StremioActivity extends Activity {
             st.sourcesListWrap.addView(web);
             st.sourcesListWrap.addView(divider());
         }
+        if (hidden > 0) {
+            TextView note = label(hidden + (hidden == 1 ? " source" : " sources") + " hidden by your filters", 11, false, textSecondary);
+            note.setPadding(dp(4), dp(6), 0, dp(4));
+            st.sourcesListWrap.addView(note);
+            Button clear = flatButton("Reset filters", accentColor);
+            clear.setOnClickListener(v -> {
+                streamFilter.reset();
+                renderDetailsSources(st);
+            });
+            st.sourcesListWrap.addView(clear, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        }
         if (shown == 0) {
-            TextView noMatch = label("No streams match this filter.", 12, false, textSecondary);
+            TextView noMatch = label("No sources to show.", 12, false, textSecondary);
             noMatch.setPadding(0, dp(8), 0, dp(10));
             st.sourcesListWrap.addView(noMatch);
         } else {
