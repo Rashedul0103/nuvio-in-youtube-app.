@@ -9,6 +9,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -42,9 +43,24 @@ public final class HostUiBridge {
         // No host session to clear in the standalone app.
     }
 
-    /** Standalone mode has no host-provided drawable resources; callers use their text fallback. */
+    /** Standalone mode draws its own icons; "ic_arrow_back" etc. map to {@link UiIcons}. */
     public static Drawable resolveDrawable(Context context, String[] candidates) {
-        return null;
+        if (candidates == null || candidates.length == 0) return null;
+        String name;
+        switch (candidates[0]) {
+            case "ic_arrow_back": name = "back"; break;
+            case "ic_closed_caption": name = "captions"; break;
+            case "ic_settings": name = "settings"; break;
+            case "ic_play": name = "play"; break;
+            case "ic_pause": name = "pause"; break;
+            case "ic_replay_10": name = "replay10"; break;
+            case "ic_forward_10": name = "forward10"; break;
+            case "ic_skip_next": name = "skip_next"; break;
+            case "ic_fullscreen": name = "fullscreen"; break;
+            case "ic_fullscreen_exit": name = "fullscreen_exit"; break;
+            default: name = "movie"; break;
+        }
+        return UiIcons.get(name, Color.WHITE);
     }
 
     public static int resolveBgColor(Context context, boolean darkMode) {
@@ -159,16 +175,26 @@ public final class HostUiBridge {
         wrapper.setOnClickListener(listener);
         applyHostRipple(wrapper);
 
-        TextView label = new TextView(context);
-        label.setText(fallbackLabel == null ? "" : fallbackLabel);
-        label.setTextColor(tintColor);
-        label.setTextSize(15f);
-        label.setIncludeFontPadding(false);
-        label.setGravity(Gravity.CENTER);
-        wrapper.addView(label, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            sizePx - Math.round(2 * density)
-        ));
+        Drawable icon = resolveDrawable(context, iconCandidates);
+        if (icon != null) {
+            icon.setColorFilter(tintColor, android.graphics.PorterDuff.Mode.SRC_IN);
+            ImageView image = new ImageView(context);
+            image.setImageDrawable(icon);
+            int pad = Math.round(8 * density);
+            image.setPadding(pad, pad, pad, pad);
+            wrapper.addView(image, new LinearLayout.LayoutParams(sizePx, sizePx - Math.round(2 * density)));
+        } else {
+            TextView label = new TextView(context);
+            label.setText(fallbackLabel == null ? "" : fallbackLabel);
+            label.setTextColor(tintColor);
+            label.setTextSize(15f);
+            label.setIncludeFontPadding(false);
+            label.setGravity(Gravity.CENTER);
+            wrapper.addView(label, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                sizePx - Math.round(2 * density)
+            ));
+        }
 
         View underline = new View(context);
         underline.setBackgroundColor(activeUnderline ? resolveAccentRed(context) : Color.TRANSPARENT);

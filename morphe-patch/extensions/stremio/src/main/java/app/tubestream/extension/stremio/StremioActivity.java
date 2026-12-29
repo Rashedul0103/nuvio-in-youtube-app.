@@ -20,6 +20,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -202,6 +203,9 @@ public final class StremioActivity extends Activity {
 
     private LinearLayout topBar;
     private View topDivider;
+    private View topBack;
+    private String shownKey;
+    private String lastNavTab;
     private LinearLayout bodyContainer;
     private TextView headerTitle;
     private LinearLayout bottomNav;
@@ -455,6 +459,8 @@ public final class StremioActivity extends Activity {
                 this, HostUiBridge.ICON_BACK, "←", "Back", false, textPrimary, v -> onBackPressed()
             );
             topBar.addView(backBtn);
+            topBack = backBtn;
+            topBar.setMinimumHeight(dp(56));
 
             headerTitle = label("TubeStream", 16, true, textPrimary);
             headerTitle.setLetterSpacing(-0.02f);
@@ -930,86 +936,49 @@ public final class StremioActivity extends Activity {
         renderActiveTab();
     }
 
-    // Clean 4-tab bottom bar matching the web preview: Home · Search · Library · Settings
+    // Bottom bar: Home · Search · Library · Settings
     private void renderBottomNav() {
         bottomNav.removeAllViews();
         bottomNav.setBackgroundColor(bgColor);
         String[][] tabs = {
-            {"home", "Home"},
-            {"search", "Search"},
-            {"library", "Library"},
-            {"settings", "Settings"}
+            {"home", "Home", "home", "home_fill"},
+            {"search", "Search", "search", "search"},
+            {"library", "Library", "bookmark", "bookmark_fill"},
+            {"settings", "Settings", "settings", "settings"}
         };
+        boolean changed = lastNavTab != null && !lastNavTab.equals(activeTab);
+        lastNavTab = activeTab;
         for (String[] tab : tabs) {
             boolean active = tab[0].equals(activeTab);
-            int iconColor = active ? (materialMode ? onAccentContainerColor : accentColor) : textSecondary;
-            int labelColor = active ? (materialMode ? textPrimary : accentColor) : textSecondary;
-            float strokeW = active ? 2.4f : 1.75f;
-
-            FrameLayout wrapper = new FrameLayout(this);
-            HostUiBridge.applyHostRipple(wrapper);
-
-            if (!materialMode) {
-                // Crisp active top indicator hairline bar matching the Cinema Contrast web preview
-                View indicator = new View(this);
-                indicator.setBackground(roundedBg(active ? accentColor : Color.TRANSPARENT, 2, 0, 0));
-                FrameLayout.LayoutParams indLp = new FrameLayout.LayoutParams(
-                    dp(20), dp(2), Gravity.TOP | Gravity.CENTER_HORIZONTAL
-                );
-                wrapper.addView(indicator, indLp);
-            }
 
             LinearLayout cell = new LinearLayout(this);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER);
-            cell.setPadding(dp(4), dp(materialMode ? 5 : 6), dp(4), dp(materialMode ? 5 : 6));
+            cell.setContentDescription(tab[1]);
+            HostUiBridge.applyHostRipple(cell);
 
-            Drawable iconDrawable;
-            if ("search".equals(tab[0])) {
-                iconDrawable = makeNavSearchDrawable(iconColor, strokeW);
-            } else if ("library".equals(tab[0])) {
-                iconDrawable = makeNavBookmarkDrawable(iconColor, strokeW);
-            } else if ("settings".equals(tab[0])) {
-                iconDrawable = makeNavSettingsDrawable(iconColor, strokeW);
-            } else {
-                iconDrawable = makeNavHomeDrawable(iconColor, strokeW);
+            FrameLayout iconBox = new FrameLayout(this);
+            View pill = new View(this);
+            pill.setBackground(roundedBg(active ? accentContainerColor : Color.TRANSPARENT, 16, 0, 0));
+            iconBox.addView(pill, new FrameLayout.LayoutParams(dp(60), dp(30), Gravity.CENTER));
+            if (active && changed) {
+                pill.setScaleX(0.4f);
+                pill.animate().scaleX(1f).setDuration(220).start();
             }
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(UiIcons.get(active ? tab[3] : tab[2], active ? onAccentContainerColor : textSecondary));
+            iconBox.addView(icon, new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+            cell.addView(iconBox, new LinearLayout.LayoutParams(dp(60), dp(30)));
 
-            ImageView iconIv = new ImageView(this);
-            iconIv.setImageDrawable(iconDrawable);
-            iconIv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            if (materialMode) {
-                FrameLayout pill = new FrameLayout(this);
-                pill.setBackground(roundedBg(active ? accentContainerColor : Color.TRANSPARENT, 14, 0, 0));
-                FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER);
-                pill.addView(iconIv, ivLp);
-                LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(dp(56), dp(28));
-                pillLp.gravity = Gravity.CENTER_HORIZONTAL;
-                cell.addView(pill, pillLp);
-            } else {
-                LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(19), dp(19));
-                iconLp.gravity = Gravity.CENTER_HORIZONTAL;
-                cell.addView(iconIv, iconLp);
-            }
-
-            TextView text = label(tab[1], 10, active, labelColor);
-            text.setTypeface(Typeface.create(active ? "sans-serif-medium" : "sans-serif", active ? Typeface.BOLD : Typeface.NORMAL));
+            TextView text = label(tab[1], 11, active, active ? textPrimary : textSecondary);
             text.setIncludeFontPadding(false);
             text.setGravity(Gravity.CENTER_HORIZONTAL);
             text.setSingleLine(true);
-            LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            );
-            textLp.gravity = Gravity.CENTER_HORIZONTAL;
-            textLp.topMargin = dp(materialMode ? 2 : 3);
-            cell.addView(text, textLp);
-
-            wrapper.addView(cell, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            ));
+            text.setPadding(0, dp(4), 0, 0);
+            cell.addView(text);
 
             final String target = tab[0];
-            wrapper.setOnClickListener(v -> {
+            cell.setOnClickListener(v -> {
                 if (target.equals(activeTab) && activeDetails == null && activeAddonCollection == null && activeRowPage == null
                         && settingsPage == null) {
                     mainScroll.smoothScrollTo(0, 0);
@@ -1017,7 +986,7 @@ public final class StremioActivity extends Activity {
                     switchTab(target);
                 }
             });
-            bottomNav.addView(wrapper, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            bottomNav.addView(cell, new LinearLayout.LayoutParams(0, dp(60), 1f));
         }
     }
 
@@ -1319,6 +1288,18 @@ public final class StremioActivity extends Activity {
         // Details and collection pages run edge to edge with their own back button
         boolean immersive = isDetails || activeAddonCollection != null || activeRowPage != null;
         setHomeFullBleed(false);
+        // Tab roots have no "back": only pages opened from them do
+        boolean subPage = "settings".equals(activeTab) && settingsPage != null;
+        if (topBack != null) topBack.setVisibility(subPage ? View.VISIBLE : View.GONE);
+        headerTitle.setTextSize(subPage ? 17f : 21f);
+        headerTitle.setPadding(dp(subPage ? 6 : 8), 0, 0, 0);
+        if (!key.equals(shownKey)) {
+            shownKey = key;
+            bodyContainer.animate().cancel();
+            bodyContainer.setAlpha(0f);
+            bodyContainer.setTranslationY(dp(12));
+            bodyContainer.animate().alpha(1f).translationY(0f).setDuration(200).start();
+        }
         if (topBar != null) topBar.setVisibility(immersive ? View.GONE : View.VISIBLE);
         if (topDivider != null) topDivider.setVisibility(immersive ? View.GONE : View.VISIBLE);
         bodyContainer.setPadding(
@@ -1635,11 +1616,9 @@ public final class StremioActivity extends Activity {
     private void loadHomeCatalogShelf(LinearLayout sectionSlot, CatalogRef ref, boolean seedHero) {
         sectionSlot.removeAllViews();
         sectionSlot.addView(sectionHeader(ref.label));
-        TextView placeholder = label("Loading...", 12, false, textSecondary);
-        placeholder.setGravity(Gravity.CENTER);
-        placeholder.setBackground(roundedBg(surfaceColor, 10, 0, 0));
-        sectionSlot.addView(placeholder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(libraryStore.getCompactPosters() ? 158 : 182)));
+        int posterH = libraryStore.getCompactPosters() ? 158 : 182;
+        sectionSlot.addView(skeleton(4, posterH * 2 / 3, posterH, true), new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(posterH)));
         safeCatalogExec(() -> {
             JSONObject saved = client.peekCatalog(ref.addon.manifestUrl, ref.type, ref.id);
             JSONArray savedMetas = saved != null ? saved.optJSONArray("metas") : null;
@@ -1898,7 +1877,7 @@ public final class StremioActivity extends Activity {
         float p = Math.max(0f, Math.min(1f, mainScroll.getScrollY() / (heroCardHeight * 0.4f)));
         statusFade.setAlpha(p);
         homeBack.setAlpha(1f - p);
-        homeBack.setVisibility(p < 1f ? View.VISIBLE : View.GONE);
+        homeBack.setVisibility(View.GONE); // Home is a tab root: nothing to go back to
         // Light icons over artwork; the theme's own icon color once the bar is solid
         View decor = getWindow().getDecorView();
         int flags = decor.getSystemUiVisibility();
@@ -2707,7 +2686,8 @@ public final class StremioActivity extends Activity {
         }
 
         if (saved.isEmpty()) {
-            bodyContainer.addView(label("No saved titles yet. Tap + Save on any movie or series.", 13, false, textSecondary));
+            bodyContainer.addView(emptyState("bookmark", "Nothing saved yet",
+                "Tap Save on any movie or series to keep it here.", "Browse Home", () -> switchTab("home")));
             return;
         }
         List<JSONObject> metas = new ArrayList<>();
@@ -2732,10 +2712,8 @@ public final class StremioActivity extends Activity {
 
         List<LibraryStore.DownloadRecord> records = libraryStore.getDownloads();
         if (records.isEmpty()) {
-            LinearLayout emptyCard = settingsCard();
-            emptyCard.setPadding(dp(12), dp(10), dp(12), dp(10));
-            emptyCard.addView(label("No downloads yet. Long-press any source on a Details page to save it offline.", 12, false, textSecondary));
-            libraryDownloadsWrap.addView(emptyCard);
+            libraryDownloadsWrap.addView(emptyState("download", "No downloads",
+                "Open a title, then use the ⋮ button on a source to save it offline.", null, null));
             return false;
         }
 
@@ -2971,7 +2949,6 @@ public final class StremioActivity extends Activity {
         for (LoadedAddon a : addons) {
             if (addonStore.isEnabled(a.manifestUrl)) enabledAddons++;
         }
-        int savedCount = libraryStore.getSavedCount();
         List<HomeRow> allRows = homeRows();
         allRows.removeIf(r -> CONTINUE_ROW.equals(r.key));
         int totalCatalogs = allRows.size();
@@ -2980,94 +2957,67 @@ public final class StremioActivity extends Activity {
             if (!libraryStore.isCatalogHidden(r.key)) visibleCatalogs++;
         }
 
-        // Top compact overview metrics card
-        LinearLayout summaryCard = new LinearLayout(this);
-        summaryCard.setOrientation(LinearLayout.HORIZONTAL);
-        if (materialMode) {
-            summaryCard.setBackground(roundedBg(accentContainerColor, 20, 0, 0));
-        } else {
-            GradientDrawable sumBg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                darkMode
-                    ? new int[]{Color.parseColor("#211216"), surfaceColor}
-                    : new int[]{Color.parseColor("#FFF2F4"), surfaceColor}
-            );
-            sumBg.setCornerRadius(dp(14));
-            sumBg.setStroke(dp(1), dividerColor);
-            summaryCard.setBackground(sumBg);
-        }
-        summaryCard.setPadding(dp(10), dp(14), dp(10), dp(14));
-
-        final TextView cacheStatTv = label(cachedStorageSummary.isEmpty() ? "…" : cachedStorageSummary, 16, true, textPrimary);
-        summaryCard.addView(statTile(String.valueOf(enabledAddons), "Addons", null));
-        summaryCard.addView(statDivider());
-        summaryCard.addView(statTile(String.valueOf(savedCount), "Saved", null));
-        summaryCard.addView(statDivider());
-        summaryCard.addView(statTile(null, "Cache", cacheStatTv));
-        bodyContainer.addView(summaryCard);
-
-        final TextView storageRowValue = label(cachedStorageSummary.isEmpty() ? "View" : cachedStorageSummary, 11, false, textSecondary);
+        final TextView storageRowValue = label(cachedStorageSummary, 12, false, textSecondary);
         refreshCacheStatsAsync(() -> {
             if ("settings".equals(activeTab) && settingsPage == null) {
-                cacheStatTv.setText(cachedStorageSummary);
                 storageRowValue.setText(cachedStorageSummary);
             }
         });
 
         // Group 1: General
-        bodyContainer.addView(sectionHeader("General"));
+        bodyContainer.addView(groupHeader("General"));
         LinearLayout generalCard = settingsCard();
         generalCard.setPadding(dp(12), dp(4), dp(12), dp(4));
         generalCard.addView(settingsNavRow(
-            "◐", "Appearance", "Theme and poster density",
+            "palette", "Appearance", "Theme and poster density",
             themeDisplayName(libraryStore.getThemeMode()) + " · " + (libraryStore.getCompactPosters() ? "Compact" : "Standard"),
             null, () -> openSettingsPage("appearance")
         ));
-        generalCard.addView(insetDivider(50));
+        generalCard.addView(insetDivider(52));
         generalCard.addView(settingsNavRow(
-            "⌂", "Home & Layout", "Shelf rows, hero and catalog visibility",
+            "home", "Home & Layout", "Shelf rows, hero and catalog visibility",
             libraryStore.getShelfRows() + (libraryStore.getShelfRows() == 1 ? " row" : " rows")
                 + (totalCatalogs > 0 ? " · " + visibleCatalogs + "/" + totalCatalogs : ""),
             null, () -> openSettingsPage("home")
         ));
-        generalCard.addView(insetDivider(50));
+        generalCard.addView(insetDivider(52));
         generalCard.addView(settingsNavRow(
-            "⊞", "Addons & Sources", "Install, reorder and test manifest links",
+            "puzzle", "Addons & Sources", "Install, reorder and test manifest links",
             enabledAddons + " active",
             null, () -> openSettingsPage("addons")
         ));
-        generalCard.addView(insetDivider(50));
+        generalCard.addView(insetDivider(52));
         generalCard.addView(settingsNavRow(
-            "☁", "CloudStream", "Repositories and extensions",
+            "cloud", "CloudStream", "Repositories and extensions",
             app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions().size() + " installed",
             null, () -> openSettingsPage("cloudstream")
         ));
         bodyContainer.addView(generalCard);
 
         // Group 2: Playback
-        bodyContainer.addView(sectionHeader("Playback"));
+        bodyContainer.addView(groupHeader("Playback"));
         LinearLayout playbackCard = settingsCard();
         playbackCard.setPadding(dp(12), dp(4), dp(12), dp(4));
         playbackCard.addView(settingsNavRow(
-            "▶", "Playback & Player", "Instant play, stream sorting, seek step and buffering",
+            "play_circle", "Playback & Player", "Instant play, stream sorting, seek step and buffering",
             (libraryStore.getInstantPlayEnabled() ? "Instant Play · " : "")
                 + streamSortDisplay(libraryStore.getStreamSort()) + " · " + libraryStore.getDoubleTapSeekSec() + "s",
             null, () -> openSettingsPage("playback")
         ));
-        playbackCard.addView(insetDivider(50));
+        playbackCard.addView(insetDivider(52));
         playbackCard.addView(settingsNavRow(
-            "CC", "Audio & Subtitles", "Languages, text size, color and preview",
+            "captions", "Audio & Subtitles", "Languages, text size, color and preview",
             languageLabel(libraryStore.getSubLang()),
             null, () -> openSettingsPage("languages")
         ));
         bodyContainer.addView(playbackCard);
 
         // Group 3: Storage & Info
-        bodyContainer.addView(sectionHeader("Storage & Info"));
+        bodyContainer.addView(groupHeader("Storage"));
         LinearLayout storageCard = settingsCard();
         storageCard.setPadding(dp(12), dp(4), dp(12), dp(4));
         storageCard.addView(settingsNavRow(
-            "⛁", "Data & Storage", "Backup, restore, cache cleanup and reset",
+            "storage", "Data & Storage", "Backup, restore, cache cleanup and reset",
             null, storageRowValue, () -> openSettingsPage("data")
         ));
         bodyContainer.addView(storageCard);
@@ -3078,54 +3028,28 @@ public final class StremioActivity extends Activity {
         bodyContainer.addView(footer);
     }
 
-    private View statTile(String value, String caption, TextView customValueView) {
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER);
-        TextView valTv = customValueView != null ? customValueView : label(value, 16, true, textPrimary);
-        valTv.setFontFeatureSettings("tnum");
-        valTv.setIncludeFontPadding(false);
-        col.addView(valTv);
-        TextView capTv = label(caption, 11, false, textSecondary);
-        capTv.setIncludeFontPadding(false);
-        capTv.setPadding(0, dp(3), 0, 0);
-        col.addView(capTv);
-        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return col;
-    }
-
-    private View statDivider() {
-        View v = new View(this);
-        v.setBackgroundColor(dividerColor);
-        v.setLayoutParams(new LinearLayout.LayoutParams(1, dp(28)));
-        return v;
-    }
-
     private View settingsNavRow(
-        String iconGlyph, String title, String sub, String valueText, TextView customValue, Runnable onClick
+        String iconName, String title, String sub, String valueText, TextView customValue, Runnable onClick
     ) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(56));
+        row.setMinimumHeight(dp(64));
         row.setPadding(dp(4), dp(11), dp(4), dp(11));
         HostUiBridge.applyBoundedRipple(row);
 
-        TextView badge = label(iconGlyph, iconGlyph.length() > 1 ? 10 : 14, true, onAccentContainerColor);
-        badge.setIncludeFontPadding(false);
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackground(roundedBg(
-            accentContainerColor,
-            materialMode ? 17 : 10, 0, 0
-        ));
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        bLp.setMargins(0, 0, dp(12), 0);
+        ImageView badge = new ImageView(this);
+        badge.setImageDrawable(UiIcons.get(iconName, onAccentContainerColor));
+        badge.setPadding(dp(9), dp(9), dp(9), dp(9));
+        badge.setBackground(roundedBg(accentContainerColor, 12, 0, 0));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        bLp.setMargins(0, 0, dp(14), 0);
         row.addView(badge, bLp);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(label(title, 13, true, textPrimary));
-        TextView subTv = label(sub, 11, false, textSecondary);
+        texts.addView(label(title, 14, true, textPrimary));
+        TextView subTv = label(sub, 12, false, textSecondary);
         subTv.setSingleLine(true);
         subTv.setEllipsize(TextUtils.TruncateAt.END);
         subTv.setPadding(0, dp(1), 0, 0);
@@ -3141,9 +3065,9 @@ public final class StremioActivity extends Activity {
             row.addView(valTv);
         }
 
-        TextView chev = label("›", 18, false, textSecondary);
-        chev.setIncludeFontPadding(false);
-        row.addView(chev);
+        ImageView chev = new ImageView(this);
+        chev.setImageDrawable(UiIcons.get("chevron", textSecondary));
+        row.addView(chev, new LinearLayout.LayoutParams(dp(16), dp(16)));
 
         row.setOnClickListener(v -> onClick.run());
         return row;
@@ -3171,7 +3095,7 @@ public final class StremioActivity extends Activity {
         appCard.addView(label(
             "material".equals(libraryStore.getThemeMode())
                 ? "Material You colours from your wallpaper (Android 12+), following Dark/Light mode."
-                : "Auto follows YouTube's active theme (currently detected: " + (darkMode ? "Dark" : "Light") + ").",
+                : "Auto follows your phone's theme (currently: " + (darkMode ? "Dark" : "Light") + ").",
             11, false, textSecondary
         ));
         appCard.addView(spacer(10));
@@ -3520,13 +3444,13 @@ public final class StremioActivity extends Activity {
         LinearLayout langCard = settingsCard();
         langCard.setPadding(dp(12), dp(4), dp(12), dp(4));
         langCard.addView(settingsNavRow(
-            "♪", "Audio language", "Default audio track",
+            "audio", "Audio language", "Default audio track",
             languageLabel(libraryStore.getAudioLang()), null,
             () -> pickLanguage("Audio language", false)
         ));
         langCard.addView(divider());
         langCard.addView(settingsNavRow(
-            "CC", "Subtitle language", "Default subtitle track",
+            "captions", "Subtitle language", "Default subtitle track",
             languageLabel(libraryStore.getSubLang()), null,
             () -> pickLanguage("Subtitle language", true)
         ));
@@ -6029,8 +5953,12 @@ public final class StremioActivity extends Activity {
         TextView metaTv;
         LinearLayout genreRow;
         TextView descTv;
-        Button saveBtn;
-        Button watchMarkBtn;
+        LinearLayout saveBtn;
+        LinearLayout watchMarkBtn;
+        LinearLayout playBtn;
+        String detailsTab = "episodes";
+        LinearLayout tabsSlot;
+        LinearLayout sourcesSection;
         TextView sourcesEpTag;
         TextView sourcesStatusTv;
         final List<StremioClient.StreamCandidate> externals = new ArrayList<>();
@@ -6824,9 +6752,9 @@ public final class StremioActivity extends Activity {
     private void renderDetailsPage(DetailsPageState st) {
         if (st == null) return;
         int screenW = getResources().getDisplayMetrics().widthPixels;
-        int heroH = dp(228);
+        int heroH = dp(284);
 
-        // Full-bleed Nuvio hero backdrop
+        // Backdrop with poster, title and facts over its lower edge
         FrameLayout hero = new FrameLayout(this);
         hero.setBackgroundColor(surfaceColor);
 
@@ -6843,134 +6771,157 @@ public final class StremioActivity extends Activity {
         int bgG = Color.green(bgColor);
         int bgB = Color.blue(bgColor);
         View scrim = new View(this);
-        GradientDrawable scrimGrad = new GradientDrawable(
+        scrim.setBackground(new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             new int[]{
                 Color.argb(132, 0, 0, 0),
                 Color.argb(34, 0, 0, 0),
-                Color.argb(122, bgR, bgG, bgB),
-                Color.argb(222, bgR, bgG, bgB),
+                Color.argb(150, bgR, bgG, bgB),
+                Color.argb(232, bgR, bgG, bgB),
                 bgColor
             }
-        );
-        scrim.setBackground(scrimGrad);
+        ));
         hero.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heroH));
 
-        // Floating back button
-        TextView backBtn = label("←", 18, true, Color.WHITE);
-        backBtn.setIncludeFontPadding(false);
-        backBtn.setGravity(Gravity.CENTER);
-        backBtn.setBackground(roundedBg(Color.argb(176, 12, 12, 16), 20, Color.argb(40, 255, 255, 255), 1));
-        HostUiBridge.applyHostRipple(backBtn);
+        ImageView backBtn = new ImageView(this);
+        backBtn.setImageDrawable(UiIcons.get("back", Color.WHITE));
+        backBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        backBtn.setContentDescription("Back");
+        backBtn.setBackground(pressable(roundedBg(Color.argb(150, 12, 12, 16), 22, 0, 0)));
         backBtn.setOnClickListener(v -> closeDetailsPage());
-        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.START);
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.START);
         backLp.setMargins(dp(12), dp(12), 0, 0);
         hero.addView(backBtn, backLp);
 
-        // Bottom-left title + metadata inside hero
+        LinearLayout heroRow = new LinearLayout(this);
+        heroRow.setOrientation(LinearLayout.HORIZONTAL);
+        heroRow.setGravity(Gravity.BOTTOM);
+        heroRow.setPadding(dp(16), 0, dp(16), dp(6));
+
+        if (!st.poster.isEmpty()) {
+            ImageView posterIv = new ImageView(this);
+            posterIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            posterIv.setBackground(roundedBg(surface2Color, 12, 0, 0));
+            PosterLoader.load(posterIv, st.poster, dp(100), dp(12));
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(dp(100), dp(150));
+            pLp.rightMargin = dp(14);
+            heroRow.addView(posterIv, pLp);
+        }
+
         LinearLayout heroMeta = new LinearLayout(this);
         heroMeta.setOrientation(LinearLayout.VERTICAL);
-        heroMeta.setPadding(dp(14), 0, dp(14), dp(8));
 
         TextView titleTv = label(st.title.isEmpty() ? "Untitled" : st.title, 22, true, textPrimary);
         titleTv.setLetterSpacing(-0.02f);
-        titleTv.setMaxLines(2);
+        titleTv.setMaxLines(3);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         heroMeta.addView(titleTv);
         st.titleTv = titleTv;
 
         TextView metaTv = label(buildDetailsMetaLine(st), 12, false, textSecondary);
         metaTv.setFontFeatureSettings("tnum");
-        metaTv.setPadding(0, dp(4), 0, 0);
+        metaTv.setPadding(0, dp(4), 0, dp(4));
         heroMeta.addView(metaTv);
         st.metaTv = metaTv;
 
-        FrameLayout.LayoutParams heroMetaLp = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
-        );
-        hero.addView(heroMeta, heroMetaLp);
+        HorizontalScrollView genreScroll = new HorizontalScrollView(this);
+        genreScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout genreRow = new LinearLayout(this);
+        genreRow.setOrientation(LinearLayout.HORIZONTAL);
+        st.genreRow = genreRow;
+        genreScroll.addView(genreRow);
+        heroMeta.addView(genreScroll);
+        populateDetailsGenres(st);
+
+        heroRow.addView(heroMeta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hero.addView(heroRow, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         bodyContainer.addView(hero, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heroH));
 
-        // Inner padded body below hero
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(14), dp(4), dp(14), dp(16));
+        content.setPadding(dp(16), dp(10), dp(16), dp(16));
         bodyContainer.addView(content, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
-        // Genre chips row
-        LinearLayout genreRow = new LinearLayout(this);
-        genreRow.setOrientation(LinearLayout.HORIZONTAL);
-        st.genreRow = genreRow;
-        content.addView(genreRow);
-        populateDetailsGenres(st);
+        // Main action
+        LinearLayout playBtn = new LinearLayout(this);
+        playBtn.setOrientation(LinearLayout.HORIZONTAL);
+        playBtn.setGravity(Gravity.CENTER);
+        playBtn.setBackground(pressable(roundedBg(accentColor, materialMode ? 999 : 14, 0, 0)));
+        ImageView playIcon = new ImageView(this);
+        playIcon.setImageDrawable(UiIcons.get("play", Color.WHITE));
+        playBtn.addView(playIcon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView playText = label("Play", 15, true, Color.WHITE);
+        playText.setSingleLine(true);
+        playText.setPadding(dp(8), 0, 0, 0);
+        playBtn.addView(playText);
+        playBtn.setOnClickListener(v -> playBestSource(st));
+        content.addView(playBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
+        st.playBtn = playBtn;
 
-        // Action pills row (+ Save · Mark watched)
-        HorizontalScrollView actionScroll = new HorizontalScrollView(this);
-        actionScroll.setHorizontalScrollBarEnabled(false);
-        actionScroll.setNestedScrollingEnabled(false);
-        actionScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setPadding(0, dp(8), 0, dp(10));
+        // Secondary actions, equal widths
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(8), 0, dp(12));
 
-        Button saveBtn = outlineButton(libraryStore.isSaved(st.metaId, st.type) ? "✓ Saved" : "+ Save");
-        saveBtn.setOnClickListener(v -> {
+        st.saveBtn = actionTile(actions);
+        st.saveBtn.setOnClickListener(v -> {
             LibraryStore.SavedItem si = makeSavedItem(st.metaId, st.type, st.title, st.poster, st.year, st.rating);
             libraryStore.toggleSaved(si);
             refreshDetailsActionRow(st);
         });
-        btns.addView(saveBtn, marginRight(34, 8));
-        st.saveBtn = saveBtn;
-
-        Button watchMarkBtn = outlineButton(libraryStore.isWatched(st.metaId) ? "Watched ✓" : "Mark watched");
-        watchMarkBtn.setOnClickListener(v -> {
+        st.watchMarkBtn = actionTile(actions);
+        st.watchMarkBtn.setOnClickListener(v -> {
             boolean next = !libraryStore.isWatched(st.metaId);
             libraryStore.setWatched(st.metaId, next);
             refreshDetailsActionRow(st);
         });
-        boolean hasEnabledCs = app.tubestream.extension.cloudstream.CloudStreamBridge.hasEnabledExtensions();
-        btns.addView(watchMarkBtn, marginRight(34, hasEnabledCs ? 8 : 0));
-        st.watchMarkBtn = watchMarkBtn;
-
-        if (hasEnabledCs) {
-            Button refineCsBtn = outlineButton("Refine match");
-            refineCsBtn.setOnClickListener(v -> showCloudstreamRefineMatchDialog(st));
-            btns.addView(refineCsBtn, marginRight(34, 0));
+        if (app.tubestream.extension.cloudstream.CloudStreamBridge.hasEnabledExtensions()) {
+            LinearLayout refine = actionTile(actions);
+            setActionTile(refine, "search", "Fix match", false);
+            refine.setOnClickListener(v -> showCloudstreamRefineMatchDialog(st));
         }
+        setActionTiles(st);
+        content.addView(actions);
 
-        actionScroll.addView(btns);
-        content.addView(actionScroll);
-
-        // Collapsible synopsis
+        // Synopsis, tap to expand
         TextView descTv = label(
             !st.description.isEmpty() ? st.description : (st.metaLoading ? "Loading details…" : "No description available."),
-            12, false, textSecondary
+            13, false, textSecondary
         );
-        descTv.setMaxLines(st.synopsisExpanded ? 30 : 2);
+        descTv.setMaxLines(st.synopsisExpanded ? 30 : 3);
         descTv.setEllipsize(TextUtils.TruncateAt.END);
-        descTv.setLineSpacing(dp(2), 1.0f);
+        descTv.setLineSpacing(dp(3), 1.0f);
         descTv.setPadding(0, 0, 0, dp(12));
         descTv.setOnClickListener(v -> {
             st.synopsisExpanded = !st.synopsisExpanded;
-            descTv.setMaxLines(st.synopsisExpanded ? 30 : 2);
+            descTv.setMaxLines(st.synopsisExpanded ? 30 : 3);
         });
         content.addView(descTv);
         st.descTv = descTv;
 
-        content.addView(divider());
+        // Series switch between Episodes and Sources; movies only have Sources
+        LinearLayout tabsSlot = new LinearLayout(this);
+        tabsSlot.setOrientation(LinearLayout.VERTICAL);
+        content.addView(tabsSlot);
+        st.tabsSlot = tabsSlot;
 
-        // ==================== INLINE SOURCES PANEL ====================
+        LinearLayout sourcesSection = new LinearLayout(this);
+        sourcesSection.setOrientation(LinearLayout.VERTICAL);
+        content.addView(sourcesSection);
+        st.sourcesSection = sourcesSection;
+
         LinearLayout srcHeader = new LinearLayout(this);
         srcHeader.setOrientation(LinearLayout.HORIZONTAL);
         srcHeader.setGravity(Gravity.CENTER_VERTICAL);
-        srcHeader.setPadding(0, dp(12), 0, dp(6));
+        srcHeader.setPadding(0, dp(12), 0, dp(8));
 
         TextView srcTitle = label("Sources", 16, true, textPrimary);
         srcHeader.addView(srcTitle);
 
-        TextView srcEpTag = label("", 11, true, accentColor);
+        TextView srcEpTag = label("", 12, true, accentColor);
         srcEpTag.setPadding(dp(8), 0, dp(8), 0);
         srcEpTag.setSingleLine(true);
         srcEpTag.setEllipsize(TextUtils.TruncateAt.END);
@@ -6979,10 +6930,11 @@ public final class StremioActivity extends Activity {
 
         TextView srcStatus = label("", 11, false, textSecondary);
         srcStatus.setSingleLine(true);
+        srcStatus.setGravity(Gravity.END);
         srcHeader.addView(srcStatus);
         st.sourcesStatusTv = srcStatus;
 
-        content.addView(srcHeader);
+        sourcesSection.addView(srcHeader);
 
         HorizontalScrollView chipScroll = new HorizontalScrollView(this);
         chipScroll.setHorizontalScrollBarEnabled(false);
@@ -6990,27 +6942,130 @@ public final class StremioActivity extends Activity {
         chipScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout chipRow = new LinearLayout(this);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        chipRow.setPadding(0, 0, 0, dp(8));
+        chipRow.setPadding(0, 0, 0, dp(10));
         chipScroll.addView(chipRow);
-        content.addView(chipScroll);
+        sourcesSection.addView(chipScroll);
         st.filterChipScroll = chipScroll;
         st.filterChipRow = chipRow;
 
         LinearLayout sourcesWrap = new LinearLayout(this);
         sourcesWrap.setOrientation(LinearLayout.VERTICAL);
-        content.addView(sourcesWrap);
+        sourcesSection.addView(sourcesWrap);
         st.sourcesListWrap = sourcesWrap;
 
-        // ==================== SERIES EPISODES SECTION ====================
         LinearLayout epSlot = new LinearLayout(this);
         epSlot.setOrientation(LinearLayout.VERTICAL);
         content.addView(epSlot);
         st.episodesSlot = epSlot;
 
+        renderDetailsTabs(st);
         renderDetailsSources(st);
         if ("series".equals(st.type)) {
             renderDetailsEpisodes(st);
         }
+    }
+
+    private LinearLayout actionTile(LinearLayout row) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        ImageView icon = new ImageView(this);
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView text = label("", 11, false, textSecondary);
+        text.setSingleLine(true);
+        text.setPadding(0, dp(4), 0, 0);
+        tile.addView(text);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(58), 1f);
+        if (row.getChildCount() > 0) lp.leftMargin = dp(8);
+        row.addView(tile, lp);
+        return tile;
+    }
+
+    private void setActionTile(LinearLayout tile, String icon, String text, boolean on) {
+        if (tile == null) return;
+        ((ImageView) tile.getChildAt(0)).setImageDrawable(UiIcons.get(icon, on ? onAccentContainerColor : textPrimary));
+        TextView tv = (TextView) tile.getChildAt(1);
+        tv.setText(text);
+        tv.setTextColor(on ? onAccentContainerColor : textSecondary);
+        tile.setBackground(pressable(roundedBg(on ? accentContainerColor : surfaceColor, 14, 0, 0)));
+    }
+
+    private void setActionTiles(DetailsPageState st) {
+        boolean saved = libraryStore.isSaved(st.metaId, st.type);
+        setActionTile(st.saveBtn, saved ? "bookmark_fill" : "bookmark", saved ? "Saved" : "Save", saved);
+        boolean watched = libraryStore.isWatched(st.metaId);
+        setActionTile(st.watchMarkBtn, "check", watched ? "Watched" : "Mark watched", watched);
+    }
+
+    private void renderDetailsTabs(DetailsPageState st) {
+        if (st.tabsSlot == null) return;
+        st.tabsSlot.removeAllViews();
+        boolean series = "series".equals(st.type);
+        if (series) {
+            st.tabsSlot.addView(segmentedRow(
+                new String[][]{{"episodes", "Episodes"}, {"sources", "Sources"}},
+                st.detailsTab,
+                val -> {
+                    st.detailsTab = val;
+                    showDetailsTab(st);
+                }
+            ));
+        }
+        showDetailsTab(st);
+    }
+
+    private void showDetailsTab(DetailsPageState st) {
+        boolean series = "series".equals(st.type);
+        boolean episodes = series && "episodes".equals(st.detailsTab);
+        if (st.sourcesSection != null) st.sourcesSection.setVisibility(episodes ? View.GONE : View.VISIBLE);
+        if (st.episodesSlot != null) st.episodesSlot.setVisibility(episodes ? View.VISIBLE : View.GONE);
+    }
+
+    /** The first source the list would show, or null. */
+    private StremioClient.StreamCandidate bestSource(DetailsPageState st) {
+        for (StremioClient.StreamCandidate sc : st.streams) {
+            if (!"All".equals(st.activeStreamFilter) && !st.activeStreamFilter.equals(sc.addonName)) continue;
+            if (streamFilter.accepts(sc)) return sc;
+        }
+        return null;
+    }
+
+    private void playBestSource(DetailsPageState st) {
+        StremioClient.StreamCandidate best = bestSource(st);
+        if (best != null) {
+            launchStreamPlayer(st, best);
+            return;
+        }
+        // Nothing playable: show the sources list, which explains why
+        st.detailsTab = "sources";
+        renderDetailsTabs(st);
+        if (mainScroll != null && st.sourcesSection != null) {
+            View parent = (View) st.sourcesSection.getParent();
+            mainScroll.smoothScrollTo(0, parent.getTop() + st.tabsSlot.getTop());
+        }
+    }
+
+    private void updatePlayButton(DetailsPageState st) {
+        if (st.playBtn == null) return;
+        String episode = "";
+        if ("series".equals(st.type) && st.selectedEpisodeLabel != null) {
+            int sep = st.selectedEpisodeLabel.indexOf(" · ");
+            episode = " " + (sep > 0 ? st.selectedEpisodeLabel.substring(0, sep) : st.selectedEpisodeLabel);
+        }
+        boolean ready = bestSource(st) != null;
+        String text;
+        if (ready) {
+            String vid = st.selectedVideoId != null ? st.selectedVideoId : st.metaId;
+            text = (libraryStore.getPositionMs(vid) > 5000L ? "Resume" : "Play") + episode;
+        } else if (st.streamsLoading || ("series".equals(st.type) && st.metaLoading)) {
+            text = "Finding sources…";
+        } else if (!st.streams.isEmpty()) {
+            text = "Sources hidden by filters";
+        } else {
+            text = "No sources" + episode;
+        }
+        ((TextView) st.playBtn.getChildAt(1)).setText(text);
+        st.playBtn.setAlpha(ready ? 1f : 0.6f);
     }
 
     private String buildDetailsMetaLine(DetailsPageState st) {
@@ -7030,7 +7085,6 @@ public final class StremioActivity extends Activity {
             return;
         }
         st.genreRow.setVisibility(View.VISIBLE);
-        st.genreRow.setPadding(0, dp(4), 0, dp(2));
         for (int i = 0; i < Math.min(4, st.genres.size()); i++) {
             TextView pill = label(st.genres.get(i), 10, false, textSecondary);
             pill.setIncludeFontPadding(false);
@@ -7046,12 +7100,7 @@ public final class StremioActivity extends Activity {
 
     private void refreshDetailsActionRow(DetailsPageState st) {
         if (st == null || activeDetails != st) return;
-        if (st.saveBtn != null) {
-            st.saveBtn.setText(libraryStore.isSaved(st.metaId, st.type) ? "✓ Saved" : "+ Save");
-        }
-        if (st.watchMarkBtn != null) {
-            st.watchMarkBtn.setText(libraryStore.isWatched(st.metaId) ? "Watched ✓" : "Mark watched");
-        }
+        setActionTiles(st);
         if ("series".equals(st.type) && !st.sortedEpisodes.isEmpty()) {
             renderDetailsEpisodes(st);
         }
@@ -7658,6 +7707,8 @@ public final class StremioActivity extends Activity {
     private void renderDetailsSources(DetailsPageState st) {
         if (st == null || activeDetails != st || st.sourcesListWrap == null) return;
 
+        updatePlayButton(st);
+
         // Show selected episode label next to "Sources" for series
         if (st.sourcesEpTag != null) {
             if ("series".equals(st.type) && st.selectedEpisodeLabel != null && !st.selectedEpisodeLabel.isEmpty()) {
@@ -7705,6 +7756,10 @@ public final class StremioActivity extends Activity {
                 int applied = streamFilter.activeCount();
                 Button filterButton = applied > 0
                     ? primaryRoundedButton("Filter (" + applied + ")") : outlineButton("Filter");
+                Drawable filterIcon = UiIcons.get("filter", applied > 0 ? Color.WHITE : textPrimary);
+                filterIcon.setBounds(0, 0, dp(16), dp(16));
+                filterButton.setCompoundDrawables(filterIcon, null, null, null);
+                filterButton.setCompoundDrawablePadding(dp(6));
                 filterButton.setOnClickListener(v -> showStreamFilterDialog(st));
                 LinearLayout.LayoutParams filterLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
@@ -7735,13 +7790,14 @@ public final class StremioActivity extends Activity {
                     cb.setMinWidth(0);
                     cb.setMinimumWidth(0);
                     cb.setPadding(dp(11), dp(5), dp(11), dp(5));
-                    cb.setBackground(roundedBg(active ? accentColor : surfaceColor, materialMode ? 999 : 10, active ? 0 : dividerColor, active ? 0 : 1));
+                    cb.setBackground(pressable(roundedBg(active ? accentColor : surfaceColor, materialMode ? 999 : 10, active ? 0 : dividerColor, active ? 0 : 1)));
+                    cb.setStateListAnimator(null);
                     cb.setOnClickListener(v -> {
                         st.activeStreamFilter = f;
                         renderDetailsSources(st);
                     });
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(29)
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)
                     );
                     lp.setMargins(0, 0, dp(6), 0);
                     st.filterChipRow.addView(cb, lp);
@@ -7756,7 +7812,7 @@ public final class StremioActivity extends Activity {
         if (st.streams.isEmpty() && st.externals.isEmpty()) {
             LinearLayout emptyBox = new LinearLayout(this);
             emptyBox.setOrientation(LinearLayout.VERTICAL);
-            emptyBox.setBackground(roundedBg(surfaceColor, 12, dividerColor, 1));
+            emptyBox.setBackground(roundedBg(materialMode ? bgColor : surfaceColor, 16, dividerColor, 1));
             emptyBox.setPadding(dp(14), dp(14), dp(14), dp(14));
 
             if (st.streamsLoading || ("series".equals(st.type) && st.metaLoading)) {
@@ -7773,6 +7829,9 @@ public final class StremioActivity extends Activity {
                 TextView sub = label(progressMsg, 11, false, textSecondary);
                 sub.setPadding(0, dp(3), 0, 0);
                 emptyBox.addView(sub);
+                View bones = skeleton(3, 0, 62, false);
+                bones.setPadding(0, dp(12), 0, 0);
+                emptyBox.addView(bones);
             } else {
                 emptyBox.addView(label("No direct HTTP streams returned", 13, true, textPrimary));
                 String skippedNote = StremioClient.formatSkippedSummary(st.skippedTorrents, st.skippedExternal);
@@ -7884,77 +7943,75 @@ public final class StremioActivity extends Activity {
                 againLp.setMargins(0, dp(4), 0, dp(6));
                 st.sourcesListWrap.addView(again, againLp);
             }
-            TextView hint = label("Tap to play · Long-press to download or copy link", 11, false, textSecondary);
-            hint.setGravity(Gravity.CENTER);
-            hint.setPadding(0, dp(2), 0, dp(8));
-            st.sourcesListWrap.addView(hint);
         }
     }
 
     private View buildNuvioStreamCard(DetailsPageState st, StremioClient.StreamCandidate sc) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(4), dp(11), dp(4), dp(11));
-        row.setMinimumHeight(dp(54));
-        HostUiBridge.applyBoundedRipple(row);
-
-        // Top line: bold accent quality + addon name on left, quiet tabular size/tags on right
-        LinearLayout topLine = new LinearLayout(this);
-        topLine.setOrientation(LinearLayout.HORIZONTAL);
-        topLine.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(12), dp(11), dp(2), dp(11));
+        card.setMinimumHeight(dp(64));
+        card.setBackground(pressable(roundedBg(surfaceColor, 14, materialMode ? 0 : dividerColor, materialMode ? 0 : 1)));
 
         String qText = (sc.quality != null && !sc.quality.isEmpty()) ? sc.quality : "Auto";
-        TextView qTv = label(qText, 12, true, accentColor);
+        TextView qTv = label(qText, 12, true, onAccentContainerColor);
         qTv.setFontFeatureSettings("tnum");
-        qTv.setIncludeFontPadding(false);
+        qTv.setGravity(Gravity.CENTER);
         qTv.setSingleLine(true);
-        qTv.setPadding(0, 0, dp(6), 0);
-        topLine.addView(qTv);
+        qTv.setBackground(roundedBg(accentContainerColor, 10, 0, 0));
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(dp(54), dp(34));
+        qLp.rightMargin = dp(12);
+        card.addView(qTv, qLp);
 
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
         TextView addonTv = label(sc.addonName != null ? sc.addonName : "", 13, true, textPrimary);
-        addonTv.setIncludeFontPadding(false);
         addonTv.setSingleLine(true);
         addonTv.setEllipsize(TextUtils.TruncateAt.END);
-        topLine.addView(addonTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        String sz = sc.formattedSize();
-        StringBuilder rightMeta = new StringBuilder();
-        if (!sz.isEmpty()) rightMeta.append(sz);
-        if (sc.tags != null && !sc.tags.isEmpty()) {
-            if (rightMeta.length() > 0) rightMeta.append(" · ");
-            rightMeta.append(sc.tags);
-        }
-        if (rightMeta.length() > 0) {
-            TextView metaTv = label(rightMeta.toString(), 11, false, textSecondary);
-            metaTv.setFontFeatureSettings("tnum");
-            metaTv.setIncludeFontPadding(false);
-            metaTv.setSingleLine(true);
-            metaTv.setPadding(dp(8), 0, 0, 0);
-            topLine.addView(metaTv);
-        }
-        row.addView(topLine);
+        texts.addView(addonTv);
 
         if (sc.title != null && !sc.title.isEmpty()) {
             TextView subTv = label(sc.title, 11, false, textSecondary);
             subTv.setMaxLines(2);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
-            subTv.setPadding(0, dp(3), 0, 0);
-            row.addView(subTv);
+            texts.addView(subTv);
         }
 
-        row.setOnClickListener(v -> launchStreamPlayer(st, sc));
-        row.setLongClickable(true);
-        row.setOnLongClickListener(v -> {
+        StringBuilder meta = new StringBuilder(sc.formattedSize());
+        if (sc.tags != null && !sc.tags.isEmpty()) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append(sc.tags);
+        }
+        if (meta.length() > 0) {
+            TextView metaTv = label(meta.toString(), 11, false, textPrimary);
+            metaTv.setFontFeatureSettings("tnum");
+            metaTv.setSingleLine(true);
+            metaTv.setEllipsize(TextUtils.TruncateAt.END);
+            metaTv.setPadding(0, dp(2), 0, 0);
+            texts.addView(metaTv);
+        }
+        card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ImageView more = new ImageView(this);
+        more.setImageDrawable(UiIcons.get("more", textSecondary));
+        more.setContentDescription("Download or copy link");
+        more.setPadding(dp(11), dp(11), dp(11), dp(11));
+        HostUiBridge.applyHostRipple(more);
+        more.setOnClickListener(v -> showStreamActionDialog(st.title, st.selectedEpisodeLabel, sc));
+        card.addView(more, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        card.setOnClickListener(v -> launchStreamPlayer(st, sc));
+        card.setOnLongClickListener(v -> {
             showStreamActionDialog(st.title, st.selectedEpisodeLabel, sc);
             return true;
         });
 
-        wrap.addView(row);
-        wrap.addView(divider());
-        return wrap;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        card.setLayoutParams(lp);
+        return card;
     }
 
     private void launchStreamPlayer(DetailsPageState st, StremioClient.StreamCandidate sc) {
@@ -8266,17 +8323,20 @@ public final class StremioActivity extends Activity {
         st.episodesSlot.removeAllViews();
         if (!"series".equals(st.type)) return;
 
+        updatePlayButton(st);
         if (st.sortedEpisodes.isEmpty()) {
             if (st.metaLoading) {
-                TextView loading = label("Loading episodes…", 12, false, textSecondary);
-                loading.setPadding(0, dp(8), 0, dp(8));
-                st.episodesSlot.addView(loading);
+                View bones = skeleton(4, 0, 76, false);
+                bones.setPadding(0, dp(12), 0, 0);
+                st.episodesSlot.addView(bones);
+            } else {
+                TextView none = label("No episode list was returned for this series.", 12, false, textSecondary);
+                none.setPadding(0, dp(12), 0, dp(8));
+                st.episodesSlot.addView(none);
             }
             return;
         }
-
-        st.episodesSlot.addView(divider());
-        st.episodesSlot.addView(sectionHeader("Episodes"));
+        st.episodesSlot.addView(spacer(12));
 
         // Season pills
         HorizontalScrollView seasonBar = new HorizontalScrollView(this);
@@ -8300,7 +8360,8 @@ public final class StremioActivity extends Activity {
             sb.setMinWidth(0);
             sb.setMinimumWidth(0);
             sb.setPadding(dp(12), dp(5), dp(12), dp(5));
-            sb.setBackground(roundedBg(active ? accentColor : surfaceColor, 10, active ? 0 : dividerColor, active ? 0 : 1));
+            sb.setBackground(pressable(roundedBg(active ? accentColor : surfaceColor, materialMode ? 999 : 10, active ? 0 : dividerColor, active ? 0 : 1)));
+            sb.setStateListAnimator(null);
             sb.setOnClickListener(v -> {
                 st.selectedSeason = s;
                 renderDetailsEpisodes(st);
@@ -8359,41 +8420,59 @@ public final class StremioActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(roundedBg(
-                selected ? accentContainerColor : surfaceColor,
-                materialMode ? 14 : 10,
+            row.setBackground(pressable(roundedBg(
+                selected ? accentContainerColor : surfaceColor, 14,
                 selected ? accentColor : (materialMode ? 0 : dividerColor),
                 selected ? 1 : (materialMode ? 0 : 1)
-            ));
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            HostUiBridge.applyHostRipple(row);
+            )));
+            row.setPadding(dp(10), dp(10), dp(12), dp(10));
+
+            String thumbUrl = ep.optString("thumbnail", "");
+            if (!thumbUrl.isEmpty()) {
+                ImageView thumb = new ImageView(this);
+                thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                thumb.setBackground(roundedBg(surface2Color, 10, 0, 0));
+                PosterLoader.load(thumb, thumbUrl, dp(108), dp(10));
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(108), dp(62));
+                tLp.rightMargin = dp(12);
+                row.addView(thumb, tLp);
+            }
 
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
-            TextView epTitleTv = label((watched ? "✓ " : "") + epLabel, 12, true, selected ? accentColor : textPrimary);
-            epTitleTv.setMaxLines(1);
+            TextView epTitleTv = label(eNum + ". " + eTitle, 13, true, textPrimary);
+            epTitleTv.setMaxLines(2);
             epTitleTv.setEllipsize(TextUtils.TruncateAt.END);
             texts.addView(epTitleTv);
 
-            String sub = selected ? "Showing sources above"
-                : (watched ? "Watched" : (posMs > 5000L ? "Resume at " + formatMs(posMs) : "Tap to load sources"));
-            TextView epSubTv = label(sub, 10, false, textSecondary);
-            epSubTv.setPadding(0, dp(2), 0, 0);
-            texts.addView(epSubTv);
+            String sub = watched ? "Watched" : (posMs > 5000L ? "Resume at " + formatMs(posMs)
+                : (selected ? "Selected" : ""));
+            if (!sub.isEmpty()) {
+                TextView epSubTv = label(sub, 11, false, selected ? onAccentContainerColor : textSecondary);
+                epSubTv.setPadding(0, dp(3), 0, 0);
+                texts.addView(epSubTv);
+            }
             row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            TextView badge = label(selected ? "ACTIVE" : "SOURCES", 9, true, selected ? accentColor : textSecondary);
-            badge.setPadding(dp(8), 0, 0, 0);
-            row.addView(badge);
+            ImageView state = new ImageView(this);
+            state.setImageDrawable(UiIcons.get(watched ? "check" : "play", watched ? textSecondary : onAccentContainerColor));
+            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+            stLp.leftMargin = dp(10);
+            row.addView(state, stLp);
 
             row.setOnClickListener(v -> {
                 if (activeDetails != st) return;
                 st.selectedVideoId = epId;
                 st.selectedEpisodeLabel = epLabel;
                 st.selectedNextVideoId = nextVideoId;
+                st.detailsTab = "sources";
                 renderDetailsEpisodes(st);
                 startDetailsStreamLoad(st, detailsGeneration);
-                if (mainScroll != null) mainScroll.smoothScrollTo(0, dp(160));
+                renderDetailsTabs(st);
+                if (mainScroll != null) {
+                    View parent = (View) st.tabsSlot.getParent();
+                    mainScroll.smoothScrollTo(0, parent.getTop() + st.tabsSlot.getTop());
+                }
             });
 
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -8773,7 +8852,7 @@ public final class StremioActivity extends Activity {
     private LinearLayout settingsCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedBg(surfaceColor, materialMode ? 20 : 14, materialMode ? 0 : dividerColor, materialMode ? 0 : 1));
+        card.setBackground(roundedBg(surfaceColor, materialMode ? 20 : 16, materialMode ? 0 : dividerColor, materialMode ? 0 : 1));
         card.setPadding(dp(12), dp(12), dp(12), dp(12));
         return card;
     }
@@ -8868,6 +8947,65 @@ public final class StremioActivity extends Activity {
         return si;
     }
 
+    private Drawable pressable(Drawable content) {
+        return new RippleDrawable(ColorStateList.valueOf(darkMode ? 0x33FFFFFF : 0x22000000), content, null);
+    }
+
+    private TextView groupHeader(String text) {
+        TextView tv = label(text, 12, true, textSecondary);
+        tv.setPadding(dp(14), dp(18), 0, dp(8));
+        return tv;
+    }
+
+    /** Pulsing grey blocks shown while something is loading. */
+    private View skeleton(int count, int widthDp, int heightDp, boolean horizontal) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        box.setContentDescription("Loading");
+        for (int i = 0; i < count; i++) {
+            View block = new View(this);
+            block.setBackground(roundedBg(surfaceColor, 12, 0, 0));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                widthDp > 0 ? dp(widthDp) : ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp));
+            lp.setMargins(0, 0, horizontal ? dp(10) : 0, horizontal ? 0 : dp(8));
+            box.addView(block, lp);
+        }
+        android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, 0.4f);
+        pulse.setDuration(700);
+        pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
+        pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
+        box.startAnimation(pulse);
+        return box;
+    }
+
+    /** Icon, title, explanation and an optional next step, for screens with nothing to show yet. */
+    private View emptyState(String icon, String title, String text, String action, Runnable onAction) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(20), dp(24), dp(20), dp(24));
+        box.setBackground(roundedBg(surfaceColor, 18, 0, 0));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(UiIcons.get(icon, textSecondary));
+        box.addView(iv, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView heading = label(title, 15, true, textPrimary);
+        heading.setGravity(Gravity.CENTER);
+        heading.setPadding(0, dp(10), 0, 0);
+        box.addView(heading);
+        TextView body = label(text, 12, false, textSecondary);
+        body.setGravity(Gravity.CENTER);
+        body.setPadding(0, dp(4), 0, 0);
+        box.addView(body);
+        if (action != null) {
+            Button b = primaryRoundedButton(action);
+            b.setOnClickListener(v -> onAction.run());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+            lp.topMargin = dp(14);
+            box.addView(b, lp);
+        }
+        return box;
+    }
+
     private TextView sectionHeader(String text) {
         TextView tv = label(text, 13, true, textPrimary);
         tv.setLetterSpacing(-0.015f);
@@ -8900,7 +9038,8 @@ public final class StremioActivity extends Activity {
         b.setSingleLine(true);
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setPadding(dp(14), dp(8), dp(14), dp(8));
-        b.setBackground(roundedBg(accentColor, materialMode ? 999 : 10, 0, 0));
+        b.setBackground(pressable(roundedBg(accentColor, materialMode ? 999 : 12, 0, 0)));
+        b.setStateListAnimator(null);
         return b;
     }
 
@@ -8919,7 +9058,9 @@ public final class StremioActivity extends Activity {
         b.setSingleLine(true);
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setPadding(dp(12), dp(8), dp(12), dp(8));
-        b.setBackground(roundedBg(surfaceColor, materialMode ? 999 : 10, materialMode ? 0 : dividerColor, materialMode ? 0 : 1));
+        b.setBackground(pressable(roundedBg(materialMode ? surface2Color : surfaceColor,
+            materialMode ? 999 : 12, materialMode ? 0 : dividerColor, materialMode ? 0 : 1)));
+        b.setStateListAnimator(null);
         return b;
     }
 
