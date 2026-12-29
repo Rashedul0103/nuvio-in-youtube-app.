@@ -7867,9 +7867,9 @@ public final class StremioActivity extends Activity {
                 reportTv.setVisibility(View.GONE);
                 Button status = flatButton("Show add-on status", textSecondary);
                 status.setOnClickListener(v -> {
-                    boolean hidden = reportTv.getVisibility() != View.VISIBLE;
-                    reportTv.setVisibility(hidden ? View.VISIBLE : View.GONE);
-                    status.setText(hidden ? "Hide add-on status" : "Show add-on status");
+                    boolean show = reportTv.getVisibility() != View.VISIBLE;
+                    reportTv.setVisibility(show ? View.VISIBLE : View.GONE);
+                    status.setText(show ? "Hide add-on status" : "Show add-on status");
                 });
                 st.sourcesListWrap.addView(status, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
