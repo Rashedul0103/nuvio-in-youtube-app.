@@ -8362,7 +8362,6 @@ public final class StremioActivity extends Activity {
         }
     }
 
-    private static final String OFFLINE_ADDON_NAME = "Offline / unreachable addon";
 
     /**
      * Addons that were unreachable at startup have no resources listed, so they would never be
