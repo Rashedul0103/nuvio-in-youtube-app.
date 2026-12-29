@@ -35,7 +35,10 @@ import android.view.ScaleGestureDetector;
 import android.view.SurfaceView;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.media.MediaMetadata;
 import android.media.audiofx.LoudnessEnhancer;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.view.KeyEvent;
 import android.view.TextureView;
 import android.view.View;
@@ -285,6 +288,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private float volumeBoost = 0f;      // 0..1  ->  +0..+10 dB
     private float brightnessBoost = 0f;  // 0..0.5  ->  picture up to 150%
     private LoudnessEnhancer loudness;
+    private MediaSession mediaSession;
     private TextureView boostSurface;    // used only while the picture is brightened
     private boolean gestureRightSide = false;
 
@@ -689,7 +693,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 maxBufferMs = 25_000;
                 targetBufferBytes = 48 * 1024 * 1024;
             } else if (bufferMode == 2) {
-                minBufferMs = lowRamDevice ? 30_000 : 60_000;
+                minBufferMs = lowRamDevice ? 15_000 : 30_000;
                 maxBufferMs = lowRamDevice ? 90_000 : 180_000;
                 bufferForPlaybackMs = 2_000;
                 bufferAfterRebufferMs = 4_000;
@@ -704,13 +708,13 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(minBufferMs, maxBufferMs, bufferForPlaybackMs, bufferAfterRebufferMs)
                 .setTargetBufferBytes(targetBufferBytes)
-                .setBackBuffer(0, false)
+                .setBackBuffer(lowRamDevice ? 0 : 15_000, true)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
 
             // Fall back to another decoder when the device's first choice can't handle the video
             ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this,
-                    new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+                    createRenderersFactory())
                 .setLoadControl(loadControl)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new ResolvingDataSource.Factory(httpFactory,
                     // The stream's private headers must not reach the subtitle host
@@ -727,6 +731,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             player.setHandleAudioBecomingNoisy(true);
             player.setVideoSurfaceView(videoSurface);
             applyTrackPreferences();
+            createMediaSession();
 
             long resumeMs = savedPositionMs();
             loadMediaItem(streamUrl, null, resumeMs);
@@ -757,6 +762,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 int reason
             ) {
                 clearPendingCues();
+                updateMediaSession();
             }
 
             @Override
@@ -806,6 +812,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 updatePlayPauseButton();
                 updateProgressUi();
                 updatePipParams();
+                updateMediaSession();
                 if (isPlaying) {
                     scheduleControlsAutoHide();
                     scrobblePlayback("start", -1.0);
@@ -843,6 +850,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 updatePlayPauseButton();
                 updateProgressUi();
                 updatePipParams();
+                updateMediaSession();
                 if (state == Player.STATE_READY) loadSkipSegments();
                 if (state == Player.STATE_ENDED && videoId != null) {
                     hideNextBanner();
@@ -1022,6 +1030,85 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         syncUiTicker();
         syncProgressSaver();
         syncNextCountdown();
+    }
+
+    /** Device decoders first; NextLib's FFmpeg ones, when bundled, cover what the phone lacks. */
+    private DefaultRenderersFactory createRenderersFactory() {
+        DefaultRenderersFactory factory;
+        try {
+            // Looked up by name so the Morphe build, which does not ship NextLib, still compiles
+            factory = (DefaultRenderersFactory) Class
+                .forName("io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory")
+                .getConstructor(Context.class)
+                .newInstance(this);
+            factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+        } catch (Throwable t) {
+            factory = new DefaultRenderersFactory(this);
+        }
+        return factory.setEnableDecoderFallback(true);
+    }
+
+    /** Lets earphone, Bluetooth and system media buttons control this player. */
+    private void createMediaSession() {
+        try {
+            mediaSession = new MediaSession(this, "TubeStreamPlayer");
+            mediaSession.setCallback(new MediaSession.Callback() {
+                @Override
+                public void onPlay() {
+                    if (player == null || !inForeground) return;
+                    if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0L);
+                    player.play();
+                }
+
+                @Override
+                public void onPause() {
+                    if (player != null) player.pause();
+                }
+
+                @Override
+                public void onSeekTo(long positionMs) {
+                    if (player != null) player.seekTo(Math.max(0L, positionMs));
+                }
+
+                @Override
+                public void onFastForward() {
+                    seekRelative(libraryStore.getDoubleTapSeekSec() * 1000L);
+                }
+
+                @Override
+                public void onRewind() {
+                    seekRelative(-libraryStore.getDoubleTapSeekSec() * 1000L);
+                }
+
+                @Override
+                public void onSkipToNext() {
+                    if (hasNext()) launchNextEpisode();
+                }
+            }, main);
+            mediaSession.setActive(true);
+        } catch (Throwable t) {
+            android.util.Log.w("TubeStream", "Media session unavailable", t);
+            mediaSession = null;
+        }
+    }
+
+    private void updateMediaSession() {
+        if (mediaSession == null || player == null) return;
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
+            | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO
+            | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND;
+        if (hasNext()) actions |= PlaybackState.ACTION_SKIP_TO_NEXT;
+        int state = player.getPlaybackState() == Player.STATE_BUFFERING ? PlaybackState.STATE_BUFFERING
+            : player.isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+        mediaSession.setPlaybackState(new PlaybackState.Builder()
+            .setActions(actions)
+            .setState(state, player.getCurrentPosition(),
+                player.isPlaying() ? player.getPlaybackParameters().speed : 0f)
+            .build());
+        mediaSession.setMetadata(new MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title != null ? title : "TubeStream")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(0L, player.getDuration()))
+            .build());
     }
 
     @SuppressWarnings("deprecation")
@@ -3680,6 +3767,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         main.removeCallbacks(nextCountdownTick);
         inForeground = false;
         if (player != null) player.pause();
+        if (mediaSession != null) mediaSession.setActive(false);
         if (pipExitPending) finish();
     }
 
@@ -3687,6 +3775,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         inForeground = true;
+        if (mediaSession != null) mediaSession.setActive(true);
         pipExitPending = false;
         leavingForExternal = false;
         updatePipParams();
@@ -3739,6 +3828,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         skipExecutor.shutdownNow();
         executor.shutdownNow();
         if (loudness != null) { loudness.release(); loudness = null; }
+        if (mediaSession != null) { mediaSession.release(); mediaSession = null; }
         if (current != null && current.get() == this) {
             HostUiBridge.clearActiveSession();
             current = null;

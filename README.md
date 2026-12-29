@@ -61,6 +61,10 @@ Push to the `main` or `standalone-app` branch or run the **Android APK** workflo
 
 The first standalone milestone intentionally uses a debug APK. A separately signed release build should be configured only after the app has been tested on real devices and a release keystore is set up safely in GitHub Secrets.
 
+## Version numbers
+
+Each GitHub Actions build is versioned `1.0.<run number>`, which is also the Android `versionCode`. Local builds are `1.0.0`. Change `versionBase` in `app/build.gradle.kts` to start a new series such as `1.1`.
+
 ## Project layout
 
 - `app/` — standalone Android application, manifest, launcher icon and host-independent adapters.

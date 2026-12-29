@@ -49,3 +49,8 @@ CloudStream repositories and downloaded `.cs3` extensions are user-selected exec
 They are not bundled with TubeStream. Their authors' licenses, content rights and security
 properties are determined by the individual repository and extension. TubeStream cannot
 grant rights to that code or guarantee that it is safe.
+
+## Audio and video decoders
+
+- NextLib: https://github.com/anilbeesetti/nextlib (GPL-3.0), bundled as `nextlib-media3ext`.
+  It includes FFmpeg (https://ffmpeg.org), which keeps its own upstream licences.

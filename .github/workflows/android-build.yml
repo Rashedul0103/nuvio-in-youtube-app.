@@ -34,10 +34,8 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          VERSION_NAME="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          if [ -z "${VERSION_NAME}" ]; then
-            VERSION_NAME="1.0.0"
-          fi
+          VERSION_BASE="$(sed -n 's/^val versionBase = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_NAME="${VERSION_BASE:-1.0}.${GITHUB_RUN_NUMBER}"
           SHORT_SHA="${COMMIT_SHA:0:7}"
           APK_NAME="TubeStream-v${VERSION_NAME}-${SHORT_SHA}.apk"
           echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"

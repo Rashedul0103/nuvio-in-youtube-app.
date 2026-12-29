@@ -374,8 +374,9 @@ object AppUpdateChecker {
     }
 
     private fun compareSemver(a: String, b: String): Int {
-        val ap = a.split(".").map { it.toIntOrNull() ?: 0 }
-        val bp = b.split(".").map { it.toIntOrNull() ?: 0 }
+        // Drop suffixes such as "-debug", or the last number would read as 0
+        val ap = a.substringBefore('-').split(".").map { it.toIntOrNull() ?: 0 }
+        val bp = b.substringBefore('-').split(".").map { it.toIntOrNull() ?: 0 }
         val max = maxOf(ap.size, bp.size)
         for (i in 0 until max) {
             val av = ap.getOrElse(i) { 0 }

@@ -30,6 +30,13 @@ fun secretOrProp(name: String): String =
 fun escapeBuildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+// CI passes its run number, so every build gets a higher version than the one before.
+// Change versionBase by hand for a bigger release.
+val versionBase = "1.0"
+val buildNumber = secretOrProp("BUILD_NUMBER").toIntOrNull()
+    ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    ?: 0
+
 android {
     namespace = "app.tubestream.nuvio"
     compileSdk = 36
@@ -42,16 +49,13 @@ android {
         applicationId = "app.tubestream.nuvio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = buildNumber.coerceAtLeast(1)
+        versionName = "$versionBase.$buildNumber"
 
         buildConfigField("String", "TRAKT_CLIENT_ID", escapeBuildConfigString(secretOrProp("TRAKT_CLIENT_ID")))
         buildConfigField("String", "TRAKT_CLIENT_SECRET", escapeBuildConfigString(secretOrProp("TRAKT_CLIENT_SECRET")))
         buildConfigField("String", "SIMKL_CLIENT_ID", escapeBuildConfigString(secretOrProp("SIMKL_CLIENT_ID")))
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", escapeBuildConfigString(secretOrProp("GOOGLE_WEB_CLIENT_ID")))
-        val buildNumber = secretOrProp("BUILD_NUMBER").toIntOrNull()
-            ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-            ?: 0
         val shortSha = secretOrProp("GIT_SHORT_SHA")
             .ifBlank { System.getenv("GITHUB_SHA")?.take(7).orEmpty() }
             .take(12)
@@ -139,6 +143,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
     implementation("androidx.media3:media3-datasource:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
+    // FFmpeg software decoders (DTS, TrueHD, E-AC-3...). The release must match media3Version.
+    implementation("com.github.anilbeesetti.nextlib:nextlib-media3ext:v0.8.4")
 
     // CloudStream's public extension API. The .cs3 loader and adapter are TubeStream code.
     implementation("com.github.recloudstream.cloudstream:library:v4.8.0")
