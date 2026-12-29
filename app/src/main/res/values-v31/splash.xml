@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the Material You dark background, so launch doesn't flash a different shade. -->
+    <style name="SplashMaterialDark" parent="@style/AppTheme">
+        <item name="android:windowSplashScreenBackground">@android:color/system_neutral1_900</item>
+        <item name="android:windowBackground">@android:color/system_neutral1_900</item>
+    </style>
+</resources>

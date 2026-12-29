@@ -563,7 +563,17 @@ public final class StremioActivity extends Activity {
 
             setContentView(root);
             renderBottomNav();
-            reloadAddonsAndRender();
+            matchSplashToTheme();
+            if (restoreSavedAddons()) {
+                // Everything on screen at once; the network refresh only redraws if something changed
+                renderActiveTab();
+                refreshAddonCollectionsAsync(reloadGeneration);
+                reloadAddonsAndRender(true);
+            } else {
+                reloadAddonsAndRender();
+            }
+            // Posters wait for their views to be attached and laid out
+            root.post(PosterLoader::scheduleVisibilityCheck);
             handleOAuthRedirectIntent(getIntent());
             maybeRunSilentUpdateCheck();
         } catch (Throwable t) {
@@ -857,11 +867,109 @@ public final class StremioActivity extends Activity {
         }
     }
 
+    private static final String ADDON_SNAPSHOT_FILE = "home_manifests.json";
+    private static final String OFFLINE_ADDON_NAME = "Offline / unreachable addon";
+
+    /** Addons as they looked last time, read without touching the network. False on a first run. */
+    private boolean restoreSavedAddons() {
+        List<String> urls = addonStore.getManifestUrls();
+        JSONObject saved = readAddonSnapshot();
+        List<LoadedAddon> restored = new ArrayList<>();
+        boolean any = false;
+        for (String url : urls) {
+            JSONObject manifest = saved.optJSONObject(snapshotKey(url));
+            if (manifest == null && !app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(url)) {
+                manifest = client.peekManifest(url);
+            }
+            if (manifest != null) any = true;
+            else manifest = offlineManifest();
+            restored.add(new LoadedAddon(url, manifest));
+        }
+        if (!any) return false;
+        addons.clear();
+        addons.addAll(restored);
+        return true;
+    }
+
+    private JSONObject offlineManifest() {
+        JSONObject manifest = new JSONObject();
+        try {
+            manifest.put("name", OFFLINE_ADDON_NAME);
+            manifest.put("catalogs", new JSONArray());
+        } catch (Throwable ignored) {}
+        return manifest;
+    }
+
+    /** Addon links can carry private keys, so the snapshot stores only a hash of each. */
+    private static String snapshotKey(String url) {
+        return Integer.toHexString(url.hashCode());
+    }
+
+    private JSONObject readAddonSnapshot() {
+        try {
+            java.io.File file = new java.io.File(getFilesDir(), ADDON_SNAPSHOT_FILE);
+            return new JSONObject(new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            return new JSONObject();
+        }
+    }
+
+    private void saveAddonSnapshot(List<LoadedAddon> loaded) {
+        final List<LoadedAddon> copy = new ArrayList<>(loaded);
+        safeExec(() -> {
+            try {
+                JSONObject previous = readAddonSnapshot();
+                JSONObject next = new JSONObject();
+                for (LoadedAddon addon : copy) {
+                    String key = snapshotKey(addon.manifestUrl);
+                    // An addon that is briefly unreachable keeps its last good copy
+                    JSONObject manifest = OFFLINE_ADDON_NAME.equals(addon.manifest.optString("name"))
+                        ? previous.optJSONObject(key) : addon.manifest;
+                    if (manifest != null) next.put(key, manifest);
+                }
+                java.io.File file = new java.io.File(getFilesDir(), ADDON_SNAPSHOT_FILE);
+                java.io.File temp = new java.io.File(getFilesDir(), ADDON_SNAPSHOT_FILE + ".tmp");
+                java.nio.file.Files.write(temp.toPath(),
+                    next.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (!temp.renameTo(file)) temp.delete();
+            } catch (Throwable ignored) {
+                // next launch simply falls back to the manifest cache
+            }
+        });
+    }
+
+    /** Android 13+: the launch screen takes the chosen theme's colour from the next start on. */
+    private void matchSplashToTheme() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        try {
+            int theme = getResources().getIdentifier(
+                materialMode && darkMode ? "SplashMaterialDark" : "AppTheme", "style", getPackageName());
+            if (theme != 0) getSplashScreen().setSplashScreenTheme(theme);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Poster-shaped placeholders, for the one launch that has nothing saved yet. */
+    private void showHomePlaceholders() {
+        for (int row = 0; row < 3; row++) {
+            bodyContainer.addView(spacer(18));
+            bodyContainer.addView(skeleton(4, 116, 172, true));
+        }
+    }
+
     private void reloadAddonsAndRender() {
+        reloadAddonsAndRender(false);
+    }
+
+    private void reloadAddonsAndRender(boolean alreadyDrawn) {
         final int requestId = ++reloadGeneration;
         if (addons.isEmpty()) {
             bodyContainer.removeAllViews();
-            bodyContainer.addView(label("Loading addons...", 13, false, textSecondary));
+            showHomePlaceholders();
+        }
+        final StringBuilder onScreen = new StringBuilder();
+        if (alreadyDrawn) {
+            for (LoadedAddon addon : addons) onScreen.append(manifestSignature(addon.manifestUrl, addon.manifest));
         }
         List<String> urls = addonStore.getManifestUrls();
         if (addonStore.consumeDecryptError() && !isFinishing() && !isDestroyed()) {
@@ -881,13 +989,15 @@ public final class StremioActivity extends Activity {
             List<LoadedAddon> saved = new ArrayList<>();
             StringBuilder savedSignature = new StringBuilder();
             for (String url : urls) {
+                if (alreadyDrawn) break;
                 JSONObject manifest = client.peekManifest(url);
                 if (manifest == null) break;
                 saved.add(new LoadedAddon(url, manifest));
                 savedSignature.append(manifestSignature(url, manifest));
             }
-            final boolean drewSaved = !urls.isEmpty() && saved.size() == urls.size();
-            if (drewSaved) main.post(() -> applyAddons(requestId, saved, true));
+            final boolean drewSaved = alreadyDrawn || (!urls.isEmpty() && saved.size() == urls.size());
+            if (drewSaved && !alreadyDrawn) main.post(() -> applyAddons(requestId, saved, true));
+            if (alreadyDrawn) savedSignature.append(onScreen);
 
             // 2. Refresh all addons at once, not one after another
             List<Future<StremioClient.Result<JSONObject>>> pending = new ArrayList<>();
@@ -905,17 +1015,16 @@ public final class StremioActivity extends Activity {
                 } catch (Throwable ignored) {}
                 if (manifest == null) {
                     // Keep unreachable addons in the list so Settings indices stay 1:1 with AddonStore
-                    manifest = new JSONObject();
-                    try {
-                        manifest.put("name", "Offline / unreachable addon");
-                        manifest.put("catalogs", new JSONArray());
-                    } catch (Throwable ignored) {}
+                    manifest = offlineManifest();
                 }
                 loaded.add(new LoadedAddon(urls.get(i), manifest));
                 signature.append(manifestSignature(urls.get(i), manifest));
             }
             if (drewSaved && signature.toString().equals(savedSignature.toString())) {
-                main.post(this::finishPullToRefresh);
+                main.post(() -> {
+                    saveAddonSnapshot(loaded);
+                    finishPullToRefresh();
+                });
                 return;
             }
             main.post(() -> {
@@ -959,6 +1068,7 @@ public final class StremioActivity extends Activity {
         current.sort(Comparator.comparingInt(a -> order.indexOf(a.manifestUrl)));
         addons.clear();
         addons.addAll(current);
+        saveAddonSnapshot(current);
         refreshAddonCollectionsAsync(requestId);
         // A background update must not wipe what the user is doing on another tab or detail view
         if (!redraw && (!"home".equals(activeTab) || activeDetails != null || activeAddonCollection != null
@@ -1415,7 +1525,7 @@ public final class StremioActivity extends Activity {
     // ==================== HOME TAB ====================
     private void renderHomeTab() {
         if (addons.isEmpty() && !addonStore.getManifestUrls().isEmpty()) {
-            bodyContainer.addView(label("Loading addons...", 13, false, textSecondary));
+            showHomePlaceholders();
             return;
         }
         if (addons.isEmpty()) {
@@ -1673,19 +1783,18 @@ public final class StremioActivity extends Activity {
 
     private void loadHomeCatalogShelf(LinearLayout sectionSlot, CatalogRef ref, boolean seedHero) {
         sectionSlot.removeAllViews();
-        sectionSlot.addView(sectionHeader(ref.label));
-        int posterH = libraryStore.getCompactPosters() ? 158 : 182;
-        sectionSlot.addView(skeleton(4, posterH * 2 / 3, posterH, true), new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(posterH)));
+        JSONObject saved = client.peekCatalog(ref.addon.manifestUrl, ref.type, ref.id);
+        JSONArray savedMetas = saved != null ? saved.optJSONArray("metas") : null;
+        final String shown = savedMetas != null ? metasSignature(savedMetas) : null;
+        if (savedMetas != null) {
+            showHomeShelf(sectionSlot, ref, visibleMetas(savedMetas), seedHero);
+        } else {
+            sectionSlot.addView(sectionHeader(ref.label));
+            int posterH = libraryStore.getCompactPosters() ? 158 : 182;
+            sectionSlot.addView(skeleton(4, posterH * 2 / 3, posterH, true), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(posterH)));
+        }
         safeCatalogExec(() -> {
-            JSONObject saved = client.peekCatalog(ref.addon.manifestUrl, ref.type, ref.id);
-            JSONArray savedMetas = saved != null ? saved.optJSONArray("metas") : null;
-            final String shown = savedMetas != null ? metasSignature(savedMetas) : null;
-            if (savedMetas != null) {
-                List<JSONObject> items = visibleMetas(savedMetas);
-                main.post(() -> showHomeShelf(sectionSlot, ref, items, seedHero));
-            }
-
             StremioClient.Result<JSONObject> res = client.fetchCatalog(ref.addon.manifestUrl, ref.type, ref.id, null, null);
             JSONArray metas = res.data != null ? res.data.optJSONArray("metas") : null;
             if (res.error != null || metas == null) {
@@ -1715,10 +1824,12 @@ public final class StremioActivity extends Activity {
     }
 
     private void showHomeShelf(LinearLayout sectionSlot, CatalogRef ref, List<JSONObject> items, boolean seedHero) {
-        if (isFinishing() || isDestroyed() || !"home".equals(activeTab) || !sectionSlot.isAttachedToWindow()) return;
+        // Checked by parent, not window: saved rows are drawn before the first frame
+        if (isFinishing() || isDestroyed() || !"home".equals(activeTab)
+                || sectionSlot.getParent() != homeCatalogsSlot) return;
         sectionSlot.removeAllViews();
         if (items.isEmpty()) return;
-        if (seedHero && heroSlot != null && heroSlot.isAttachedToWindow()) {
+        if (seedHero && heroSlot != null && heroSlot.getParent() != null) {
             heroItems.clear();
             heroItems.addAll(items.subList(0, Math.min(items.size(), 5)));
             renderHeroCard();
