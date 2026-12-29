@@ -95,6 +95,8 @@ jobs:
           TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
           SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          GIT_SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Prepare versioned APK and checksum
@@ -110,7 +112,9 @@ jobs:
           APKSIGNER="$(find "${SDK_ROOT}/build-tools" -type f -name apksigner | sort | tail -n 1 || true)"
           if [ -n "${APKSIGNER}" ]; then
             echo "APK signing certificate (use SHA-1 for Google Cloud Console OAuth):"
-            "${APKSIGNER}" verify --print-certs "dist/${APK_NAME}" | grep -E "Signer #1 certificate (SHA-1|SHA-256|DN)" || true
+            "${APKSIGNER}" verify --print-certs "dist/${APK_NAME}" 2>&1 || true
+          else
+            echo "apksigner not found under ${SDK_ROOT}/build-tools"
           fi
 
       - name: Upload APK artifact

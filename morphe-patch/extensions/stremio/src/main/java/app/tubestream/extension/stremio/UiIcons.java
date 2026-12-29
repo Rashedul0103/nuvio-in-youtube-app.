@@ -232,6 +232,38 @@ public final class UiIcons {
                 c.drawArc(new RectF(4.5f, 4.5f, 19.5f, 19.5f), 45f, 115f, false, p);
                 c.drawPath(poly(false, 8.2f, 20.5f, 5.8f, 16.8f, 9.8f, 15.8f), p);
                 break;
+            case "layers":
+                c.drawPath(poly(true, 12f, 4f, 20.5f, 8.5f, 12f, 13f, 3.5f, 8.5f), p);
+                c.drawPath(poly(false, 3.5f, 12.5f, 12f, 17f, 20.5f, 12.5f), p);
+                c.drawPath(poly(false, 3.5f, 16.2f, 12f, 20.7f, 20.5f, 16.2f), p);
+                break;
+            case "lock":
+                c.drawRoundRect(new RectF(5.5f, 10.5f, 18.5f, 20.5f), 2f, 2f, p);
+                c.drawArc(new RectF(8f, 4f, 16f, 13.5f), 180f, 180f, false, p);
+                dot(c, p, 12f, 15.5f, 1.3f);
+                break;
+            case "unlock":
+                c.drawRoundRect(new RectF(5.5f, 10.5f, 18.5f, 20.5f), 2f, 2f, p);
+                c.drawArc(new RectF(8f, 4f, 16f, 13.5f), 180f, 145f, false, p);
+                dot(c, p, 12f, 15.5f, 1.3f);
+                break;
+            case "moon": {
+                Path moon = new Path();
+                moon.addArc(new RectF(5f, 4f, 19.5f, 20f), 75f, 240f);
+                moon.cubicTo(11f, 10f, 12f, 15f, 18f, 16f);
+                c.drawPath(moon, p);
+                break;
+            }
+            case "aspect":
+                c.drawRoundRect(new RectF(3f, 5.5f, 21f, 18.5f), 2f, 2f, p);
+                c.drawPath(poly(false, 6.5f, 11.5f, 6.5f, 8.8f, 9.2f, 8.8f), p);
+                c.drawPath(poly(false, 17.5f, 12.5f, 17.5f, 15.2f, 14.8f, 15.2f), p);
+                break;
+            case "update":
+                c.drawCircle(12f, 12f, 8.5f, p);
+                c.drawLine(12f, 8f, 12f, 15.2f, p);
+                c.drawPath(poly(false, 8.5f, 12.2f, 12f, 15.7f, 15.5f, 12.2f), p);
+                break;
             default: // "movie"
                 c.drawRoundRect(new RectF(3.5f, 5f, 20.5f, 19f), 2.5f, 2.5f, p);
                 fill(c, p, poly(true, 10f, 9f, 15f, 12f, 10f, 15f));

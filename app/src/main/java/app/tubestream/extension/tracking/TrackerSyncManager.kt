@@ -123,6 +123,13 @@ object TrackerSyncManager {
     }
 
     @JvmStatic
+    fun buildBrowserAuthUrl(id: TrackerId): String? = trackerOf(id).buildBrowserAuthUrl()
+
+    @JvmStatic
+    fun completeBrowserAuth(id: TrackerId, code: String, state: String): PollOutcome =
+        trackerOf(id).completeBrowserAuth(code, state)
+
+    @JvmStatic
     fun startPairing(id: TrackerId): DeviceCodeSession? = trackerOf(id).startDevicePairing()
 
     @JvmStatic

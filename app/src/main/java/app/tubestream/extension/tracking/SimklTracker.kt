@@ -26,8 +26,12 @@ class SimklTracker(private val context: Context) : MediaTracker {
     companion object {
         private const val TAG = "TubeStreamSimkl"
         private const val API_BASE = "https://api.simkl.com"
+        private const val AUTH_V2_URL = "https://simkl.com/oauth2/authorize"
+        private const val TOKEN_V2_URL = "https://api.simkl.com/oauth2/token"
         private const val FALLBACK_VERIFY_URL = "https://simkl.com/pin"
         private const val K_ACCESS = "simkl_access_token"
+        private const val K_REFRESH = "simkl_refresh_token"
+        private const val K_EXPIRES = "simkl_expires_at_ms"
         private const val K_USER = "simkl_username"
         private const val K_CLIENT_ID = "simkl_custom_client_id"
         private const val K_LAST_SYNC = "simkl_last_sync_ms"
@@ -37,6 +41,10 @@ class SimklTracker(private val context: Context) : MediaTracker {
         private const val K_RATINGS = "simkl_opt_ratings"
         private const val K_LAST_ERROR = "simkl_last_error"
         private const val K_LAST_ERROR_CODE = "simkl_last_error_code"
+        private const val K_PKCE_VERIFIER = "simkl_pkce_verifier"
+        private const val K_OAUTH_STATE = "simkl_oauth_state"
+        private const val K_OAUTH_STARTED_MS = "simkl_oauth_started_ms"
+        private const val REFRESH_LEAD_MS = 12L * 60L * 60L * 1000L
     }
 
     private val http = OkHttpClient.Builder()
@@ -70,6 +78,78 @@ class SimklTracker(private val context: Context) : MediaTracker {
             "scrobble" -> SecureTokenStore.putBoolean(K_SCROBBLE, enabled, context)
             "history" -> SecureTokenStore.putBoolean(K_HISTORY, enabled, context)
             "ratings" -> SecureTokenStore.putBoolean(K_RATINGS, enabled, context)
+        }
+    }
+
+    override fun buildBrowserAuthUrl(): String? {
+        val cid = clientId()
+        if (cid.isEmpty()) return null
+        val verifier = OAuthPkce.generateVerifier()
+        val challenge = OAuthPkce.challengeS256(verifier)
+        val state = OAuthPkce.generateState()
+        SecureTokenStore.putEncrypted(K_PKCE_VERIFIER, verifier, context)
+        SecureTokenStore.putEncrypted(K_OAUTH_STATE, state, context)
+        SecureTokenStore.putLong(K_OAUTH_STARTED_MS, System.currentTimeMillis(), context)
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+        val url = "$AUTH_V2_URL" +
+            "?response_type=code" +
+            "&client_id=${enc(cid)}" +
+            "&redirect_uri=${enc(id.redirectUri)}" +
+            "&state=${enc(state)}" +
+            "&code_challenge=${enc(challenge)}" +
+            "&code_challenge_method=S256"
+        return TrackerSecurity.safeVerificationUrl(url, FALLBACK_VERIFY_URL)
+    }
+
+    override fun completeBrowserAuth(code: String, state: String): PollOutcome {
+        val verifier = SecureTokenStore.getEncrypted(K_PKCE_VERIFIER, context)
+        val expectedState = SecureTokenStore.getEncrypted(K_OAUTH_STATE, context)
+        val startedAt = SecureTokenStore.getLong(K_OAUTH_STARTED_MS, 0L, context)
+        SecureTokenStore.remove(K_PKCE_VERIFIER, K_OAUTH_STATE, K_OAUTH_STARTED_MS, context = context)
+
+        val cid = clientId()
+        if (cid.isEmpty()) return PollOutcome(PollOutcome.State.ERROR, message = "SIMKL client ID is missing.")
+        if (code.isBlank() || verifier.isEmpty()) {
+            return PollOutcome(PollOutcome.State.ERROR, message = "SIMKL authorization expired. Please try again.")
+        }
+        if (startedAt <= 0L || System.currentTimeMillis() - startedAt > TrackerSecurity.OAUTH_STATE_TTL_MS) {
+            return PollOutcome(PollOutcome.State.EXPIRED, message = "SIMKL login timed out. Please try again.")
+        }
+        if (!OAuthPkce.equalsConstantTime(expectedState, state)) {
+            return PollOutcome(PollOutcome.State.ERROR, message = "SIMKL login verification failed. Please try again.")
+        }
+
+        return runCatching {
+            fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+            val form = "grant_type=authorization_code" +
+                "&client_id=${enc(cid)}" +
+                "&code=${enc(code)}" +
+                "&redirect_uri=${enc(id.redirectUri)}" +
+                "&code_verifier=${enc(verifier)}"
+            val req = Request.Builder()
+                .url(TOKEN_V2_URL)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("User-Agent", "tubestream/${BuildConfig.VERSION_NAME}")
+                .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    recordError(res.code, "Could not complete SIMKL sign-in (HTTP ${res.code}).")
+                    return PollOutcome(PollOutcome.State.ERROR, message = "Could not complete SIMKL sign-in (HTTP ${res.code}).")
+                }
+                val json = JSONObject(res.body.string())
+                val token = saveTokenResponse(json)
+                if (token.isNullOrBlank()) {
+                    return PollOutcome(PollOutcome.State.ERROR, message = "SIMKL did not return an access token.")
+                }
+                val username = fetchUsername(token)
+                if (username.isNotBlank()) SecureTokenStore.putString(K_USER, username, context)
+                clearError()
+                PollOutcome(PollOutcome.State.AUTHORIZED, username = username.ifBlank { "SIMKL user" })
+            }
+        }.getOrElse {
+            Log.w(TAG, "Browser OAuth token exchange failed", it)
+            PollOutcome(PollOutcome.State.ERROR, message = "Network error completing SIMKL sign-in.")
         }
     }
 
@@ -287,7 +367,7 @@ class SimklTracker(private val context: Context) : MediaTracker {
     }
 
     override fun disconnect(clearCursor: Boolean) {
-        SecureTokenStore.remove(K_ACCESS, K_USER, K_LAST_ERROR, K_LAST_ERROR_CODE, context = context)
+        SecureTokenStore.remove(K_ACCESS, K_REFRESH, K_EXPIRES, K_USER, K_LAST_ERROR, K_LAST_ERROR_CODE, context = context)
         if (clearCursor) {
             SecureTokenStore.remove(K_LAST_SYNC, K_LAST_ACTIVITIES, context = context)
         }
@@ -368,11 +448,67 @@ class SimklTracker(private val context: Context) : MediaTracker {
         return "$API_BASE$path${sep}client_id=$cid&app-name=tubestream&app-version=${URLEncoder.encode(BuildConfig.VERSION_NAME, "UTF-8")}"
     }
 
+    private fun saveTokenResponse(json: JSONObject): String? {
+        val access = json.optString("access_token")
+        val refresh = json.optString("refresh_token")
+        val expiresInSec = json.optLong("expires_in", 0L)
+        if (access.isNotBlank()) SecureTokenStore.putEncrypted(K_ACCESS, access, context)
+        if (refresh.isNotBlank()) SecureTokenStore.putEncrypted(K_REFRESH, refresh, context)
+        if (expiresInSec > 0L) {
+            SecureTokenStore.putLong(K_EXPIRES, System.currentTimeMillis() + expiresInSec * 1000L, context)
+        }
+        return access.ifBlank { null }
+    }
+
+    private fun ensureValidAccessToken(): String? {
+        val current = SecureTokenStore.getEncrypted(K_ACCESS, context)
+        if (current.isEmpty()) return null
+        val expiresAt = SecureTokenStore.getLong(K_EXPIRES, 0L, context)
+        if (expiresAt > 0L && System.currentTimeMillis() >= expiresAt - REFRESH_LEAD_MS) {
+            return refreshTokenAtomic() ?: current
+        }
+        return current
+    }
+
+    @Synchronized
+    private fun refreshTokenAtomic(): String? {
+        val refresh = SecureTokenStore.getEncrypted(K_REFRESH, context)
+        val cid = clientId()
+        if (refresh.isEmpty() || cid.isEmpty()) return null
+        return runCatching {
+            fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+            val form = "grant_type=refresh_token&client_id=${enc(cid)}&refresh_token=${enc(refresh)}"
+            val req = Request.Builder()
+                .url(TOKEN_V2_URL)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("User-Agent", "tubestream/${BuildConfig.VERSION_NAME}")
+                .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    if (res.code == 400 || res.code == 401) {
+                        recordError(401, "SIMKL session expired. Please reconnect.")
+                    }
+                    return null
+                }
+                saveTokenResponse(JSONObject(res.body.string()))
+            }
+        }.getOrNull()
+    }
+
     private data class RawResponse(val code: Int, val body: String, val retryAfterSec: Long)
 
     private fun authorizedGet(path: String): RawResponse {
-        val token = SecureTokenStore.getEncrypted(K_ACCESS, context)
-        if (token.isEmpty()) return RawResponse(401, "", 0L)
+        val token = ensureValidAccessToken() ?: return RawResponse(401, "", 0L)
+        val resp = executeGet(path, token)
+        if (resp.code == 401) {
+            val refreshed = refreshTokenAtomic()
+            if (refreshed != null) return executeGet(path, refreshed)
+        }
+        return resp
+    }
+
+    private fun executeGet(path: String, token: String): RawResponse {
         return runCatching {
             val req = Request.Builder()
                 .url(buildUrl(path))
@@ -384,14 +520,24 @@ class SimklTracker(private val context: Context) : MediaTracker {
                 .build()
             http.newCall(req).execute().use { res ->
                 val retryAfter = res.header("Retry-After")?.toLongOrNull() ?: 0L
-                RawResponse(res.code, res.body?.string().orEmpty(), retryAfter)
+                RawResponse(res.code, res.body.string(), retryAfter)
             }
         }.getOrDefault(RawResponse(0, "", 0L))
     }
 
     private fun authorizedPost(path: String, body: JSONObject): TrackerCallResult {
-        val token = SecureTokenStore.getEncrypted(K_ACCESS, context)
-        if (token.isEmpty()) return TrackerCallResult(false, 401, message = "SIMKL is disconnected.")
+        val token = ensureValidAccessToken() ?: return TrackerCallResult(false, 401, message = "SIMKL is disconnected.")
+        var res = executePost(path, body, token)
+        if (res.httpCode == 401) {
+            val refreshed = refreshTokenAtomic()
+            if (refreshed != null) {
+                res = executePost(path, body, refreshed)
+            }
+        }
+        return res
+    }
+
+    private fun executePost(path: String, body: JSONObject, token: String): TrackerCallResult {
         return runCatching {
             val req = Request.Builder()
                 .url(buildUrl(path))

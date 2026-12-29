@@ -781,7 +781,7 @@ public final class LibraryStore {
     public synchronized void setAutoExternalOnError(boolean v) { prefs.edit().putBoolean("pref_auto_external_error", v).apply(); }
     public synchronized boolean getWifiOnlyDownloads() { return prefs.getBoolean("pref_wifi_only_downloads", true); }
     public synchronized void setWifiOnlyDownloads(boolean v) { prefs.edit().putBoolean("pref_wifi_only_downloads", v).apply(); }
-    public synchronized String getThemeMode() { return prefs.getString("pref_theme_mode", "material"); }
+    public synchronized String getThemeMode() { return prefs.getString("pref_theme_mode", "editorial"); }
     public synchronized void setThemeMode(String v) { prefs.edit().putString("pref_theme_mode", v != null ? v : "auto").apply(); }
 
     public synchronized int getSubSizeIdx() { return Math.max(0, Math.min(3, prefs.getInt("pref_sub_size", 1))); }
@@ -793,11 +793,26 @@ public final class LibraryStore {
     public synchronized void setSubLang(String v) { prefs.edit().putString("pref_sub_lang", v != null ? v : "").apply(); }
     public synchronized String getAudioLang() { return prefs.getString("pref_audio_lang", ""); }
     public synchronized void setAudioLang(String v) { prefs.edit().putString("pref_audio_lang", v != null ? v : "").apply(); }
-    public synchronized int getAspectMode() { return Math.max(0, Math.min(2, prefs.getInt("pref_aspect", 0))); }
-    public synchronized void setAspectMode(int m) { prefs.edit().putInt("pref_aspect", m).apply(); }
+    public synchronized int getAspectMode() { return Math.max(0, Math.min(3, prefs.getInt("pref_aspect", 0))); }
+    public synchronized void setAspectMode(int m) { prefs.edit().putInt("pref_aspect", Math.max(0, Math.min(3, m))).apply(); }
 
-    public synchronized int getSubColorIdx() { return Math.max(0, Math.min(2, prefs.getInt("pref_sub_color", 0))); }
-    public synchronized void setSubColorIdx(int i) { prefs.edit().putInt("pref_sub_color", i).apply(); }
+    public synchronized int getSubColorIdx() { return Math.max(0, Math.min(4, prefs.getInt("pref_sub_color", 0))); }
+    public synchronized void setSubColorIdx(int i) { prefs.edit().putInt("pref_sub_color", Math.max(0, Math.min(4, i))).apply(); }
+    /** 0 = off, 1 = subtle (35%), 2 = medium (65%), 3 = solid (90%). */
+    public synchronized int getSubBgOpacity() {
+        int fallback = getSubBackground() ? 2 : 0;
+        return Math.max(0, Math.min(3, prefs.getInt("pref_sub_bg_opacity", fallback)));
+    }
+    public synchronized void setSubBgOpacity(int level) {
+        int clamped = Math.max(0, Math.min(3, level));
+        prefs.edit().putInt("pref_sub_bg_opacity", clamped).putBoolean("pref_sub_bg", clamped > 0).apply();
+    }
+    /** 0 = drop shadow, 1 = outline, 2 = clean (none). */
+    public synchronized int getSubEdgeStyle() { return Math.max(0, Math.min(2, prefs.getInt("pref_sub_edge", 0))); }
+    public synchronized void setSubEdgeStyle(int style) { prefs.edit().putInt("pref_sub_edge", Math.max(0, Math.min(2, style))).apply(); }
+    /** Extra bottom lift in dp (0..48). */
+    public synchronized int getSubBottomOffsetDp() { return Math.max(0, Math.min(48, prefs.getInt("pref_sub_offset_dp", 0))); }
+    public synchronized void setSubBottomOffsetDp(int dp) { prefs.edit().putInt("pref_sub_offset_dp", Math.max(0, Math.min(48, dp))).apply(); }
     public synchronized boolean getSubBold() { return prefs.getBoolean("pref_sub_bold", false); }
     public synchronized void setSubBold(boolean v) { prefs.edit().putBoolean("pref_sub_bold", v).apply(); }
     /** 0 = less data, 1 = balanced, 2 = fewer pauses. */
@@ -1168,6 +1183,9 @@ public final class LibraryStore {
             settings.put("subColor", getSubColorIdx());
             settings.put("subBold", getSubBold());
             settings.put("subBackground", getSubBackground());
+            settings.put("subBgOpacity", getSubBgOpacity());
+            settings.put("subEdgeStyle", getSubEdgeStyle());
+            settings.put("subBottomOffsetDp", getSubBottomOffsetDp());
             settings.put("subLang", getSubLang());
             settings.put("audioLang", getAudioLang());
             settings.put("aspect", getAspectMode());
@@ -1319,6 +1337,9 @@ public final class LibraryStore {
                 setSubColorIdx(settings.has("subColor") ? settings.optInt("subColor", 0) : settings.optInt("subColorIdx", 0));
                 setSubBold(settings.optBoolean("subBold", false));
                 setSubBackground(settings.optBoolean("subBackground", true));
+                if (settings.has("subBgOpacity")) setSubBgOpacity(settings.optInt("subBgOpacity", 2));
+                if (settings.has("subEdgeStyle")) setSubEdgeStyle(settings.optInt("subEdgeStyle", 0));
+                if (settings.has("subBottomOffsetDp")) setSubBottomOffsetDp(settings.optInt("subBottomOffsetDp", 0));
                 setSubLang(settings.optString("subLang", ""));
                 setAudioLang(settings.optString("audioLang", ""));
                 setAspectMode(settings.has("aspect") ? settings.optInt("aspect", 0) : settings.optInt("aspectMode", 0));

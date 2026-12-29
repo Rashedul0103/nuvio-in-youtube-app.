@@ -49,6 +49,14 @@ android {
         buildConfigField("String", "TRAKT_CLIENT_SECRET", escapeBuildConfigString(secretOrProp("TRAKT_CLIENT_SECRET")))
         buildConfigField("String", "SIMKL_CLIENT_ID", escapeBuildConfigString(secretOrProp("SIMKL_CLIENT_ID")))
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", escapeBuildConfigString(secretOrProp("GOOGLE_WEB_CLIENT_ID")))
+        val buildNumber = secretOrProp("BUILD_NUMBER").toIntOrNull()
+            ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+            ?: 0
+        val shortSha = secretOrProp("GIT_SHORT_SHA")
+            .ifBlank { System.getenv("GITHUB_SHA")?.take(7).orEmpty() }
+            .take(12)
+        buildConfigField("int", "BUILD_NUMBER", buildNumber.toString())
+        buildConfigField("String", "GIT_SHORT_SHA", escapeBuildConfigString(shortSha))
     }
 
     val keystorePath = secretOrProp("KEYSTORE_PATH")

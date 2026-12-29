@@ -11,6 +11,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
@@ -43,6 +44,9 @@ class TraktTracker(private val context: Context) : MediaTracker {
         private const val K_RATINGS = "trakt_opt_ratings"
         private const val K_LAST_ERROR = "trakt_last_error"
         private const val K_LAST_ERROR_CODE = "trakt_last_error_code"
+        private const val K_PKCE_VERIFIER = "trakt_pkce_verifier"
+        private const val K_OAUTH_STATE = "trakt_oauth_state"
+        private const val K_OAUTH_STARTED_MS = "trakt_oauth_started_ms"
         private const val REFRESH_LEAD_MS = 12L * 60L * 60L * 1000L
         private const val WRITE_PACE_MS = 1_050L
     }
@@ -85,6 +89,75 @@ class TraktTracker(private val context: Context) : MediaTracker {
             "scrobble" -> SecureTokenStore.putBoolean(K_SCROBBLE, enabled, context)
             "history" -> SecureTokenStore.putBoolean(K_HISTORY, enabled, context)
             "ratings" -> SecureTokenStore.putBoolean(K_RATINGS, enabled, context)
+        }
+    }
+
+    override fun buildBrowserAuthUrl(): String? {
+        val cid = clientId()
+        if (cid.isEmpty()) return null
+        val verifier = OAuthPkce.generateVerifier()
+        val challenge = OAuthPkce.challengeS256(verifier)
+        val state = OAuthPkce.generateState()
+        SecureTokenStore.putEncrypted(K_PKCE_VERIFIER, verifier, context)
+        SecureTokenStore.putEncrypted(K_OAUTH_STATE, state, context)
+        SecureTokenStore.putLong(K_OAUTH_STARTED_MS, System.currentTimeMillis(), context)
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+        val url = "$AUTH_BASE/oauth/authorize" +
+            "?response_type=code" +
+            "&client_id=${enc(cid)}" +
+            "&redirect_uri=${enc(id.redirectUri)}" +
+            "&state=${enc(state)}" +
+            "&code_challenge=${enc(challenge)}" +
+            "&code_challenge_method=S256"
+        return TrackerSecurity.safeVerificationUrl(url, FALLBACK_VERIFY_URL)
+    }
+
+    override fun completeBrowserAuth(code: String, state: String): PollOutcome {
+        val verifier = SecureTokenStore.getEncrypted(K_PKCE_VERIFIER, context)
+        val expectedState = SecureTokenStore.getEncrypted(K_OAUTH_STATE, context)
+        val startedAt = SecureTokenStore.getLong(K_OAUTH_STARTED_MS, 0L, context)
+        SecureTokenStore.remove(K_PKCE_VERIFIER, K_OAUTH_STATE, K_OAUTH_STARTED_MS, context = context)
+
+        val cid = clientId()
+        if (cid.isEmpty()) return PollOutcome(PollOutcome.State.ERROR, message = "Trakt client ID is missing.")
+        if (code.isBlank() || verifier.isEmpty()) {
+            return PollOutcome(PollOutcome.State.ERROR, message = "Trakt authorization expired. Please try again.")
+        }
+        if (startedAt <= 0L || System.currentTimeMillis() - startedAt > TrackerSecurity.OAUTH_STATE_TTL_MS) {
+            return PollOutcome(PollOutcome.State.EXPIRED, message = "Trakt login timed out. Please try again.")
+        }
+        if (!OAuthPkce.equalsConstantTime(expectedState, state)) {
+            return PollOutcome(PollOutcome.State.ERROR, message = "Trakt login verification failed. Please try again.")
+        }
+
+        return runCatching {
+            val payload = JSONObject()
+                .put("code", code)
+                .put("client_id", cid)
+                .put("redirect_uri", id.redirectUri)
+                .put("grant_type", "authorization_code")
+                .put("code_verifier", verifier)
+            val req = Request.Builder()
+                .url("$AUTH_BASE/oauth/token")
+                .header("Content-Type", "application/json")
+                .header("User-Agent", "TubeStream/${BuildConfig.VERSION_NAME}")
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    recordError(res.code, "Could not complete Trakt sign-in (HTTP ${res.code}).")
+                    return PollOutcome(PollOutcome.State.ERROR, message = "Could not complete Trakt sign-in (HTTP ${res.code}).")
+                }
+                val json = JSONObject(res.body.string())
+                saveTokenResponse(json)
+                val username = fetchUsername(json.optString("access_token"))
+                if (username.isNotBlank()) SecureTokenStore.putString(K_USER, username, context)
+                clearError()
+                PollOutcome(PollOutcome.State.AUTHORIZED, username = username.ifBlank { "Trakt user" })
+            }
+        }.getOrElse {
+            Log.w(TAG, "Browser OAuth token exchange failed", it)
+            PollOutcome(PollOutcome.State.ERROR, message = "Network error completing Trakt sign-in.")
         }
     }
 

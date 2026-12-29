@@ -89,4 +89,127 @@ final class StreamFilter {
         if (hideHevc && sc.tags.contains("HEVC")) return false;
         return !(hideAv1 && sc.tags.contains("AV1"));
     }
+
+    static final class Badge {
+        final String label;
+        final String tone; // "gold" | "cyan" | "emerald" | "red" | "neutral"
+        Badge(String label, String tone) {
+            this.label = label;
+            this.tone = tone;
+        }
+    }
+
+    private static final java.util.regex.Pattern CACHED_HINT = java.util.regex.Pattern.compile(
+        "(?i)(?:\\[RD\\+\\]|\\[TB\\+\\]|\\[AD\\+\\]|\\[PM\\+\\]|\\[DL\\+\\]|⚡|instant|cached|\\bdirect\\b)");
+    private static final java.util.regex.Pattern ATMOS_HINT = java.util.regex.Pattern.compile("(?i)(?:atmos|truehd)");
+    private static final java.util.regex.Pattern DD_HINT = java.util.regex.Pattern.compile("(?i)(?:ddp|dd\\+|eac3|dts|5\\.1|7\\.1)");
+
+    static boolean isCachedOrInstant(StremioClient.StreamCandidate sc) {
+        if (sc == null) return false;
+        String blob = (sc.title != null ? sc.title : "") + " " + (sc.addonName != null ? sc.addonName : "");
+        return CACHED_HINT.matcher(blob).find() || (sc.tags != null && sc.tags.contains("CACHED"));
+    }
+
+    static int qualityRank(StremioClient.StreamCandidate sc) {
+        String key = qualityOf(sc);
+        switch (key) {
+            case "4k": return 4;
+            case "1080p": return 3;
+            case "720p": return 2;
+            case "480p": return 1;
+            default: return 0;
+        }
+    }
+
+    static java.util.List<Badge> badgesOf(StremioClient.StreamCandidate sc) {
+        java.util.List<Badge> out = new java.util.ArrayList<>();
+        if (sc == null) return out;
+        String q = InstantPlayRules.qualityKey(sc.quality);
+        if ("4k".equals(q)) out.add(new Badge("4K", "gold"));
+        else if ("1080p".equals(q)) out.add(new Badge("1080p", "neutral"));
+        else if ("720p".equals(q)) out.add(new Badge("720p", "neutral"));
+        else if ("480p".equals(q)) out.add(new Badge("480p", "neutral"));
+
+        if (isCachedOrInstant(sc)) out.add(new Badge("INSTANT", "emerald"));
+
+        String tags = sc.tags != null ? sc.tags : "";
+        String blob = (sc.title != null ? sc.title : "") + " " + tags;
+        if (tags.contains("DV")) out.add(new Badge("DV", "gold"));
+        else if (tags.contains("HDR")) out.add(new Badge("HDR", "cyan"));
+
+        if (ATMOS_HINT.matcher(blob).find()) out.add(new Badge("ATMOS", "red"));
+        else if (DD_HINT.matcher(blob).find()) out.add(new Badge("5.1", "neutral"));
+
+        if (tags.contains("AV1")) out.add(new Badge("AV1", "cyan"));
+        else if (tags.contains("HEVC")) out.add(new Badge("HEVC", "neutral"));
+
+        if (sc.sizeBytes > 0L) {
+            double gb = sc.sizeBytes / (1024.0 * 1024.0 * 1024.0);
+            String sz = gb >= 1.0
+                ? String.format(Locale.US, "%.1f GB", gb)
+                : String.format(Locale.US, "%d MB", Math.max(1L, Math.round(sc.sizeBytes / (1024.0 * 1024.0))));
+            out.add(new Badge(sz, "neutral"));
+        }
+
+        if (sc.languages != null && !sc.languages.trim().isEmpty()) {
+            String first = sc.languages.split(",")[0].trim().toUpperCase(Locale.US);
+            if (!first.isEmpty() && first.length() <= 4) out.add(new Badge(first, "neutral"));
+        }
+        return out;
+    }
+
+    static java.util.List<StremioClient.StreamCandidate> sort(java.util.List<StremioClient.StreamCandidate> list, String sortMode) {
+        java.util.List<StremioClient.StreamCandidate> out = new java.util.ArrayList<>();
+        if (list != null) {
+            for (StremioClient.StreamCandidate sc : list) {
+                if (sc != null) out.add(sc);
+            }
+        }
+        final String mode = sortMode != null ? sortMode.toLowerCase(Locale.US) : "recommended";
+        if ("recommended".equals(mode)) {
+            java.util.Collections.sort(out, (a, b) -> {
+                int c = Boolean.compare(isCachedOrInstant(b), isCachedOrInstant(a));
+                if (c != 0) return c;
+                int q = Integer.compare(qualityRank(b), qualityRank(a));
+                if (q != 0) return q;
+                int hdr = Boolean.compare(
+                    (b.tags != null && (b.tags.contains("DV") || b.tags.contains("HDR"))),
+                    (a.tags != null && (a.tags.contains("DV") || a.tags.contains("HDR")))
+                );
+                if (hdr != 0) return hdr;
+                return Long.compare(b.sizeBytes, a.sizeBytes);
+            });
+        } else if ("quality".equals(mode)) {
+            java.util.Collections.sort(out, (a, b) -> {
+                int q = Integer.compare(qualityRank(b), qualityRank(a));
+                if (q != 0) return q;
+                int hdr = Boolean.compare(
+                    (b.tags != null && (b.tags.contains("DV") || b.tags.contains("HDR"))),
+                    (a.tags != null && (a.tags.contains("DV") || a.tags.contains("HDR")))
+                );
+                if (hdr != 0) return hdr;
+                return Long.compare(b.sizeBytes, a.sizeBytes);
+            });
+        } else if ("smallest".equals(mode) || "size".equals(mode)) {
+            java.util.Collections.sort(out, (a, b) -> {
+                long as = a.sizeBytes > 0L ? a.sizeBytes : Long.MAX_VALUE;
+                long bs = b.sizeBytes > 0L ? b.sizeBytes : Long.MAX_VALUE;
+                int c = Long.compare(as, bs);
+                return c != 0 ? c : Integer.compare(qualityRank(b), qualityRank(a));
+            });
+        } else if ("largest".equals(mode)) {
+            java.util.Collections.sort(out, (a, b) -> {
+                int c = Long.compare(b.sizeBytes, a.sizeBytes);
+                return c != 0 ? c : Integer.compare(qualityRank(b), qualityRank(a));
+            });
+        } else if ("cached".equals(mode)) {
+            java.util.Collections.sort(out, (a, b) -> {
+                int c = Boolean.compare(isCachedOrInstant(b), isCachedOrInstant(a));
+                if (c != 0) return c;
+                int q = Integer.compare(qualityRank(b), qualityRank(a));
+                return q != 0 ? q : Long.compare(b.sizeBytes, a.sizeBytes);
+            });
+        }
+        return out;
+    }
 }

@@ -1,12 +1,15 @@
 package app.tubestream.extension.tracking
 
+import android.util.Base64
 import org.json.JSONObject
 import java.net.URI
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.Instant
 
-enum class TrackerId(val key: String, val displayName: String) {
-    TRAKT("trakt", "Trakt"),
-    SIMKL("simkl", "SIMKL");
+enum class TrackerId(val key: String, val displayName: String, val redirectUri: String) {
+    TRAKT("trakt", "Trakt", "tubestream://oauth/trakt"),
+    SIMKL("simkl", "SIMKL", "tubestream://oauth/simkl");
 
     companion object {
         @JvmStatic
@@ -217,6 +220,8 @@ interface MediaTracker {
     val id: TrackerId
     fun isConfigured(): Boolean
     fun isConnected(): Boolean
+    fun buildBrowserAuthUrl(): String?
+    fun completeBrowserAuth(code: String, state: String): PollOutcome
     fun startDevicePairing(): DeviceCodeSession?
     fun pollDevicePairing(session: DeviceCodeSession): PollOutcome
     fun scrobble(action: String, media: MediaRef, progressPct: Double): TrackerCallResult
@@ -227,8 +232,35 @@ interface MediaTracker {
     fun disconnect(clearCursor: Boolean)
 }
 
+object OAuthPkce {
+    private val rng = SecureRandom()
+
+    fun generateVerifier(): String {
+        val bytes = ByteArray(48)
+        rng.nextBytes(bytes)
+        return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    fun challengeS256(verifier: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    fun generateState(): String {
+        val bytes = ByteArray(24)
+        rng.nextBytes(bytes)
+        return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    fun equalsConstantTime(expected: String, actual: String): Boolean {
+        if (expected.isEmpty() || actual.isEmpty()) return false
+        return MessageDigest.isEqual(expected.toByteArray(Charsets.UTF_8), actual.toByteArray(Charsets.UTF_8))
+    }
+}
+
 object TrackerSecurity {
     private val ALLOWED_VERIFY_HOSTS = setOf("trakt.tv", "www.trakt.tv", "auth.trakt.tv", "simkl.com", "www.simkl.com")
+    const val OAUTH_STATE_TTL_MS = 10L * 60L * 1000L
 
     @JvmStatic
     fun safeVerificationUrl(raw: String?, fallback: String): String {

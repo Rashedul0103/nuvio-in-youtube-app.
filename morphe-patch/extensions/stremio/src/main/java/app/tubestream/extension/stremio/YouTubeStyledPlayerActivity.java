@@ -42,6 +42,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -83,10 +84,12 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -105,7 +108,20 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private static final float[] SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
     private static final String[] SUB_SIZES = {"Small", "Normal", "Large", "Extra large"};
     private static final float[] SUB_SIZE_SP = {14f, 18f, 24f, 30f};
-    private static final String[] ASPECT_NAMES = {"Fit", "Fill", "Stretch"};
+    private static final String[] ASPECT_NAMES = {"Fit", "Fill", "Zoom", "Stretch"};
+    private static final int NETFLIX_RED = Color.parseColor("#E50914");
+    private static final int[] SUB_COLORS = {
+        Color.WHITE,
+        Color.parseColor("#F5C518"),
+        Color.parseColor("#38BDF8"),
+        Color.parseColor("#4ADE80"),
+        Color.parseColor("#FB7185")
+    };
+    private static final String[] SUB_COLOR_NAMES = {"White", "Yellow", "Cyan", "Mint", "Coral"};
+    private static final String[] SUB_OPACITY_NAMES = {"Off", "Subtle", "Medium", "Solid"};
+    private static final int[] SUB_OPACITY_ALPHA = {0, 90, 165, 232};
+    private static final String[] SUB_EDGE_NAMES = {"Shadow", "Outline", "Clean"};
+    private static final int[] SUB_OFFSETS_DP = {0, 12, 24, 36};
     private static final String ADDON_SUB_ID = "addon-sub";
     private static final float WATCHED_FRACTION = 0.92f;
     private static final int DRAG_NONE = 0;
@@ -163,9 +179,23 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private boolean showRemainingTime = true;
     private boolean nextBannerDismissed = false;
     private boolean pinching = false;
-    private int nextCountdownSec = 8;
+    private int nextCountdownSec = 10;
     private int subtitleSizeIdx = 1;
     private int aspectMode = 0;
+    private boolean sleepEndOfEpisode = false;
+    private long sleepEndsAtMs = 0L;
+    private int sleepSelectedMinutes = 0;
+    private final List<StremioClient.StreamCandidate> preloadedStreams = new ArrayList<>();
+    private final Set<String> failedStreamUrls = new HashSet<>();
+    private final Runnable sleepTimerRunnable = () -> {
+        if (isFinishing() || isDestroyed()) return;
+        sleepEndsAtMs = 0L;
+        sleepSelectedMinutes = 0;
+        if (player != null) player.pause();
+        rebuildOverlayBar();
+        showHud("Sleep timer · Paused");
+        Toast.makeText(this, "Sleep timer ended. Playback paused.", Toast.LENGTH_SHORT).show();
+    };
 
     // UI render caches to avoid redundant allocations / layout passes during playback ticks
     private Boolean lastPlayingUi = null;
@@ -270,6 +300,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private TextView gestureHud;
     private LinearLayout nextBanner;
     private TextView nextBannerText;
+    private TextView nextBannerSub;
+    private View nextCountdownBar;
 
     // Nuvio right-side glass drawer & error overlay
     private FrameLayout drawerScrim;
@@ -279,6 +311,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private LinearLayout drawerList;
     private FrameLayout errorOverlay;
     private TextView errorDetailText;
+    private Button errorNextSourceBtn;
 
     private final Runnable hideControlsRunnable = () -> {
         if (!userScrubbing && !isDrawerOpen() && player != null && player.isPlaying()) {
@@ -332,12 +365,26 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             if (player == null || !player.isPlaying()) return;
             long dur = player.getDuration();
             long remaining = dur - player.getCurrentPosition();
-            if (dur > 30_000L && remaining > 0L && remaining <= 20_000L) {
+            if (dur > 30_000L && remaining > 0L && remaining <= 22_000L) {
                 if (nextBanner.getVisibility() != View.VISIBLE) {
-                    nextCountdownSec = 8;
+                    nextCountdownSec = 10;
+                    nextBanner.setAlpha(0f);
+                    nextBanner.setTranslationY(dp(18));
                     nextBanner.setVisibility(View.VISIBLE);
+                    nextBanner.animate().alpha(1f).translationY(0f).setDuration(220L).start();
                 }
-                nextBannerText.setText("Next episode in " + nextCountdownSec + "s");
+                int nextIdx = nextEpisodeIndex();
+                String nextLbl = (nextIdx >= 0 && episodeLabels != null && nextIdx < episodeLabels.length)
+                    ? episodeLabels[nextIdx] : "Next episode";
+                nextBannerText.setText("Up next · " + (nextLbl.isEmpty() ? "Next episode" : nextLbl));
+                if (nextBannerSub != null) {
+                    nextBannerSub.setText("Starting in " + nextCountdownSec + "s");
+                }
+                if (nextCountdownBar != null) {
+                    float frac = Math.max(0f, Math.min(1f, nextCountdownSec / 10f));
+                    nextCountdownBar.setPivotX(0f);
+                    nextCountdownBar.setScaleX(frac);
+                }
                 if (nextCountdownSec <= 0) {
                     hideNextBanner();
                     launchNextEpisode();
@@ -385,6 +432,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         streamQuality = getIntent().getStringExtra("stream_quality");
         subtitleSizeIdx = libraryStore.getSubSizeIdx();
         aspectMode = libraryStore.getAspectMode();
+        parsePreloadedStreams(getIntent().getStringExtra("preloaded_streams_json"));
 
         if (streamUrl == null || (!streamUrl.startsWith("https://") && !streamUrl.startsWith("http://"))) {
             Toast.makeText(this, "Only direct HTTP/HTTPS streams are supported.", Toast.LENGTH_LONG).show();
@@ -504,22 +552,36 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         ulp.setMargins(0, 0, 0, dp(26));
         root.addView(unlockBtn, ulp);
 
-        // Nuvio next-episode glass card
+        // Netflix-editorial next-episode countdown card
         nextBanner = new LinearLayout(this);
-        nextBanner.setOrientation(LinearLayout.HORIZONTAL);
-        nextBanner.setGravity(Gravity.CENTER_VERTICAL);
-        nextBanner.setPadding(dp(16), dp(10), dp(10), dp(10));
-        nextBanner.setBackground(roundedStrokeBg(Color.argb(232, 14, 16, 22), NUVIO_GLASS_BORDER, 14));
+        nextBanner.setOrientation(LinearLayout.VERTICAL);
+        nextBanner.setPadding(dp(16), dp(12), dp(14), dp(10));
+        nextBanner.setBackground(roundedStrokeBg(Color.argb(242, 16, 16, 20), Color.argb(60, 229, 9, 20), 12));
         nextBanner.setVisibility(View.GONE);
 
+        LinearLayout nbTop = new LinearLayout(this);
+        nbTop.setOrientation(LinearLayout.HORIZONTAL);
+        nbTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout nbTextCol = new LinearLayout(this);
+        nbTextCol.setOrientation(LinearLayout.VERTICAL);
         nextBannerText = new TextView(this);
         nextBannerText.setTextColor(Color.WHITE);
-        nextBannerText.setTextSize(12.5f);
+        nextBannerText.setTextSize(13f);
         nextBannerText.setTypeface(Typeface.DEFAULT_BOLD);
-        nextBanner.addView(nextBannerText);
+        nextBannerText.setMaxLines(1);
+        nextBannerText.setEllipsize(TextUtils.TruncateAt.END);
+        nbTextCol.addView(nextBannerText);
+
+        nextBannerSub = new TextView(this);
+        nextBannerSub.setTextColor(NUVIO_MUTED);
+        nextBannerSub.setTextSize(11f);
+        nextBannerSub.setText("Starting in 10s");
+        nbTextCol.addView(nextBannerSub);
+        nbTop.addView(nbTextCol, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Button cancelNext = new Button(this);
-        cancelNext.setText("Dismiss");
+        cancelNext.setText("Cancel");
         cancelNext.setAllCaps(false);
         cancelNext.setTextSize(11.5f);
         cancelNext.setTextColor(NUVIO_MUTED);
@@ -528,21 +590,35 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             nextBannerDismissed = true;
             hideNextBanner();
         });
-        nextBanner.addView(cancelNext);
+        nbTop.addView(cancelNext);
 
         Button playNow = new Button(this);
         playNow.setText("Play now");
         playNow.setAllCaps(false);
         playNow.setTextSize(11.5f);
         playNow.setTypeface(Typeface.DEFAULT_BOLD);
-        playNow.setTextColor(NUVIO_INK);
-        playNow.setBackground(pillBg(Color.WHITE, 10));
-        playNow.setPadding(dp(12), 0, dp(12), 0);
+        playNow.setTextColor(Color.WHITE);
+        playNow.setBackground(pillBg(NETFLIX_RED, 8));
+        playNow.setPadding(dp(14), 0, dp(14), 0);
         playNow.setOnClickListener(v -> {
             hideNextBanner();
             launchNextEpisode();
         });
-        nextBanner.addView(playNow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+        nbTop.addView(playNow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+        nextBanner.addView(nbTop);
+
+        FrameLayout nbTrack = new FrameLayout(this);
+        nbTrack.setBackground(pillBg(Color.argb(60, 255, 255, 255), 2));
+        nextCountdownBar = new View(this);
+        nextCountdownBar.setBackground(pillBg(NETFLIX_RED, 2));
+        nbTrack.addView(nextCountdownBar, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(3)
+        );
+        barLp.topMargin = dp(10);
+        nextBanner.addView(nbTrack, barLp);
 
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END
@@ -748,13 +824,15 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             public void onPlayerError(PlaybackException error) {
                 if (isFinishing() || isDestroyed()) return;
                 hideBuffering();
+                if (streamUrl != null && !streamUrl.isEmpty()) failedStreamUrls.add(streamUrl);
                 if (retryAsPlaylist(error) || retryAtLowerResolution(error)) return;
                 if (libraryStore.getAutoExternalOnError()) {
                     Toast.makeText(YouTubeStyledPlayerActivity.this, "Playback failed — opening in external player...", Toast.LENGTH_SHORT).show();
                     if (openInExternalPlayer()) return;
                 }
-                String message = "This source didn't play (" + error.getErrorCodeName()
-                    + "). Retry, pick another source, or open it in VLC, MX Player, or mpv.";
+                String srcName = (streamAddon != null && !streamAddon.isEmpty()) ? streamAddon : "This source";
+                String message = srcName + " didn't play (" + error.getErrorCodeName()
+                    + "). Tap Sources to pick a working link, Retry, or open in VLC, MX Player, or mpv.";
                 if (!tryAnotherSource(message)) showErrorOverlay(message);
             }
 
@@ -774,7 +852,11 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                         libraryStore.removeProgress(videoId);
                         queueNextUp();
                     }
-                    if (libraryStore.getAutoplayNext() && hasNext() && !nextBannerDismissed) {
+                    if (sleepEndOfEpisode) {
+                        sleepEndOfEpisode = false;
+                        showHud("Sleep timer · End of episode");
+                        Toast.makeText(YouTubeStyledPlayerActivity.this, "Sleep timer ended after this episode.", Toast.LENGTH_SHORT).show();
+                    } else if (libraryStore.getAutoplayNext() && hasNext() && !nextBannerDismissed) {
                         launchNextEpisode();
                     }
                 }
@@ -1067,9 +1149,38 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         errorDetailText.setPadding(0, dp(8), 0, dp(16));
         card.addView(errorDetailText);
 
+        errorNextSourceBtn = new Button(this);
+        errorNextSourceBtn.setText("Try next source");
+        errorNextSourceBtn.setAllCaps(false);
+        errorNextSourceBtn.setTextSize(13f);
+        errorNextSourceBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        errorNextSourceBtn.setTextColor(Color.WHITE);
+        errorNextSourceBtn.setBackground(pillBg(NETFLIX_RED, 10));
+        errorNextSourceBtn.setPadding(dp(16), 0, dp(16), 0);
+        errorNextSourceBtn.setOnClickListener(v -> {
+            StremioClient.StreamCandidate next = findNextWorkingSource();
+            if (next == null || player == null) {
+                hideErrorOverlay();
+                openSourceMenu();
+                return;
+            }
+            long pos = Math.max(0L, player.getCurrentPosition());
+            String sub = currentSubUrl;
+            hideErrorOverlay();
+            fallback.reset();
+            useStream(next);
+            rebuildOverlayBar();
+            loadMediaItem(streamUrl, sub, pos);
+            showHud("Switched · " + (next.quality != null && !next.quality.isEmpty() ? next.quality : next.addonName));
+        });
+        LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        nextLp.bottomMargin = dp(10);
+        card.addView(errorNextSourceBtn, nextLp);
+
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setGravity(Gravity.END);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
 
         Button closeBtn = new Button(this);
         closeBtn.setText("Close");
@@ -1077,8 +1188,9 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         closeBtn.setTextSize(12f);
         closeBtn.setTextColor(NUVIO_MUTED);
         closeBtn.setBackgroundColor(Color.TRANSPARENT);
+        closeBtn.setPadding(dp(8), 0, dp(8), 0);
         closeBtn.setOnClickListener(v -> finish());
-        btnRow.addView(closeBtn);
+        btnRow.addView(closeBtn, new LinearLayout.LayoutParams(0, dp(36), 1f));
 
         Button retryBtn = new Button(this);
         retryBtn.setText("Retry");
@@ -1086,14 +1198,14 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         retryBtn.setTextSize(12f);
         retryBtn.setTextColor(Color.WHITE);
         retryBtn.setBackground(roundedStrokeBg(Color.argb(30, 255, 255, 255), NUVIO_GLASS_BORDER, 10));
-        retryBtn.setPadding(dp(14), 0, dp(14), 0);
+        retryBtn.setPadding(dp(10), 0, dp(10), 0);
         retryBtn.setOnClickListener(v -> {
             hideErrorOverlay();
             fallback.reset();
             if (player != null) { player.prepare(); player.play(); }
         });
-        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-        retryLp.setMargins(dp(6), 0, dp(8), 0);
+        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        retryLp.setMargins(dp(4), 0, dp(4), 0);
         btnRow.addView(retryBtn, retryLp);
 
         Button sourcesBtn = new Button(this);
@@ -1102,36 +1214,58 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         sourcesBtn.setTextSize(12f);
         sourcesBtn.setTextColor(Color.WHITE);
         sourcesBtn.setBackground(roundedStrokeBg(Color.argb(30, 255, 255, 255), NUVIO_GLASS_BORDER, 10));
-        sourcesBtn.setPadding(dp(14), 0, dp(14), 0);
+        sourcesBtn.setPadding(dp(10), 0, dp(10), 0);
         sourcesBtn.setOnClickListener(v -> {
             hideErrorOverlay();
             openSourceMenu();
         });
-        LinearLayout.LayoutParams sourcesLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-        sourcesLp.setMargins(0, 0, dp(8), 0);
+        LinearLayout.LayoutParams sourcesLp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        sourcesLp.setMargins(0, 0, dp(4), 0);
         btnRow.addView(sourcesBtn, sourcesLp);
 
         Button extBtn = new Button(this);
-        extBtn.setText("Open external");
+        extBtn.setText("External");
         extBtn.setAllCaps(false);
         extBtn.setTextSize(12f);
         extBtn.setTypeface(Typeface.DEFAULT_BOLD);
         extBtn.setTextColor(NUVIO_INK);
         extBtn.setBackground(pillBg(Color.WHITE, 10));
-        extBtn.setPadding(dp(14), 0, dp(14), 0);
+        extBtn.setPadding(dp(10), 0, dp(10), 0);
         extBtn.setOnClickListener(v -> openInExternalPlayer());
-        btnRow.addView(extBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        btnRow.addView(extBtn, new LinearLayout.LayoutParams(0, dp(36), 1f));
 
         card.addView(btnRow);
-        errorOverlay.addView(card, new FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        int maxCardW = Math.min(dp(420), Math.max(dp(300), getResources().getDisplayMetrics().widthPixels - dp(32)));
+        errorOverlay.addView(card, new FrameLayout.LayoutParams(maxCardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         root.addView(errorOverlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ));
     }
 
+    private StremioClient.StreamCandidate findNextWorkingSource() {
+        List<StremioClient.StreamCandidate> ranked = StreamFilter.sort(preloadedStreams, libraryStore.getStreamSort());
+        for (StremioClient.StreamCandidate sc : ranked) {
+            if (sc == null || sc.url == null || sc.url.isEmpty()) continue;
+            if (sc.url.equals(streamUrl)) continue;
+            if (failedStreamUrls.contains(sc.url)) continue;
+            return sc;
+        }
+        return null;
+    }
+
     private void showErrorOverlay(String message) {
         if (errorOverlay == null || errorDetailText == null) return;
         errorDetailText.setText(message);
+        if (errorNextSourceBtn != null) {
+            StremioClient.StreamCandidate next = findNextWorkingSource();
+            if (next != null) {
+                String label = next.quality != null && !next.quality.isEmpty() ? next.quality : next.addonName;
+                errorNextSourceBtn.setText("Try next source · " + label);
+                errorNextSourceBtn.setVisibility(View.VISIBLE);
+            } else {
+                errorNextSourceBtn.setVisibility(View.GONE);
+            }
+        }
         errorShowing = true;
         errorOverlay.setVisibility(inPip ? View.GONE : View.VISIBLE);
         setControlsVisible(false);
@@ -1157,6 +1291,22 @@ public final class YouTubeStyledPlayerActivity extends Activity {
 
     private void openDrawer(String heading, List<Choice> choices, Runnable onBack) {
         if (isFinishing() || isDestroyed() || drawerScrim == null) return;
+        if (drawerPanel != null) {
+            android.content.res.Configuration cfg = getResources().getConfiguration();
+            int wPx = getResources().getDisplayMetrics().widthPixels;
+            int targetW;
+            if (cfg.screenWidthDp >= 840) {
+                targetW = dp(380);
+            } else if (cfg.screenWidthDp >= 600) {
+                targetW = dp(340);
+            } else {
+                targetW = Math.max(dp(260), Math.min(dp(320), Math.round(wPx * 0.48f)));
+            }
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                targetW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END
+            );
+            drawerPanel.setLayoutParams(lp);
+        }
         main.removeCallbacks(hideControlsRunnable);
         drawerTitle.setText(heading);
         if (onBack != null) {
@@ -1336,6 +1486,10 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         dock.addView(subAction, dockItemLp());
 
         dock.addView(createDockAction(makeQualityDrawable(Color.WHITE), "Quality", v -> openQualityMenu(null)), dockItemLp());
+        dock.addView(createDockAction(UiIcons.get("aspect", Color.WHITE), ASPECT_NAMES[aspectMode], v -> {
+            setAspectMode((aspectMode + 1) % ASPECT_NAMES.length);
+            rebuildOverlayBar();
+        }), dockItemLp());
 
         if (episodeIds != null && episodeIds.length > 0) {
             dock.addView(createDockAction(makeEpisodesDrawable(Color.WHITE), "Episodes", v -> openEpisodesMenu()), dockItemLp());
@@ -1648,13 +1802,16 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         float containerAspect = containerW / (float) containerH;
         int targetW = containerW;
         int targetH = containerH;
-        if (aspectMode == 0) {
+        if (aspectMode == 0) { // Fit
             if (videoAspect > containerAspect) targetH = Math.round(containerW / videoAspect);
             else targetW = Math.round(containerH * videoAspect);
-        } else if (aspectMode == 1) {
+        } else if (aspectMode == 1) { // Fill (Crop)
             if (videoAspect > containerAspect) targetW = Math.round(containerH * videoAspect);
             else targetH = Math.round(containerW / videoAspect);
-        }
+        } else if (aspectMode == 2) { // Zoom (cinema 1.18x crop)
+            if (videoAspect > containerAspect) targetW = Math.round(containerH * videoAspect * 1.18f);
+            else targetH = Math.round(containerW / videoAspect * 1.18f);
+        } // 3 = Stretch (full container W x H)
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
             Math.max(1, targetW), Math.max(1, targetH), Gravity.CENTER
         );
@@ -1780,18 +1937,26 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private void applySubtitleStyle() {
         if (subtitleText == null) return;
         subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, SUB_SIZE_SP[subtitleSizeIdx]);
-        int[] colors = {Color.WHITE, Color.YELLOW, Color.CYAN};
-        subtitleText.setTextColor(colors[libraryStore.getSubColorIdx()]);
+        int colorIdx = Math.max(0, Math.min(SUB_COLORS.length - 1, libraryStore.getSubColorIdx()));
+        subtitleText.setTextColor(SUB_COLORS[colorIdx]);
         subtitleText.setTypeface(Typeface.DEFAULT,
             libraryStore.getSubBold() ? Typeface.BOLD : Typeface.NORMAL);
-        subtitleText.setBackground(libraryStore.getSubBackground() ? pillBg(Color.argb(155, 0, 0, 0), 6) : null);
+        int bgLevel = libraryStore.getSubBgOpacity();
+        int alpha = SUB_OPACITY_ALPHA[Math.max(0, Math.min(SUB_OPACITY_ALPHA.length - 1, bgLevel))];
+        subtitleText.setBackground(alpha > 0 ? pillBg(Color.argb(alpha, 0, 0, 0), 7) : null);
+        int edge = libraryStore.getSubEdgeStyle();
+        if (edge == 0) subtitleText.setShadowLayer(6f, 0f, 2f, Color.BLACK);
+        else if (edge == 1) subtitleText.setShadowLayer(10f, 0f, 0f, Color.BLACK);
+        else subtitleText.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
         subtitleText.setPadding(dp(14), dp(5), dp(14), dp(5));
+        lastSubBottomMarginDp = -1;
         positionSubtitles();
     }
 
     private void positionSubtitles() {
         if (subtitleText == null || !(subtitleText.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) return;
-        int targetDp = inPip ? 4 : controlsVisible && !screenLocked ? 98 : 28;
+        int extra = inPip ? 0 : libraryStore.getSubBottomOffsetDp();
+        int targetDp = (inPip ? 4 : controlsVisible && !screenLocked ? 98 : 28) + extra;
         if (targetDp == lastSubBottomMarginDp) return;
         lastSubBottomMarginDp = targetDp;
         lp.bottomMargin = dp(targetDp);
@@ -1884,6 +2049,15 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             titleCol.addView(subView);
         }
         topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        FrameLayout sleepBtn = createIconCircle(
+            UiIcons.get("moon", (sleepEndsAtMs > 0L || sleepEndOfEpisode) ? NETFLIX_RED : Color.WHITE),
+            38, NUVIO_GLASS_BG, NUVIO_GLASS_BORDER,
+            "Sleep timer", v -> openSleepTimerMenu()
+        );
+        LinearLayout.LayoutParams sleepLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        sleepLp.rightMargin = dp(8);
+        topBar.addView(sleepBtn, sleepLp);
 
         FrameLayout lockBtn = createIconCircle(
             makePadlockDrawable(Color.WHITE), 38, NUVIO_GLASS_BG, NUVIO_GLASS_BORDER,
@@ -2394,6 +2568,14 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 episodeLabel = targetLabel;
                 nextVideoId = null;
                 nextBannerDismissed = false;
+                preloadedStreams.clear();
+                failedStreamUrls.clear();
+                int keep = Math.min(result.size(), 24);
+                for (int i = 0; i < keep; i++) preloadedStreams.add(result.get(i));
+                if (drawerScrim != null && drawerScrim.getVisibility() == View.VISIBLE
+                        && drawerTitle != null && "Sources".contentEquals(drawerTitle.getText())) {
+                    closeDrawer();
+                }
                 subCache.clear();
                 clearSkipSegments();
                 subCacheVideoId = null;
@@ -2567,20 +2749,104 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         }
     }
 
+    private void parsePreloadedStreams(String jsonRaw) {
+        preloadedStreams.clear();
+        if (jsonRaw == null || jsonRaw.isEmpty()) return;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(jsonRaw);
+            int limit = Math.min(arr.length(), 24);
+            for (int i = 0; i < limit; i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String url = o.optString("url", "").trim();
+                if (!url.startsWith("http://") && !url.startsWith("https://")) continue;
+                StremioClient.StreamCandidate sc = new StremioClient.StreamCandidate(
+                    o.optString("addonName", "Addon"),
+                    o.optString("title", ""),
+                    url,
+                    o.optString("quality", "Auto"),
+                    o.optString("tags", ""),
+                    o.optLong("sizeBytes", 0L),
+                    o.optString("headers", ""),
+                    o.optString("languages", "")
+                );
+                preloadedStreams.add(sc);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private String formatRemainingSleep() {
+        long remMs = sleepEndsAtMs - System.currentTimeMillis();
+        if (remMs <= 0L) return "";
+        long totalSec = Math.max(1L, (remMs + 999L) / 1000L);
+        long mins = totalSec / 60L;
+        long secs = totalSec % 60L;
+        if (mins >= 1L) return mins + "m " + secs + "s left";
+        return secs + "s left";
+    }
+
+    private void openSleepTimerMenu() {
+        List<Choice> menu = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        boolean timerRunning = sleepEndsAtMs > now && !sleepEndOfEpisode;
+        String remLabel = timerRunning ? formatRemainingSleep() : null;
+        int[] mins = {0, 15, 30, 60};
+        for (int m : mins) {
+            final int minutes = m;
+            String lbl = minutes == 0 ? "Off" : (minutes + " minutes");
+            boolean active = minutes == 0
+                ? (!timerRunning && !sleepEndOfEpisode)
+                : (timerRunning && sleepSelectedMinutes == minutes);
+            String sub = (active && timerRunning) ? remLabel : null;
+            menu.add(new Choice(lbl, sub, active ? "Active" : null, active, false, () -> {
+                main.removeCallbacks(sleepTimerRunnable);
+                sleepEndOfEpisode = false;
+                if (minutes == 0) {
+                    sleepEndsAtMs = 0L;
+                    sleepSelectedMinutes = 0;
+                    showHud("Sleep timer · Off");
+                } else {
+                    sleepSelectedMinutes = minutes;
+                    sleepEndsAtMs = System.currentTimeMillis() + minutes * 60_000L;
+                    main.postDelayed(sleepTimerRunnable, minutes * 60_000L);
+                    showHud("Sleep timer · " + minutes + "m");
+                }
+                rebuildOverlayBar();
+                closeDrawer();
+            }));
+        }
+        menu.add(new Choice("End of episode", "Pause instead of auto-playing next", sleepEndOfEpisode ? "Active" : null, sleepEndOfEpisode, false, () -> {
+            main.removeCallbacks(sleepTimerRunnable);
+            sleepEndsAtMs = 0L;
+            sleepSelectedMinutes = 0;
+            sleepEndOfEpisode = true;
+            showHud("Sleep · End of episode");
+            rebuildOverlayBar();
+            closeDrawer();
+        }));
+        String heading = timerRunning ? ("Sleep timer · " + remLabel)
+            : (sleepEndOfEpisode ? "Sleep timer · End of ep" : "Sleep timer");
+        openDrawer(heading, menu);
+    }
+
     private void openSourceMenu() {
-        if (videoId == null || sheetLoading) return;
+        if (videoId == null) return;
+        final boolean[] shown = {false};
+        if (!preloadedStreams.isEmpty()) {
+            shown[0] = true;
+            showSourceMenu(preloadedStreams, Collections.emptyList());
+        }
+        if (sheetLoading) return;
         sheetLoading = true;
         final String id = videoId;
         final String type = mediaType != null ? mediaType : "movie";
         final String label = episodeLabel;
-        final boolean[] shown = {false};
-        showHud("Finding sources...");
+        if (!shown[0]) showHud("Finding sources...");
         safeExec(() -> {
             try {
                 // No grace limit here: the list simply grows while slower addons answer
                 fetchStreams(type, id, label, 0L, (streams, web) -> main.post(() -> {
                     if (isFinishing() || isDestroyed() || player == null || !id.equals(videoId)) return;
-                    // Once the user has closed the list or opened another menu, leave the screen alone
                     if (shown[0] && !(drawerScrim != null && drawerScrim.getVisibility() == View.VISIBLE
                             && "Sources".contentEquals(drawerTitle.getText()))) return;
                     shown[0] = true;
@@ -2598,10 +2864,20 @@ public final class YouTubeStyledPlayerActivity extends Activity {
 
     private void showSourceMenu(List<StremioClient.StreamCandidate> streams, List<StremioClient.StreamCandidate> web) {
         List<Choice> menu = new ArrayList<>();
-        for (StremioClient.StreamCandidate sc : streams) {
-            String size = sc.formattedSize();
-            String heading = sc.quality + " · " + sc.addonName + (size.isEmpty() ? "" : " · " + size);
-            menu.add(new Choice(heading, sc.title, null, sc.url.equals(streamUrl), true, () -> {
+        String sortPref = libraryStore.getStreamSort();
+        List<StremioClient.StreamCandidate> sorted = StreamFilter.sort(streams, sortPref);
+        for (StremioClient.StreamCandidate sc : sorted) {
+            StringBuilder badgeStr = new StringBuilder();
+            for (StreamFilter.Badge b : StreamFilter.badgesOf(sc)) {
+                if (badgeStr.length() > 0) badgeStr.append(" · ");
+                badgeStr.append(b.label);
+            }
+            String heading = (badgeStr.length() > 0 ? badgeStr.toString() : sc.quality) + " · " + sc.addonName;
+            boolean active = sc.url.equals(streamUrl);
+            boolean failed = !active && failedStreamUrls.contains(sc.url);
+            String badge = active ? "Playing" : (failed ? "Failed" : null);
+            String subtitle = failed ? ("Failed earlier · " + (sc.title != null ? sc.title : "")) : sc.title;
+            menu.add(new Choice(heading, subtitle, badge, active, true, () -> {
                 if (player == null) return;
                 long pos = Math.max(0L, player.getCurrentPosition());
                 String sub = currentSubUrl;
@@ -2609,6 +2885,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 useStream(sc);
                 rebuildOverlayBar();
                 loadMediaItem(streamUrl, sub, pos);
+                showHud("Switched · " + sc.quality);
             }));
         }
         for (StremioClient.StreamCandidate sc : web) {
@@ -2659,7 +2936,11 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         if (player == null || isFinishing() || isDestroyed()) return;
         boolean off = player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
         List<Choice> menu = new ArrayList<>();
-        menu.add(new Choice("Appearance", "Size & background box", "›", false, false, this::openSubtitleStyleMenu));
+        int cIdx = Math.max(0, Math.min(SUB_COLOR_NAMES.length - 1, libraryStore.getSubColorIdx()));
+        int bgLvl = libraryStore.getSubBgOpacity();
+        String[] bgLabels = {"No box", "Subtle box", "Medium box", "Solid box"};
+        String styleSummary = SUB_COLOR_NAMES[cIdx] + " · " + bgLabels[Math.max(0, Math.min(3, bgLvl))];
+        menu.add(new Choice("Appearance", styleSummary, "›", false, false, this::openSubtitleStyleMenu));
         menu.add(new Choice("Sync delay", formatDelayLabel(subtitleDelayMs), "›", false, false, this::openSubtitleDelayMenu));
         menu.add(new Choice("Off", null, null, off, true, () -> {
             currentSubUrl = null;
@@ -2884,23 +3165,134 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     }
 
     private void openSubtitleStyleMenu() {
-        List<Choice> menu = new ArrayList<>();
-        for (int i = 0; i < SUB_SIZES.length; i++) {
-            final int size = i;
-            menu.add(new Choice("Size: " + SUB_SIZES[i], null, null, size == subtitleSizeIdx, false, () -> {
-                subtitleSizeIdx = size;
-                libraryStore.setSubSizeIdx(size);
-                applySubtitleStyle();
-                openSubtitleStyleMenu();
-            }));
-        }
-        boolean bg = libraryStore.getSubBackground();
-        menu.add(new Choice("Background box", bg ? "Visible behind captions" : "Off (drop shadow only)", bg ? "On" : "Off", bg, false, () -> {
-            libraryStore.setSubBackground(!bg);
+        closeDrawer();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(14), dp(18), dp(8));
+
+        final TextView preview = new TextView(this);
+        preview.setText("The stars looked closer tonight.");
+        preview.setGravity(Gravity.CENTER);
+        preview.setPadding(dp(14), dp(8), dp(14), dp(8));
+        FrameLayout previewFrame = new FrameLayout(this);
+        previewFrame.setBackground(roundedStrokeBg(Color.parseColor("#18181D"), Color.parseColor("#2A2A34"), 10));
+        previewFrame.setPadding(dp(12), dp(18), dp(12), dp(18));
+        previewFrame.addView(preview, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ));
+        box.addView(previewFrame);
+
+        final Runnable refreshPreview = () -> {
+            int cIdx = Math.max(0, Math.min(SUB_COLORS.length - 1, libraryStore.getSubColorIdx()));
+            int bgLvl = libraryStore.getSubBgOpacity();
+            int alpha = SUB_OPACITY_ALPHA[Math.max(0, Math.min(SUB_OPACITY_ALPHA.length - 1, bgLvl))];
+            int edge = libraryStore.getSubEdgeStyle();
+            preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(22f, SUB_SIZE_SP[subtitleSizeIdx]));
+            preview.setTextColor(SUB_COLORS[cIdx]);
+            preview.setTypeface(Typeface.DEFAULT, libraryStore.getSubBold() ? Typeface.BOLD : Typeface.NORMAL);
+            preview.setBackground(alpha > 0 ? pillBg(Color.argb(alpha, 0, 0, 0), 7) : null);
+            if (edge == 0) preview.setShadowLayer(6f, 0f, 2f, Color.BLACK);
+            else if (edge == 1) preview.setShadowLayer(10f, 0f, 0f, Color.BLACK);
+            else preview.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
             applySubtitleStyle();
-            openSubtitleStyleMenu();
-        }));
-        openDrawer("Subtitle appearance", menu, this::showSubtitleMenu);
+        };
+        refreshPreview.run();
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setPadding(0, dp(12), 0, 0);
+
+        addSubOptionRow(controls, "Size", SUB_SIZES, () -> subtitleSizeIdx, i -> {
+            subtitleSizeIdx = i;
+            libraryStore.setSubSizeIdx(i);
+            refreshPreview.run();
+        });
+        addSubOptionRow(controls, "Color", SUB_COLOR_NAMES, () -> libraryStore.getSubColorIdx(), i -> {
+            libraryStore.setSubColorIdx(i);
+            refreshPreview.run();
+        });
+        addSubOptionRow(controls, "Background", SUB_OPACITY_NAMES, () -> libraryStore.getSubBgOpacity(), i -> {
+            libraryStore.setSubBgOpacity(i);
+            refreshPreview.run();
+        });
+        addSubOptionRow(controls, "Edge", SUB_EDGE_NAMES, () -> libraryStore.getSubEdgeStyle(), i -> {
+            libraryStore.setSubEdgeStyle(i);
+            refreshPreview.run();
+        });
+        String[] offsetLabels = {"Default", "+12", "+24", "+36"};
+        addSubOptionRow(controls, "Height", offsetLabels, () -> {
+            int cur = libraryStore.getSubBottomOffsetDp();
+            for (int k = 0; k < SUB_OFFSETS_DP.length; k++) if (cur == SUB_OFFSETS_DP[k]) return k;
+            return 0;
+        }, i -> {
+            libraryStore.setSubBottomOffsetDp(SUB_OFFSETS_DP[i]);
+            refreshPreview.run();
+        });
+
+        String[] boldLabels = {"Normal", "Bold"};
+        addSubOptionRow(controls, "Weight", boldLabels, () -> libraryStore.getSubBold() ? 1 : 0, i -> {
+            libraryStore.setSubBold(i == 1);
+            refreshPreview.run();
+        });
+
+        scroll.addView(controls);
+        box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(230)));
+
+        new AlertDialog.Builder(this)
+            .setTitle("Subtitle style")
+            .setView(box)
+            .setPositiveButton("Done", null)
+            .show();
+    }
+
+    private interface IntSupplier { int get(); }
+    private interface IntConsumer { void accept(int value); }
+
+    private void addSubOptionRow(LinearLayout parent, String title, String[] labels, IntSupplier getter, IntConsumer setter) {
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(NUVIO_MUTED);
+        tv.setTextSize(11f);
+        tv.setPadding(0, dp(8), 0, dp(4));
+        parent.addView(tv);
+
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final Button[] btns = new Button[labels.length];
+        Runnable paint = () -> {
+            int sel = getter.get();
+            for (int i = 0; i < btns.length; i++) {
+                boolean active = i == sel;
+                btns[i].setTextColor(active ? Color.WHITE : NUVIO_MUTED);
+                btns[i].setBackground(roundedStrokeBg(
+                    active ? NETFLIX_RED : Color.parseColor("#1D1D24"),
+                    active ? NETFLIX_RED : Color.parseColor("#32323E"),
+                    8
+                ));
+            }
+        };
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            Button b = new Button(this);
+            b.setText(labels[i]);
+            b.setAllCaps(false);
+            b.setTextSize(11.5f);
+            b.setPadding(dp(12), 0, dp(12), 0);
+            b.setOnClickListener(v -> {
+                setter.accept(idx);
+                paint.run();
+            });
+            btns[i] = b;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+            lp.rightMargin = dp(6);
+            row.addView(b, lp);
+        }
+        paint.run();
+        hsv.addView(row);
+        parent.addView(hsv);
     }
 
     private String formatMs(long ms) {
@@ -3330,6 +3722,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         main.removeCallbacks(hideHudRunnable);
         main.removeCallbacks(hideUnlockRunnable);
         main.removeCallbacks(hideStartOverRunnable);
+        main.removeCallbacks(sleepTimerRunnable);
         clearPendingCues();
         try {
             new File(getCacheDir(), "tubestream_sub_shifted.srt").delete();
