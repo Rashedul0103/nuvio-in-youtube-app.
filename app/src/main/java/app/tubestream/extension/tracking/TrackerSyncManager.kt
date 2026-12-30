@@ -122,6 +122,17 @@ object TrackerSyncManager {
         }
     }
 
+    /** Titles the service links to this one; null when it could not be asked. */
+    internal fun relatedTo(id: TrackerId, imdb: String, movie: Boolean): List<Candidate>? {
+        ensure()
+        return if (id == TrackerId.TRAKT) trakt!!.relatedTo(imdb, movie) else simkl!!.relatedTo(imdb, movie)
+    }
+
+    internal fun imdbOf(id: TrackerId, serviceId: String, movie: Boolean): String {
+        ensure()
+        return if (id == TrackerId.SIMKL) simkl!!.imdbOf(serviceId, movie) else ""
+    }
+
     @JvmStatic
     fun buildBrowserAuthUrl(id: TrackerId): String? = trackerOf(id).buildBrowserAuthUrl()
 
@@ -138,6 +149,7 @@ object TrackerSyncManager {
     @JvmStatic
     fun disconnect(id: TrackerId, clearCursor: Boolean) {
         trackerOf(id).disconnect(clearCursor)
+        Recommendations.clear(ensure(), id)
         clearQueueFor(id.key)
     }
 

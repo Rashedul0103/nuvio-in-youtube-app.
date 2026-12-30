@@ -178,7 +178,9 @@ public final class StremioActivity extends Activity {
     private String discoverGenre = "All";
     private String discoverSort = "featured";
     private int discoverCatalogIdx = 0;
-    private String libraryFilter = "all";
+    private String libraryFilter = "suggest";
+    private boolean suggesting;
+    private final Set<String> suggestTried = new HashSet<>(); // one automatic build per run
     private String libraryTab = "watching";
     private boolean librarySyncing;
     private boolean finishedSynced; // one automatic sync per run when Finished is first opened
@@ -2999,6 +3001,7 @@ public final class StremioActivity extends Activity {
         boolean connected = app.tubestream.extension.tracking.TrackerSyncManager.hasAnyConnected();
 
         boolean finishedView = "finished".equals(libraryFilter);
+        boolean suggestView = "suggest".equals(libraryFilter);
         List<LibraryStore.SavedItem> saved = new ArrayList<>();
         for (LibraryStore.SavedItem si : finishedView ? libraryStore.getFinished() : allSaved) {
             boolean isSeries = "series".equalsIgnoreCase(si.type) || "anime".equalsIgnoreCase(si.type);
@@ -3015,11 +3018,11 @@ public final class StremioActivity extends Activity {
             saved.sort((a, b) -> Integer.compare(parseYear(b.year != null ? b.year : "0"), parseYear(a.year != null ? a.year : "0")));
         }
 
-        if (!allSaved.isEmpty() || connected) {
+        {
             // The chips share the width, so none of them is ever cut off
             LinearLayout typeRow = new LinearLayout(this);
             typeRow.setGravity(Gravity.CENTER_VERTICAL);
-            String[][] types = {{"all", "All"}, {"movies", "Movies"}, {"series", "Series"},
+            String[][] types = {{"suggest", "Suggestions"}, {"movies", "Movies"}, {"series", "Series"},
                 {"plan", "Plan to watch"}, {"finished", "Finished"}};
             for (int i = 0; i < types.length; i++) {
                 String[] type = types[i];
@@ -3032,12 +3035,18 @@ public final class StremioActivity extends Activity {
                     }
                 });
                 chip.setSingleLine(true);
+                chip.setTextSize(11f);
+                chip.setPadding(dp(4), 0, dp(4), 0);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(32), 1f);
-                lp.setMargins(0, 0, i == types.length - 1 ? 0 : dp(5), 0);
+                lp.setMargins(0, 0, i == types.length - 1 ? 0 : dp(4), 0);
                 typeRow.addView(chip, lp);
             }
             bodyContainer.addView(typeRow);
+            if (suggestView) {
+                renderSuggestions(connected);
+                return;
+            }
             LinearLayout sortRow = new LinearLayout(this);
             sortRow.setGravity(Gravity.CENTER_VERTICAL);
             sortRow.setPadding(dp(2), dp(6), 0, 0);
@@ -3091,8 +3100,8 @@ public final class StremioActivity extends Activity {
         }
         if (saved.isEmpty()) {
             bodyContainer.addView(emptyState("bookmark", "No matches in this filter",
-                "Try another filter to see the rest of your library.", "Show All", () -> {
-                    libraryFilter = "all";
+                "Try another filter to see the rest of your library.", "Show movies", () -> {
+                    libraryFilter = "movies";
                     renderActiveTab();
                 }));
             return;
@@ -3133,6 +3142,80 @@ public final class StremioActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
         lp.setMargins(dp(5), dp(5), 0, 0);
         ((FrameLayout) cover).addView(badge, lp);
+    }
+
+    /** A Movies and a Series row for each connected tracker, ranked from the user's own scores. */
+    private void renderSuggestions(boolean connected) {
+        bodyContainer.addView(spacer(8));
+        if (!connected) {
+            bodyContainer.addView(emptyState("bookmark", "Connect Simkl or Trakt",
+                "Suggestions are built from the titles you rate and finish.", "Connect", () -> {
+                    switchTab("settings");
+                    openSettingsPage("tracking");
+                }));
+            return;
+        }
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(label(suggesting ? "Finding titles for you…" : "Ranked by your ratings", 12, false, textSecondary),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button refresh = flatButton(suggesting ? "…" : "↻", accentColor);
+        refresh.setTextSize(18f);
+        refresh.setEnabled(!suggesting);
+        refresh.setContentDescription("Refresh suggestions");
+        refresh.setOnClickListener(v -> refreshSuggestions());
+        head.addView(refresh, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        bodyContainer.addView(head);
+
+        boolean stale = false;
+        for (app.tubestream.extension.tracking.TrackerId id : app.tubestream.extension.tracking.TrackerId.values()) {
+            app.tubestream.extension.tracking.TrackerStatus status =
+                app.tubestream.extension.tracking.TrackerSyncManager.getStatus(id);
+            if (!status.getConnected()) continue;
+            String service = id == app.tubestream.extension.tracking.TrackerId.TRAKT ? "Trakt" : "Simkl";
+            if (app.tubestream.extension.tracking.Recommendations.isStale(this, id)) stale |= suggestTried.add(id.getKey());
+            for (boolean movies : new boolean[]{true, false}) {
+                bodyContainer.addView(sectionHeader(service + (movies ? " · Movies" : " · Series")));
+                List<JSONObject> items =
+                    app.tubestream.extension.tracking.Recommendations.cached(this, id, movies);
+                if (!items.isEmpty()) {
+                    renderShelfItems(bodyContainer, items, movies ? "movie" : "series");
+                } else {
+                    String why = suggesting ? "Loading…"
+                        : app.tubestream.extension.tracking.Recommendations.hasResult(this, id)
+                            ? "Nothing yet. Rate or finish a few " + (movies ? "movies" : "series") + ", then refresh."
+                            : "Couldn't get suggestions. Tap ↻ to try again.";
+                    bodyContainer.addView(label(why, 12, false, textSecondary));
+                }
+            }
+        }
+        if (stale) main.post(this::refreshSuggestions);
+    }
+
+    private void refreshSuggestions() {
+        if (suggesting) return;
+        suggesting = true;
+        safeExec(() -> {
+            boolean failed = false;
+            try {
+                for (app.tubestream.extension.tracking.TrackerId id : app.tubestream.extension.tracking.TrackerId.values()) {
+                    if (!app.tubestream.extension.tracking.TrackerSyncManager.getStatus(id).getConnected()) continue;
+                    // Fresh ratings and finished titles first, so the ranking uses them
+                    app.tubestream.extension.tracking.TrackerSyncManager.syncNow(id);
+                    failed |= !app.tubestream.extension.tracking.Recommendations.build(this, id);
+                }
+            } catch (Throwable t) {
+                failed = true;
+            }
+            final boolean problem = failed;
+            main.post(() -> {
+                suggesting = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (problem) Toast.makeText(this, "Some suggestions couldn't be loaded.", Toast.LENGTH_SHORT).show();
+                if ("library".equals(activeTab) && activeDetails == null) renderActiveTab();
+            });
+        });
+        if ("library".equals(activeTab) && activeDetails == null) renderActiveTab();
     }
 
     private TextView libraryChip(String text, boolean active, Runnable onClick) {

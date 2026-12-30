@@ -404,6 +404,60 @@ class SimklTracker(private val context: Context) : MediaTracker {
         }
     }
 
+    /** SIMKL's title pages take its own id, which its redirect service gives for an IMDb id. */
+    private fun simklIdFor(imdb: String, movie: Boolean): String {
+        val cache = context.getSharedPreferences("tubestream_simkl_ids", Context.MODE_PRIVATE)
+        cache.getString(imdb, null)?.let { return it }
+        val location = runCatching {
+            val req = Request.Builder()
+                .url(buildUrl("/redirect?to=simkl&imdb=$imdb&type=" + if (movie) "movie" else "tv"))
+                .header("User-Agent", "tubestream/${BuildConfig.VERSION_NAME}")
+                .get()
+                .build()
+            http.newBuilder().followRedirects(false).build().newCall(req).execute().use { it.header("Location") }
+        }.getOrNull().orEmpty()
+        val found = Regex("/(movies|tv|anime)/(\\d+)").find(location) ?: return ""
+        val value = found.groupValues[1] + "/" + found.groupValues[2]
+        cache.edit().putString(imdb, value).apply()
+        return value
+    }
+
+    private fun publicGet(path: String): JSONObject? = runCatching {
+        val req = Request.Builder()
+            .url(buildUrl(path))
+            .header("User-Agent", "tubestream/${BuildConfig.VERSION_NAME}")
+            .header("simkl-api-key", clientId())
+            .get()
+            .build()
+        http.newCall(req).execute().use { res ->
+            if (res.code == 200) JSONObject(res.body?.string().orEmpty()) else null
+        }
+    }.getOrNull()
+
+    /** "Viewers of this also liked", from the title's SIMKL page. */
+    fun relatedTo(imdb: String, movie: Boolean): List<Candidate>? {
+        val path = simklIdFor(imdb, movie)
+        if (path.isBlank()) return null
+        val detail = publicGet("/$path?extended=full") ?: return null
+        val arr = detail.optJSONArray("users_recommendations") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            val ids = item.optJSONObject("ids") ?: return@mapNotNull null
+            val id = ids.optString("imdb").takeIf { it.startsWith("tt") }.orEmpty()
+            val own = ids.optString("simkl")
+            if (id.isBlank() && own.isBlank()) return@mapNotNull null
+            val isMovie = item.optString("type", if (movie) "movie" else "tv") == "movie"
+            val year = item.optInt("year", 0).takeIf { it > 0 }?.toString() ?: ""
+            Candidate(id, own, isMovie, item.optString("title", ""), year, posterUrl(item.optString("poster", "")))
+        }
+    }
+
+    fun imdbOf(serviceId: String, movie: Boolean): String {
+        if (serviceId.isBlank()) return ""
+        val detail = publicGet((if (movie) "/movies/" else "/tv/") + serviceId + "?extended=full")
+        return detail?.optJSONObject("ids")?.optString("imdb")?.takeIf { it.startsWith("tt") }.orEmpty()
+    }
+
     /** SIMKL sends only the image path; its docs ask for the wsrv.nl image proxy. */
     private fun posterUrl(path: String): String =
         if (path.isBlank() || path == "null") ""

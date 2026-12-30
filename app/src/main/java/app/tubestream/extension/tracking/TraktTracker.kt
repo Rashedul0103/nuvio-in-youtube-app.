@@ -542,6 +542,20 @@ class TraktTracker(private val context: Context) : MediaTracker {
 
     private data class RawResponse(val code: Int, val body: String, val retryAfterSec: Long)
 
+    fun relatedTo(imdb: String, movie: Boolean): List<Candidate>? {
+        val kind = if (movie) "movies" else "shows"
+        val res = authorizedGet("/$kind/$imdb/related?extended=full&limit=15")
+        if (res.code != 200) return null
+        val arr = runCatching { JSONArray(res.body) }.getOrNull() ?: return null
+        return (0 until arr.length()).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = item.optJSONObject("ids")?.optString("imdb").orEmpty()
+            if (!id.startsWith("tt")) return@mapNotNull null
+            val year = item.optInt("year", 0).takeIf { it > 0 }?.toString() ?: ""
+            Candidate(id, "", movie, item.optString("title", ""), year, "")
+        }
+    }
+
     /** rows is null when any page failed, so a partial list never replaces a full one. */
     private class Pages(val code: Int, val rows: List<JSONObject>?)
 
