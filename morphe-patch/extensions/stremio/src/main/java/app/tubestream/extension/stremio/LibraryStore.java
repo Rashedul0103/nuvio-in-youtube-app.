@@ -35,6 +35,8 @@ public final class LibraryStore {
         public String year;
         public String rating;
         public long savedAt;
+        /** Tracker list: "watching", "plantowatch", "hold", "completed", or empty. */
+        public String list;
     }
 
     public static final class CatalogSourceRef {
@@ -182,10 +184,20 @@ public final class LibraryStore {
                 if (item.name == null || item.name.isEmpty()) item.name = existing.name;
                 if (item.year == null || item.year.isEmpty()) item.year = existing.year;
                 if (item.rating == null || item.rating.isEmpty()) item.rating = existing.rating;
+                if (item.list == null || item.list.isEmpty()) item.list = existing.list;
             }
             map.put(key, item);
             saveSavedMap(map);
         }
+    }
+
+    /** Moves a title that is already saved to another tracker list. Does nothing otherwise. */
+    public synchronized void setSavedList(String metaId, String type, String list) {
+        Map<String, SavedItem> map = getSavedMap();
+        SavedItem item = map.get(savedKey(metaId, type));
+        if (item == null || (list == null ? "" : list).equals(item.list)) return;
+        item.list = list;
+        saveSavedMap(map);
     }
 
     public synchronized void removeSaved(String metaId, String type) {
@@ -567,6 +579,7 @@ public final class LibraryStore {
                 s.year = o.optString("year", "");
                 s.rating = o.optString("rating", "");
                 s.savedAt = o.optLong("savedAt", 0L);
+                s.list = o.optString("list", "");
                 out.put(savedKey(s.id, s.type), s);
             }
         } catch (Throwable ignored) {}
@@ -588,6 +601,7 @@ public final class LibraryStore {
                 o.put("year", s.year);
                 o.put("rating", s.rating);
                 o.put("savedAt", s.savedAt);
+                o.put("list", s.list);
                 root.put(e.getKey(), o);
             }
             prefs.edit().putString(KEY_SAVED, root.toString()).apply();

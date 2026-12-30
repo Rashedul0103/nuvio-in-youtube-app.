@@ -358,8 +358,10 @@ class TraktTracker(private val context: Context) : MediaTracker {
                             this.name = media.optString("title", "")
                             this.year = media.optInt("year", 0).takeIf { it > 0 }?.toString() ?: ""
                             this.savedAt = TrackerSecurity.parseIsoMs(entry.optString("listed_at"))
+                            this.list = "plantowatch"
                         }
                         lib.putSavedItemDirectly(si)
+                        lib.setSavedList(si.id, si.type, "plantowatch")
                         pulledWatchlist++
                     }
                 }

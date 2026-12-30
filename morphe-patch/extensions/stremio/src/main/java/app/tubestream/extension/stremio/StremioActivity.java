@@ -174,6 +174,9 @@ public final class StremioActivity extends Activity {
     private String discoverSort = "featured";
     private int discoverCatalogIdx = 0;
     private String libraryFilter = "all";
+    private String libraryTab = "saved";
+    private String libraryList = "all";
+    private boolean librarySyncing;
     private String lastSearchQuery = "";
     private LibraryStore.AddonCollectionFolder activeAddonCollection = null;
     private RowPage activeRowPage;
@@ -2959,66 +2962,45 @@ public final class StremioActivity extends Activity {
     }
 
     private void renderLibraryTab() {
-        List<LibraryStore.ProgressItem> cw = libraryStore.getContinueWatching();
-        renderContinueWatching(bodyContainer, cw);
-
-        // Downloads tracker & Wi-Fi only safeguard inside Library tab
-        LinearLayout dlHdr = new LinearLayout(this);
-        dlHdr.setOrientation(LinearLayout.HORIZONTAL);
-        dlHdr.setGravity(Gravity.CENTER_VERTICAL);
-        dlHdr.setPadding(0, dp(cw.isEmpty() ? 4 : 14), 0, dp(7));
-        dlHdr.addView(label("Downloads", 14, true, textPrimary),
-            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final boolean wifiOnly = libraryStore.getWifiOnlyDownloads();
-        Button wifiChip = outlineButton(wifiOnly ? "Wi-Fi only: ON" : "Wi-Fi only: OFF");
-        wifiChip.setTextSize(11f);
-        wifiChip.setTextColor(wifiOnly ? accentColor : textSecondary);
-        wifiChip.setPadding(dp(10), 0, dp(10), 0);
-        wifiChip.setOnClickListener(v -> {
-            boolean next = !libraryStore.getWifiOnlyDownloads();
-            libraryStore.setWifiOnlyDownloads(next);
-            Toast.makeText(
-                this,
-                next ? "New downloads will wait for Wi-Fi" : "New downloads allowed on mobile data",
-                Toast.LENGTH_SHORT
-            ).show();
-            renderActiveTab();
-        });
-        dlHdr.addView(wifiChip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
-        bodyContainer.addView(dlHdr);
-
-        libraryDownloadsWrap = new LinearLayout(this);
-        libraryDownloadsWrap.setOrientation(LinearLayout.VERTICAL);
-        bodyContainer.addView(libraryDownloadsWrap);
         main.removeCallbacks(downloadsPollRunnable);
-        if (refreshLibraryDownloads()) {
-            main.postDelayed(downloadsPollRunnable, 1500L);
-        }
-
-        // Saved Library grid with filter chips & sort controls
-        List<LibraryStore.SavedItem> allSaved = new ArrayList<>(libraryStore.getSavedItems());
-        Set<String> downloadedIds = new HashSet<>();
-        for (LibraryStore.DownloadRecord rec : libraryStore.getDownloads()) {
-            if (rec != null && rec.title != null && !rec.title.isEmpty()) {
-                String base = rec.title.trim();
-                int epSep = base.indexOf(" · ");
-                if (epSep > 0) base = base.substring(0, epSep).trim();
-                downloadedIds.add(base.toLowerCase(java.util.Locale.US));
+        libraryDownloadsWrap = null;
+        int savedCount = libraryStore.getSavedItems().size();
+        int watchingCount = libraryStore.getContinueWatching().size();
+        int downloadCount = libraryStore.getDownloads().size();
+        bodyContainer.addView(segmentedRow(
+            new String[][]{
+                {"saved", "Saved " + savedCount},
+                {"watching", "Watching " + watchingCount},
+                {"downloads", downloadCount > 0 ? "Downloads " + downloadCount : "Downloads"}
+            },
+            libraryTab,
+            val -> {
+                libraryTab = val;
+                renderActiveTab();
+                if (mainScroll != null) mainScroll.scrollTo(0, 0);
             }
+        ));
+        bodyContainer.addView(spacer(12));
+        if ("watching".equals(libraryTab)) renderLibraryWatching();
+        else if ("downloads".equals(libraryTab)) renderLibraryDownloadsTab();
+        else renderLibrarySaved();
+    }
+
+    private void renderLibrarySaved() {
+        List<LibraryStore.SavedItem> allSaved = new ArrayList<>(libraryStore.getSavedItems());
+        boolean connected = app.tubestream.extension.tracking.TrackerSyncManager.hasAnyConnected();
+        Set<String> lists = new HashSet<>();
+        for (LibraryStore.SavedItem si : allSaved) {
+            if (si.list != null && !si.list.isEmpty()) lists.add(si.list);
         }
-        int movieCount = 0;
-        int seriesCount = 0;
-        int downloadedCount = 0;
+        if (!lists.contains(libraryList)) libraryList = "all";
+
         List<LibraryStore.SavedItem> saved = new ArrayList<>();
         for (LibraryStore.SavedItem si : allSaved) {
-            boolean isSeries = "series".equalsIgnoreCase(si.type);
-            if (isSeries) seriesCount++;
-            else movieCount++;
-            boolean isDl = si.name != null && downloadedIds.contains(si.name.toLowerCase(java.util.Locale.US));
-            if (isDl) downloadedCount++;
+            boolean isSeries = "series".equalsIgnoreCase(si.type) || "anime".equalsIgnoreCase(si.type);
             if ("movies".equals(libraryFilter) && isSeries) continue;
             if ("series".equals(libraryFilter) && !isSeries) continue;
-            if ("downloaded".equals(libraryFilter) && !isDl) continue;
+            if (!"all".equals(libraryList) && !libraryList.equals(si.list)) continue;
             saved.add(si);
         }
 
@@ -3029,74 +3011,65 @@ public final class StremioActivity extends Activity {
             saved.sort((a, b) -> Integer.compare(parseYear(b.year != null ? b.year : "0"), parseYear(a.year != null ? a.year : "0")));
         }
 
-        LinearLayout savedHeader = new LinearLayout(this);
-        savedHeader.setOrientation(LinearLayout.HORIZONTAL);
-        savedHeader.setGravity(Gravity.CENTER_VERTICAL);
-        savedHeader.setPadding(0, dp(14), 0, dp(7));
-        savedHeader.addView(label("Saved library (" + saved.size() + ")", 14, true, textPrimary),
-            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        bodyContainer.addView(savedHeader);
-
         if (!allSaved.isEmpty()) {
-            HorizontalScrollView lfScroll = new HorizontalScrollView(this);
-            lfScroll.setHorizontalScrollBarEnabled(false);
-            lfScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            LinearLayout lfRow = new LinearLayout(this);
-            lfRow.setOrientation(LinearLayout.HORIZONTAL);
-            lfRow.setPadding(0, 0, 0, dp(8));
-            String[][] filters = {
-                {"all", "All (" + allSaved.size() + ")"},
-                {"movies", "Movies (" + movieCount + ")"},
-                {"series", "Series (" + seriesCount + ")"},
-                {"downloaded", "Downloaded (" + downloadedCount + ")"}
-            };
-            for (String[] flt : filters) {
-                boolean active = flt[0].equals(libraryFilter);
-                Button fb = new Button(this);
-                fb.setText(flt[1]);
-                fb.setAllCaps(false);
-                fb.setTextSize(11f);
-                fb.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                fb.setTextColor(active ? onAccentColor : textPrimary);
-                fb.setIncludeFontPadding(false);
-                fb.setGravity(Gravity.CENTER);
-                fb.setMinHeight(0);
-                fb.setMinimumHeight(0);
-                fb.setMinWidth(0);
-                fb.setMinimumWidth(0);
-                fb.setPadding(dp(12), dp(5), dp(12), dp(5));
-                fb.setBackground(pressable(roundedBg(
-                    active ? accentColor : surfaceColor,
-                    materialMode ? 999 : 10,
-                    active ? 0 : dividerColor,
-                    active ? 0 : 1
-                )));
-                fb.setStateListAnimator(null);
-                final String key = flt[0];
-                fb.setOnClickListener(v -> {
-                    libraryFilter = key;
+            LinearLayout typeRow = new LinearLayout(this);
+            typeRow.setGravity(Gravity.CENTER_VERTICAL);
+            String[][] types = {{"all", "All"}, {"movies", "Movies"}, {"series", "Series"}};
+            for (String[] type : types) {
+                typeRow.addView(libraryChip(type[1], type[0].equals(libraryFilter), () -> {
+                    libraryFilter = type[0];
                     renderActiveTab();
-                });
-                LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
-                fLp.setMargins(0, 0, dp(6), 0);
-                lfRow.addView(fb, fLp);
+                }), chipMargins());
             }
-            lfScroll.addView(lfRow);
-            bodyContainer.addView(lfScroll);
-
-            if (!saved.isEmpty()) {
-                bodyContainer.addView(segmentedRow(
-                    new String[][]{{"recent", "Recent"}, {"title", "A–Z"}, {"year", "Year"}},
-                    libSort,
-                    val -> {
-                        libraryStore.setLibrarySort(val);
+            typeRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            String sortName = "title".equals(libSort) ? "A–Z" : "year".equals(libSort) ? "Year" : "Recent";
+            Button sort = flatButton(sortName + " ▾", textSecondary);
+            sort.setTextSize(12f);
+            sort.setContentDescription("Sort by: " + sortName);
+            sort.setOnClickListener(v -> {
+                String[] keys = {"recent", "title", "year"};
+                new AlertDialog.Builder(this)
+                    .setTitle("Sort by")
+                    .setItems(new String[]{"Recent", "A–Z", "Year"}, (dialog, which) -> {
+                        libraryStore.setLibrarySort(keys[which]);
                         renderActiveTab();
-                    }
-                ));
-                bodyContainer.addView(spacer(8));
-            }
+                    })
+                    .show();
+            });
+            typeRow.addView(sort);
+            bodyContainer.addView(typeRow);
         }
+
+        if (!lists.isEmpty() || connected) {
+            LinearLayout listRow = new LinearLayout(this);
+            listRow.setGravity(Gravity.CENTER_VERTICAL);
+            listRow.setPadding(0, dp(8), 0, 0);
+            HorizontalScrollView scroll = new HorizontalScrollView(this);
+            scroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = new LinearLayout(this);
+            if (!lists.isEmpty()) {
+                String[][] names = {{"all", "All lists"}, {"watching", "Watching"}, {"plantowatch", "Plan to watch"},
+                    {"hold", "On hold"}, {"completed", "Completed"}};
+                for (String[] name : names) {
+                    if (!"all".equals(name[0]) && !lists.contains(name[0])) continue;
+                    chips.addView(libraryChip(name[1], name[0].equals(libraryList), () -> {
+                        libraryList = name[0];
+                        renderActiveTab();
+                    }), chipMargins());
+                }
+            }
+            scroll.addView(chips);
+            listRow.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (connected) {
+                Button sync = flatButton(librarySyncing ? "Syncing…" : "↻ Sync now", accentColor);
+                sync.setTextSize(12f);
+                sync.setEnabled(!librarySyncing);
+                sync.setOnClickListener(v -> syncLibraryNow());
+                listRow.addView(sync);
+            }
+            bodyContainer.addView(listRow);
+        }
+        bodyContainer.addView(spacer(10));
 
         if (allSaved.isEmpty()) {
             bodyContainer.addView(emptyState("bookmark", "Nothing saved yet",
@@ -3107,23 +3080,180 @@ public final class StremioActivity extends Activity {
             bodyContainer.addView(emptyState("bookmark", "No matches in this filter",
                 "Try another filter to see the rest of your library.", "Show All", () -> {
                     libraryFilter = "all";
+                    libraryList = "all";
                     renderActiveTab();
                 }));
             return;
         }
-        List<JSONObject> metas = new ArrayList<>();
+        List<View> cards = new ArrayList<>();
         for (LibraryStore.SavedItem si : saved) {
+            JSONObject o = new JSONObject();
             try {
-                JSONObject o = new JSONObject();
                 o.put("id", si.id);
                 o.put("type", si.type);
                 o.put("name", si.name);
                 o.put("poster", savedPoster(si));
                 o.put("releaseInfo", si.year != null ? si.year : "");
-                metas.add(o);
             } catch (Throwable ignored) {}
+            View card = posterCardFromMeta(o, si.type, true, 0);
+            card.setOnLongClickListener(v -> {
+                showSavedActions(si, o);
+                return true;
+            });
+            cards.add(card);
         }
-        renderPosterGrid(bodyContainer, metas, "movie", null);
+        renderCardGrid(bodyContainer, cards);
+    }
+
+    private TextView libraryChip(String text, boolean active, Runnable onClick) {
+        TextView chip = label(text, 12, active, active ? onAccentColor : textPrimary);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(14), 0, dp(14), 0);
+        chip.setBackground(pressable(roundedBg(active ? accentColor : surfaceColor, 999,
+            active ? 0 : dividerColor, active ? 0 : 1)));
+        chip.setOnClickListener(v -> onClick.run());
+        return chip;
+    }
+
+    private LinearLayout.LayoutParams chipMargins() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+        lp.setMargins(0, 0, dp(6), 0);
+        return lp;
+    }
+
+    private void syncLibraryNow() {
+        if (librarySyncing) return;
+        librarySyncing = true;
+        renderActiveTab();
+        safeExec(() -> {
+            StringBuilder result = new StringBuilder();
+            try {
+                for (app.tubestream.extension.tracking.TrackerId id : app.tubestream.extension.tracking.TrackerId.values()) {
+                    if (!app.tubestream.extension.tracking.TrackerSyncManager.getStatus(id).getConnected()) continue;
+                    if (result.length() > 0) result.append('\n');
+                    result.append(app.tubestream.extension.tracking.TrackerSyncManager.syncNow(id).getMessage());
+                }
+            } catch (Throwable t) {
+                result.append("Sync failed. Check your connection and try again.");
+            }
+            main.post(() -> {
+                librarySyncing = false;
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, result.toString(), Toast.LENGTH_LONG).show();
+                if ("library".equals(activeTab) && activeDetails == null) renderActiveTab();
+            });
+        });
+    }
+
+    private app.tubestream.extension.tracking.MediaRef libraryRef(String id, String type, String name, String year) {
+        return app.tubestream.extension.tracking.MediaRef.parse(id, null, type, name, year, null);
+    }
+
+    /** Long-press on a saved title. */
+    private void showSavedActions(LibraryStore.SavedItem item, JSONObject meta) {
+        boolean watched = libraryStore.isWatched(item.id);
+        String[] actions = {"Open details", watched ? "Mark as not watched" : "Mark as watched", "Remove from library"};
+        new AlertDialog.Builder(this)
+            .setTitle(item.name)
+            .setItems(actions, (dialog, which) -> {
+                if (which == 0) {
+                    openDetailsDialog(item.id, item.type, item.name, savedPoster(item), meta);
+                    return;
+                }
+                if (which == 1) {
+                    libraryStore.setWatched(item.id, !watched);
+                    app.tubestream.extension.tracking.TrackerSyncManager.pushWatchedAsync(
+                        libraryRef(item.id, item.type, item.name, item.year), !watched);
+                } else {
+                    libraryStore.removeSaved(item.id, item.type);
+                    app.tubestream.extension.tracking.TrackerSyncManager.pushWatchlistAsync(
+                        libraryRef(item.id, item.type, item.name, item.year), false);
+                }
+                renderActiveTab();
+            })
+            .show();
+    }
+
+    private void renderLibraryWatching() {
+        List<LibraryStore.ProgressItem> watching = libraryStore.getContinueWatching();
+        if (watching.isEmpty()) {
+            bodyContainer.addView(emptyState("bookmark", "Nothing in progress",
+                "Titles you start watching appear here.", "Browse Home", () -> switchTab("home")));
+            return;
+        }
+        List<View> cards = new ArrayList<>();
+        for (LibraryStore.ProgressItem p : watching) {
+            int pct = p.durationMs > 0 ? (int) Math.min(100, (p.positionMs * 100L) / p.durationMs) : 0;
+            boolean nextUp = p.positionMs == 0L;
+            String episode = p.episodeLabel != null ? p.episodeLabel : "";
+            JSONObject o = new JSONObject();
+            try {
+                o.put("id", p.metaId);
+                o.put("type", p.type);
+                o.put("name", p.name);
+                o.put("poster", p.poster);
+                o.put("releaseInfo", nextUp ? "Next: " + episode
+                    : !episode.isEmpty() ? episode : pct + "% watched");
+            } catch (Throwable ignored) {}
+            View card = posterCardFromMeta(o, p.type, true, nextUp ? 0 : Math.max(4, pct), true,
+                p.videoId, p.episodeLabel);
+            card.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this)
+                    .setTitle(p.name)
+                    .setItems(new String[]{"Open details", "Remove from Continue watching"}, (dialog, which) -> {
+                        if (which == 0) {
+                            openDetailsDialog(p.metaId, p.type, p.name, p.poster, o);
+                        } else {
+                            libraryStore.removeProgressOfTitle(p.metaId);
+                            renderActiveTab();
+                        }
+                    })
+                    .show();
+                return true;
+            });
+            cards.add(card);
+        }
+        renderCardGrid(bodyContainer, cards);
+    }
+
+    private void renderLibraryDownloadsTab() {
+        final boolean wifiOnly = libraryStore.getWifiOnlyDownloads();
+        bodyContainer.addView(toggleRow("Download on Wi-Fi only", "New downloads wait for Wi-Fi", wifiOnly,
+            v -> libraryStore.setWifiOnlyDownloads(v)));
+        bodyContainer.addView(spacer(8));
+        libraryDownloadsWrap = new LinearLayout(this);
+        libraryDownloadsWrap.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.addView(libraryDownloadsWrap);
+        if (refreshLibraryDownloads()) {
+            main.postDelayed(downloadsPollRunnable, 1500L);
+        }
+    }
+
+    private void renderCardGrid(LinearLayout parent, List<View> cards) {
+        final int cols = responsiveGridCols();
+        final int gap = dp(isTabletWidth() ? 6 : 4);
+        LinearLayout row = null;
+        for (int i = 0; i < cards.size(); i++) {
+            int col = i % cols;
+            if (col == 0) {
+                row = new LinearLayout(this);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.setMargins(0, 0, 0, dp(isTabletWidth() ? 14 : 10));
+                parent.addView(row, rlp);
+            }
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.setMargins(col == 0 ? 0 : gap, 0, col == cols - 1 ? 0 : gap, 0);
+            row.addView(cards.get(i), clp);
+        }
+        int rem = cards.size() % cols;
+        if (row != null && rem != 0) {
+            for (int j = rem; j < cols; j++) {
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1, 1f);
+                slp.setMargins(j == 0 ? 0 : gap, 0, j == cols - 1 ? 0 : gap, 0);
+                row.addView(new View(this), slp);
+            }
+        }
     }
 
     /** Titles synced from a tracker may carry only an IMDb id, which is enough to find a cover. */
