@@ -61,6 +61,8 @@ android {
         val shortSha = secretOrProp("GIT_SHORT_SHA")
             .ifBlank { System.getenv("GITHUB_SHA")?.take(7).orEmpty() }
             .take(12)
+        val enablePencariMovie = secretOrProp("ENABLE_PENCARIMOVIE").equals("true", ignoreCase = true)
+        buildConfigField("boolean", "ENABLE_PENCARIMOVIE", enablePencariMovie.toString())
         buildConfigField("int", "BUILD_NUMBER", buildNumber.toString())
         buildConfigField("String", "GIT_SHORT_SHA", escapeBuildConfigString(shortSha))
     }
@@ -117,6 +119,10 @@ android {
     }
 
     packaging {
+        // Extract bundled native executable into nativeLibraryDir so ProcessBuilder can run it when enabled.
+        jniLibs {
+            useLegacyPackaging = secretOrProp("ENABLE_PENCARIMOVIE").equals("true", ignoreCase = true)
+        }
         resources {
             excludes += setOf(
                 "META-INF/AL2.0",

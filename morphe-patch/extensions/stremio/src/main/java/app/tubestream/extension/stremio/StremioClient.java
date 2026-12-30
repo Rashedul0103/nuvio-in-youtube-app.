@@ -206,6 +206,9 @@ public final class StremioClient {
         if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(normalized)) {
             return Result.ok(app.tubestream.extension.nuvio.NuvioPluginBridge.buildVirtualManifest(appContext));
         }
+        if (isPencariManifestUrl(normalized)) {
+            return Result.ok(pencariBuildManifest(appContext));
+        }
         if (normalized.isEmpty()) return Result.fail("Invalid HTTP/HTTPS or stremio:// manifest link.");
         // Built from the installed extension, so never served from the cache
         if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(normalized)) return getJson(normalized);
@@ -220,6 +223,9 @@ public final class StremioClient {
         }
         if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(normalized)) {
             return app.tubestream.extension.nuvio.NuvioPluginBridge.buildVirtualManifest(appContext);
+        }
+        if (isPencariManifestUrl(normalized)) {
+            return pencariBuildManifest(appContext);
         }
         if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(normalized)) return getJson(normalized).data;
         return normalized.isEmpty() ? null : peek(normalized);
@@ -255,6 +261,9 @@ public final class StremioClient {
         if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(normalized)) {
             return Result.ok(app.tubestream.extension.nuvio.NuvioPluginBridge.buildVirtualManifest(appContext));
         }
+        if (isPencariManifestUrl(normalized)) {
+            return Result.ok(pencariBuildManifest(appContext));
+        }
         if (normalized.isEmpty()) return Result.fail("Invalid manifest URL.");
         return getJson(normalized);
     }
@@ -269,6 +278,14 @@ public final class StremioClient {
             } catch (Throwable ignored) {
                 return Result.ok(new JSONObject());
             }
+        }
+        if (isPencariManifestUrl(baseUrl)) {
+            return pencariInvokeResult(
+                "fetchCatalog",
+                new Class<?>[]{Context.class, String.class, String.class, String.class, String.class},
+                new Object[]{appContext, type, catalogId, genre, search},
+                PENCARI_EXCLUDED_MSG
+            );
         }
         try {
             StringBuilder extra = new StringBuilder();
@@ -310,6 +327,14 @@ public final class StremioClient {
         }
         if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
             return Result.fail("Nuvio local plugins provide streams only.");
+        }
+        if (isPencariManifestUrl(baseUrl)) {
+            return pencariInvokeResult(
+                "fetchMeta",
+                new Class<?>[]{Context.class, String.class, String.class},
+                new Object[]{appContext, type, id},
+                PENCARI_EXCLUDED_MSG
+            );
         }
         try {
             String encodedType = encodeSegment(type);
@@ -512,6 +537,14 @@ public final class StremioClient {
         if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
             return app.tubestream.extension.nuvio.NuvioPluginBridge.fetchStreamsBatch(appContext, type, videoId);
         }
+        if (isPencariManifestUrl(baseUrl)) {
+            return pencariInvokeResult(
+                "fetchStreamsBatch",
+                new Class<?>[]{Context.class, String.class, String.class},
+                new Object[]{appContext, type, videoId},
+                PENCARI_EXCLUDED_MSG
+            );
+        }
         try {
             String encodedType = encodeSegment(type);
             // A colon is legal in a path, and some addons do not decode "%3A" in episode ids
@@ -605,6 +638,9 @@ public final class StremioClient {
         if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
             return fetchHttpStreams(baseUrl, addonName, type, videoId);
         }
+        if (isPencariManifestUrl(baseUrl)) {
+            return fetchHttpStreams(baseUrl, addonName, type, videoId);
+        }
         long startedMs = System.currentTimeMillis();
         Result<StreamBatch> first = fetchHttpStreams(baseUrl, addonName, type, videoId);
         boolean answered = first.data != null
@@ -664,6 +700,15 @@ public final class StremioClient {
         }
         if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
             return Result.ok(new ArrayList<>());
+        }
+        if (isPencariManifestUrl(baseUrl)) {
+            Result<List<SubtitleCandidate>> res = pencariInvokeResult(
+                "fetchSubtitles",
+                new Class<?>[]{Context.class, String.class, String.class},
+                new Object[]{appContext, type, videoId},
+                PENCARI_EXCLUDED_MSG
+            );
+            return res.data != null ? res : Result.ok(new ArrayList<>());
         }
         try {
             String encodedType = encodeSegment(type);
@@ -1141,5 +1186,61 @@ public final class StremioClient {
             // unreadable size: show none
         }
         return 0L;
+    }
+
+    // ==================== OPTIONAL PENCARIMOVIE REFLECTION BRIDGE ====================
+    private static final String PENCARI_CLASS = "app.tubestream.extension.pencari.PencariMovieModule";
+    private static final String PENCARI_MANIFEST_URL = "tubestream://pencarimovie/manifest.json";
+    private static final String PENCARI_EXCLUDED_MSG = "Built-in PencariMovie is excluded from this build.";
+
+    private static boolean isPencariManifestUrl(String url) {
+        if (url == null) return false;
+        String clean = url.trim().toLowerCase(java.util.Locale.US);
+        return clean.equals(PENCARI_MANIFEST_URL)
+            || clean.equals("tubestream://pencarimovie")
+            || clean.equals("tubestream://pencarimovie/");
+    }
+
+    private static Class<?> loadPencariClass() {
+        try {
+            return Class.forName(PENCARI_CLASS);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JSONObject pencariBuildManifest(Context ctx) {
+        Class<?> cls = loadPencariClass();
+        if (cls != null) {
+            try {
+                Object obj = cls.getMethod("buildVirtualManifest", Context.class).invoke(null, ctx);
+                if (obj instanceof JSONObject) return (JSONObject) obj;
+            } catch (Throwable ignored) {}
+        }
+        try {
+            return new JSONObject()
+                .put("id", "app.tubestream.pencarimovie.embedded")
+                .put("version", "1.0.0")
+                .put("name", "PencariMovie (Built-in)")
+                .put("description", PENCARI_EXCLUDED_MSG)
+                .put("types", new JSONArray())
+                .put("resources", new JSONArray())
+                .put("catalogs", new JSONArray());
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> Result<T> pencariInvokeResult(String methodName, Class<?>[] paramTypes, Object[] args, String fallbackMsg) {
+        Class<?> cls = loadPencariClass();
+        if (cls == null) return Result.fail(fallbackMsg);
+        try {
+            Object out = cls.getMethod(methodName, paramTypes).invoke(null, args);
+            if (out instanceof Result) return (Result<T>) out;
+        } catch (Throwable ignored) {
+            return Result.fail("PencariMovie request failed.");
+        }
+        return Result.fail(fallbackMsg);
     }
 }

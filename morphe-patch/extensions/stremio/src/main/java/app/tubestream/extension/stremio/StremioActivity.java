@@ -3502,6 +3502,7 @@ public final class StremioActivity extends Activity {
             case "addons": return "Addons & Sources";
             case "cloudstream": return "CloudStream";
             case "nuvio_plugins": return "Nuvio Local Plugins";
+            case "pencarimovie": return "Built-in PencariMovie";
             case "account": return "Account & Backup";
             case "tracking": return "Tracking";
             case "playback": return "Playback & Player";
@@ -3561,6 +3562,7 @@ public final class StremioActivity extends Activity {
             case "addons": renderAddonsPage(); break;
             case "cloudstream": renderCloudStreamPage(); break;
             case "nuvio_plugins": renderNuvioPluginsPage(); break;
+            case "pencarimovie": renderPencariMoviePage(); break;
             case "account": renderAccountPage(); break;
             case "tracking": renderTrackingPage(); break;
             case "playback": renderPlaybackPage(); break;
@@ -3647,6 +3649,14 @@ public final class StremioActivity extends Activity {
             nuvioBadge,
             null, () -> openSettingsPage("nuvio_plugins")
         ));
+        if (isPencariMovieAvailable()) {
+            generalCard.addView(insetDivider(52));
+            generalCard.addView(settingsNavRow(
+                "cloud", "Built-in PencariMovie", "Embedded local server (auto-stops when idle)",
+                pencariMovieBadge(),
+                null, () -> openSettingsPage("pencarimovie")
+            ));
+        }
         bodyContainer.addView(generalCard);
 
         // Group 2: Playback
@@ -6468,6 +6478,59 @@ public final class StremioActivity extends Activity {
 
         cacheCard.addView(btnRow);
         bodyContainer.addView(cacheCard, cardSpacing());
+    }
+
+    // ==================== OPTIONAL PENCARIMOVIE REFLECTION HOOK ====================
+    private static final String PENCARI_MODULE_CLASS = "app.tubestream.extension.pencari.PencariMovieModule";
+    private static final String PENCARI_VIRTUAL_URL = "tubestream://pencarimovie/manifest.json";
+
+    private boolean isPencariMovieAvailable() {
+        try {
+            Class<?> cls = Class.forName(PENCARI_MODULE_CLASS);
+            Object enabled = cls.getMethod("isFeatureEnabled").invoke(null);
+            return Boolean.TRUE.equals(enabled);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private String pencariMovieBadge() {
+        try {
+            Class<?> cls = Class.forName(PENCARI_MODULE_CLASS);
+            Object badge = cls.getMethod("settingsBadge", Context.class).invoke(null, this);
+            return badge instanceof String ? (String) badge : "Excluded";
+        } catch (Throwable ignored) {
+            return "Excluded";
+        }
+    }
+
+    private void renderPencariMoviePage() {
+        final boolean wasRegistered = addonStore.getManifestUrls().contains(PENCARI_VIRTUAL_URL);
+        try {
+            Class<?> cls = Class.forName(PENCARI_MODULE_CLASS);
+            Runnable rerender = () -> {
+                boolean nowRegistered = addonStore.getManifestUrls().contains(PENCARI_VIRTUAL_URL);
+                if (nowRegistered != wasRegistered) {
+                    reloadAddonsAndRender();
+                } else {
+                    renderActiveTab();
+                }
+            };
+            cls.getMethod(
+                "renderSettingsPage",
+                Activity.class,
+                LinearLayout.class,
+                int.class, int.class, int.class, int.class, int.class, int.class,
+                Runnable.class
+            ).invoke(null, this, bodyContainer, bgColor, surfaceColor, surface2Color, textPrimary, textSecondary, accentColor, rerender);
+        } catch (Throwable ignored) {
+            LinearLayout card = settingsCard();
+            card.addView(label("Built-in PencariMovie excluded", 15, true, textPrimary));
+            TextView msg = label("This build does not include PencariMovieModule.", 12, false, textSecondary);
+            msg.setPadding(0, dp(6), 0, 0);
+            card.addView(msg);
+            bodyContainer.addView(card, cardSpacing());
+        }
     }
 
     private EditText cloudStreamField(String hint, String text) {

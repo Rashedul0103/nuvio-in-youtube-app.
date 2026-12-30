@@ -14,6 +14,10 @@ concurrency:
 permissions:
   contents: read
 
+# Set ENABLE_PENCARIMOVIE to 'false' to completely exclude the embedded PencariMovie server from the APK.
+env:
+  ENABLE_PENCARIMOVIE: 'true'
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -83,6 +87,93 @@ jobs:
             echo "ANDROID_KEYSTORE_BASE64 not set; building with ephemeral debug key (set it before enabling Google OAuth)."
           fi
 
+      - name: Cache Cargo registry and cargo-ndk
+        if: env.ENABLE_PENCARIMOVIE == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-${{ runner.os }}-pencarimovie-v1
+          restore-keys: |
+            cargo-ndk-${{ runner.os }}-
+
+      - name: Build optional PencariMovie embedded binary (arm64-v8a)
+        if: env.ENABLE_PENCARIMOVIE == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          SDK_MANAGER="$(find "${SDK_ROOT}/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          NDK_VERSION="27.2.12479018"
+          NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
+          if [ ! -d "${NDK_HOME}" ]; then
+            echo "Installing Android NDK ${NDK_VERSION}..."
+            (yes || true) | "${SDK_MANAGER}" --install "ndk;${NDK_VERSION}" >/dev/null
+          fi
+          export ANDROID_NDK_HOME="${NDK_HOME}"
+          export PATH="${HOME}/.cargo/bin:${PATH}"
+
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+          fi
+          rustup default stable
+          rustup target add aarch64-linux-android
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
+
+          SRC_DIR="${RUNNER_TEMP}/pencarimovie-server"
+          rm -rf "${SRC_DIR}"
+          git clone --depth 1 https://github.com/aiskendi/pencarimovie-server.git "${SRC_DIR}"
+          echo "pencarimovie-server commit: $(git -C "${SRC_DIR}" rev-parse HEAD)"
+
+          (cd "${SRC_DIR}" && cargo ndk -t arm64-v8a -p 26 build --release)
+
+          RELEASE_DIR="${SRC_DIR}/target/aarch64-linux-android/release"
+          if [ ! -d "${RELEASE_DIR}" ]; then
+            echo "ERROR: Release output directory not found: ${RELEASE_DIR}" >&2
+            exit 1
+          fi
+          CANDIDATE=""
+          for f in "${RELEASE_DIR}"/*; do
+            [ -f "${f}" ] && [ -x "${f}" ] || continue
+            base="$(basename "${f}")"
+            case "${base}" in
+              *.so|*.a|*.rlib|*.d|*.rmeta|build|deps|incremental|examples) continue ;;
+            esac
+            if file "${f}" | grep -qiE 'ELF.*(ARM aarch64|aarch64)'; then
+              if echo "${base}" | grep -qi 'pencari'; then
+                CANDIDATE="${f}"
+                break
+              fi
+              if [ -z "${CANDIDATE}" ]; then
+                CANDIDATE="${f}"
+              fi
+            fi
+          done
+
+          if [ -z "${CANDIDATE}" ]; then
+            echo "ERROR: Could not locate compiled arm64-v8a ELF binary in ${RELEASE_DIR}" >&2
+            ls -la "${RELEASE_DIR}" >&2 || true
+            exit 1
+          fi
+
+          OUT_DIR="app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "${OUT_DIR}"
+          cp "${CANDIDATE}" "${OUT_DIR}/libpencarimovie.so"
+          STRIP_BIN="${NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          if [ -x "${STRIP_BIN}" ]; then
+            "${STRIP_BIN}" --strip-unneeded "${OUT_DIR}/libpencarimovie.so" || true
+          fi
+          chmod 755 "${OUT_DIR}/libpencarimovie.so"
+          echo "Bundled PencariMovie binary from ${CANDIDATE}:"
+          ls -lh "${OUT_DIR}/libpencarimovie.so"
+          file "${OUT_DIR}/libpencarimovie.so"
+
       - name: Build standalone debug APK
         env:
           KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
@@ -93,6 +184,7 @@ jobs:
           TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
           SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          ENABLE_PENCARIMOVIE: ${{ env.ENABLE_PENCARIMOVIE }}
           BUILD_NUMBER: ${{ github.run_number }}
           GIT_SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace

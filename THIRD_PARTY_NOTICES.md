@@ -54,3 +54,14 @@ grant rights to that code or guarantee that it is safe.
 
 - NextLib: https://github.com/anilbeesetti/nextlib (GPL-3.0), bundled as `nextlib-media3ext`.
   It includes FFmpeg (https://ffmpeg.org), which keeps its own upstream licences.
+
+## Optional embedded PencariMovie Server
+
+- Project: https://github.com/aiskendi/pencarimovie-server
+- License: MIT License (refer to the upstream repository for the full copyright notice and license text).
+- When `ENABLE_PENCARIMOVIE` is set to `true` at build time, the standalone `arm64-v8a` binary is
+  compiled from upstream source during CI and packaged as `libpencarimovie.so`. It is disabled by
+  default behind an explicit user opt-in in Settings, binds strictly to `127.0.0.1`, and can be
+  excluded completely by setting `ENABLE_PENCARIMOVIE: 'false'` in `.github/workflows/android-build.yml`
+  (and optionally deleting `app/src/main/java/app/tubestream/extension/pencari/PencariMovieModule.kt`).
+

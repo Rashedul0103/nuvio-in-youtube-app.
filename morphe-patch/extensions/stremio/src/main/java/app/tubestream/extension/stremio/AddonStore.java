@@ -192,6 +192,12 @@ public final class AddonStore {
         if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(candidate)) {
             return app.tubestream.extension.nuvio.NuvioPluginBridge.VIRTUAL_MANIFEST_URL;
         }
+        String lowerCandidate = candidate.toLowerCase(java.util.Locale.US);
+        if (lowerCandidate.equals("tubestream://pencarimovie")
+            || lowerCandidate.equals("tubestream://pencarimovie/")
+            || lowerCandidate.equals("tubestream://pencarimovie/manifest.json")) {
+            return "tubestream://pencarimovie/manifest.json";
+        }
         String trimmed = candidate.replaceFirst("^stremio://", "https://");
         if (trimmed.isEmpty()) return "";
         if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) return "";
