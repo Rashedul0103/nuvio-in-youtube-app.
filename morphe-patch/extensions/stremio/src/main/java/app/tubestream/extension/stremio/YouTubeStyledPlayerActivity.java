@@ -112,7 +112,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private static final String[] SUB_SIZES = {"Small", "Normal", "Large", "Extra large"};
     private static final float[] SUB_SIZE_SP = {14f, 18f, 24f, 30f};
     private static final String[] ASPECT_NAMES = {"Fit", "Fill", "Zoom", "Stretch"};
-    private static final int NETFLIX_RED = Color.parseColor("#E50914");
+    private int accent = Color.parseColor("#E50914");
+    private int onAccent = Color.WHITE;
     private static final int[] SUB_COLORS = {
         Color.WHITE,
         Color.parseColor("#F5C518"),
@@ -133,9 +134,9 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private static final int DRAG_BLOCKED = 3;
 
     // Nuvio OLED cinema palette
-    private static final int NUVIO_DRAWER_BG = Color.argb(247, 13, 15, 20);
+    private int NUVIO_DRAWER_BG = Color.argb(247, 13, 15, 20);
     private static final int NUVIO_DRAWER_BORDER = Color.argb(30, 255, 255, 255);
-    private static final int NUVIO_GLASS_BG = Color.argb(199, 16, 18, 24);
+    private int NUVIO_GLASS_BG = Color.argb(199, 16, 18, 24);
     private static final int NUVIO_GLASS_BORDER = Color.argb(36, 255, 255, 255);
     private static final int NUVIO_GLASS_BORDER_STRONG = Color.argb(46, 255, 255, 255);
     private static final int NUVIO_SELECTED_ROW = Color.argb(28, 255, 255, 255);
@@ -429,6 +430,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         applyImmersiveMode();
 
         libraryStore = LibraryStore.getInstance(this);
+        applyCustomColors();
         app.tubestream.extension.tracking.TrackerSyncManager.initialize(getApplicationContext());
         addonStore = AddonStore.getInstance(this);
         client = new StremioClient(this);
@@ -561,7 +563,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         gestureHud.setTextSize(13f);
         gestureHud.setTypeface(Typeface.DEFAULT_BOLD);
         gestureHud.setPadding(dp(16), dp(9), dp(16), dp(9));
-        gestureHud.setBackground(roundedStrokeBg(Color.argb(210, 14, 16, 22), NUVIO_GLASS_BORDER, 14));
+        gestureHud.setBackground(roundedStrokeBg(NUVIO_DRAWER_BG, NUVIO_GLASS_BORDER, 14));
         gestureHud.setVisibility(View.GONE);
         FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL
@@ -585,7 +587,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         unlockBtn.setTypeface(Typeface.DEFAULT_BOLD);
         unlockBtn.setTextColor(Color.WHITE);
         unlockBtn.setPadding(dp(18), 0, dp(18), 0);
-        unlockBtn.setBackground(roundedStrokeBg(Color.argb(225, 16, 18, 24), NUVIO_GLASS_BORDER, 20));
+        unlockBtn.setBackground(roundedStrokeBg(NUVIO_DRAWER_BG, NUVIO_GLASS_BORDER, 20));
         unlockBtn.setVisibility(View.GONE);
         unlockBtn.setOnClickListener(v -> setScreenLocked(false));
         FrameLayout.LayoutParams ulp = new FrameLayout.LayoutParams(
@@ -598,7 +600,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         nextBanner = new LinearLayout(this);
         nextBanner.setOrientation(LinearLayout.VERTICAL);
         nextBanner.setPadding(dp(16), dp(12), dp(14), dp(10));
-        nextBanner.setBackground(roundedStrokeBg(Color.argb(242, 16, 16, 20), Color.argb(60, 229, 9, 20), 12));
+        nextBanner.setBackground(roundedStrokeBg(NUVIO_DRAWER_BG, (accent & 0x00FFFFFF) | 0x3C000000, 12));
         nextBanner.setVisibility(View.GONE);
 
         LinearLayout nbTop = new LinearLayout(this);
@@ -639,8 +641,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         playNow.setAllCaps(false);
         playNow.setTextSize(11.5f);
         playNow.setTypeface(Typeface.DEFAULT_BOLD);
-        playNow.setTextColor(Color.WHITE);
-        playNow.setBackground(pillBg(NETFLIX_RED, 8));
+        playNow.setTextColor(onAccent);
+        playNow.setBackground(pillBg(accent, 8));
         playNow.setPadding(dp(14), 0, dp(14), 0);
         playNow.setOnClickListener(v -> {
             hideNextBanner();
@@ -652,7 +654,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         FrameLayout nbTrack = new FrameLayout(this);
         nbTrack.setBackground(pillBg(Color.argb(60, 255, 255, 255), 2));
         nextCountdownBar = new View(this);
-        nextCountdownBar.setBackground(pillBg(NETFLIX_RED, 2));
+        nextCountdownBar.setBackground(pillBg(accent, 2));
         nbTrack.addView(nextCountdownBar, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ));
@@ -673,7 +675,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         startOverBtn.setTextSize(11.5f);
         startOverBtn.setTextColor(Color.WHITE);
         startOverBtn.setPadding(dp(14), 0, dp(14), 0);
-        startOverBtn.setBackground(roundedStrokeBg(Color.argb(225, 16, 18, 24), NUVIO_GLASS_BORDER, 14));
+        startOverBtn.setBackground(roundedStrokeBg(NUVIO_DRAWER_BG, NUVIO_GLASS_BORDER, 14));
         startOverBtn.setVisibility(View.GONE);
         startOverBtn.setOnClickListener(v -> {
             if (player != null) player.seekTo(0L);
@@ -1085,6 +1087,16 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         syncNextCountdown();
     }
 
+    private void applyCustomColors() {
+        if (!CustomColors.MODE.equals(libraryStore.getThemeMode())) return;
+        accent = CustomColors.parse(libraryStore.getCustomAccent(), CustomColors.DEFAULT_ACCENT);
+        onAccent = CustomColors.textOn(accent);
+        int panel = CustomColors.playerPanel(
+            CustomColors.parse(libraryStore.getCustomBackground(), CustomColors.DEFAULT_BACKGROUND));
+        NUVIO_DRAWER_BG = Color.argb(247, Color.red(panel), Color.green(panel), Color.blue(panel));
+        NUVIO_GLASS_BG = Color.argb(199, Color.red(panel), Color.green(panel), Color.blue(panel));
+    }
+
     /** Device decoders first; NextLib's FFmpeg ones, when bundled, cover what the phone lacks. */
     private DefaultRenderersFactory createRenderersFactory() {
         DefaultRenderersFactory factory;
@@ -1274,7 +1286,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedStrokeBg(Color.rgb(18, 20, 26), NUVIO_GLASS_BORDER, 16));
+        card.setBackground(roundedStrokeBg(NUVIO_DRAWER_BG, NUVIO_GLASS_BORDER, 16));
         card.setPadding(dp(22), dp(20), dp(22), dp(18));
 
         TextView heading = new TextView(this);
@@ -1295,8 +1307,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         errorNextSourceBtn.setAllCaps(false);
         errorNextSourceBtn.setTextSize(13f);
         errorNextSourceBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        errorNextSourceBtn.setTextColor(Color.WHITE);
-        errorNextSourceBtn.setBackground(pillBg(NETFLIX_RED, 10));
+        errorNextSourceBtn.setTextColor(onAccent);
+        errorNextSourceBtn.setBackground(pillBg(accent, 10));
         errorNextSourceBtn.setPadding(dp(16), 0, dp(16), 0);
         errorNextSourceBtn.setOnClickListener(v -> {
             StremioClient.StreamCandidate next = findNextWorkingSource();
@@ -1592,6 +1604,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             updateProgressUi();
         });
         timeRow.addView(timeEnd);
+        if (CustomColors.MODE.equals(libraryStore.getThemeMode())) seekBar.setAccent(accent);
         bar.addView(timeRow);
         bar.addView(seekBar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
@@ -2212,7 +2225,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         FrameLayout sleepBtn = createIconCircle(
-            UiIcons.get("moon", (sleepEndsAtMs > 0L || sleepEndOfEpisode) ? NETFLIX_RED : Color.WHITE),
+            UiIcons.get("moon", (sleepEndsAtMs > 0L || sleepEndOfEpisode) ? accent : Color.WHITE),
             38, NUVIO_GLASS_BG, NUVIO_GLASS_BORDER,
             "Sleep timer", v -> openSleepTimerMenu()
         );
@@ -3441,10 +3454,10 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             int sel = getter.get();
             for (int i = 0; i < btns.length; i++) {
                 boolean active = i == sel;
-                btns[i].setTextColor(active ? Color.WHITE : NUVIO_MUTED);
+                btns[i].setTextColor(active ? onAccent : NUVIO_MUTED);
                 btns[i].setBackground(roundedStrokeBg(
-                    active ? NETFLIX_RED : Color.parseColor("#1D1D24"),
-                    active ? NETFLIX_RED : Color.parseColor("#32323E"),
+                    active ? accent : Color.parseColor("#1D1D24"),
+                    active ? accent : Color.parseColor("#32323E"),
                     8
                 ));
             }

@@ -129,6 +129,7 @@ public final class StremioActivity extends Activity {
     private int textSecondary;
     private int dividerColor;
     private int accentColor;
+    private int onAccentColor = Color.WHITE;
     private int accentContainerColor;
     private int onAccentContainerColor;
     private boolean darkMode;
@@ -389,6 +390,9 @@ public final class StremioActivity extends Activity {
                 darkMode = false;
             } else if ("dark".equals(themeMode) || "amoled".equals(themeMode) || "editorial".equals(themeMode)) {
                 darkMode = true;
+            } else if (CustomColors.MODE.equals(themeMode)) {
+                darkMode = CustomColors.isDark(CustomColors.parse(
+                    libraryStore.getCustomBackground(), CustomColors.DEFAULT_BACKGROUND));
             } else if (getIntent() != null && getIntent().hasExtra("host_dark_mode")) {
                 darkMode = getIntent().getBooleanExtra("host_dark_mode", true);
             } else {
@@ -420,6 +424,8 @@ public final class StremioActivity extends Activity {
                     accentContainerColor = Color.argb(36, 0, 122, 255);
                     onAccentContainerColor = Color.parseColor("#0055B3");
                 }
+            } else if (CustomColors.MODE.equals(themeMode)) {
+                applyCustomColors();
             } else if ("editorial".equals(themeMode)) {
                 bgColor = Color.parseColor("#0A0A0C");
                 surfaceColor = Color.parseColor("#141418");
@@ -459,6 +465,7 @@ public final class StremioActivity extends Activity {
                 }
             }
             if (materialMode && android.os.Build.VERSION.SDK_INT >= 31) applyMaterialYouColors();
+            onAccentColor = CustomColors.MODE.equals(themeMode) ? CustomColors.textOn(accentColor) : Color.WHITE;
             if (getWindow() != null) {
                 getWindow().setBackgroundDrawable(new ColorDrawable(bgColor));
             }
@@ -1139,7 +1146,7 @@ public final class StremioActivity extends Activity {
             iconBox.addView(icon, new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
             if ("settings".equals(tab[0]) && pendingUpdateInfo != null) {
                 View dot = new View(this);
-                dot.setBackground(roundedBg(Color.parseColor("#E50914"), 4, 0, 0));
+                dot.setBackground(roundedBg(accentColor, 4, 0, 0));
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP | Gravity.END);
                 dlp.setMargins(0, dp(3), dp(14), 0);
                 iconBox.addView(dot, dlp);
@@ -2647,7 +2654,7 @@ public final class StremioActivity extends Activity {
             chip.setText(g);
             chip.setAllCaps(false);
             chip.setTextSize(11f);
-            chip.setTextColor(active ? Color.WHITE : textPrimary);
+            chip.setTextColor(active ? onAccentColor : textPrimary);
             chip.setIncludeFontPadding(false);
             chip.setGravity(Gravity.CENTER);
             chip.setMinHeight(0);
@@ -2887,7 +2894,7 @@ public final class StremioActivity extends Activity {
                 fb.setAllCaps(false);
                 fb.setTextSize(11f);
                 fb.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                fb.setTextColor(active ? Color.WHITE : textPrimary);
+                fb.setTextColor(active ? onAccentColor : textPrimary);
                 fb.setIncludeFontPadding(false);
                 fb.setGravity(Gravity.CENTER);
                 fb.setMinHeight(0);
@@ -3185,6 +3192,7 @@ public final class StremioActivity extends Activity {
         if ("amoled".equals(mode)) return "AMOLED";
         if ("light".equals(mode)) return "Light";
         if ("material".equals(mode)) return "Material";
+        if (CustomColors.MODE.equals(mode)) return "Custom";
         return "Auto (" + (darkMode ? "Dark" : "Light") + ")";
     }
 
@@ -3348,7 +3356,7 @@ public final class StremioActivity extends Activity {
             ? ("Update ready · " + pendingUpdateInfo.getTagName())
             : app.tubestream.extension.update.AppUpdateChecker.currentBuildLabel();
         TextView updateValTv = label(updateBadgeVal, 11, pendingUpdateInfo != null,
-            pendingUpdateInfo != null ? Color.parseColor("#E50914") : textSecondary);
+            pendingUpdateInfo != null ? accentColor : textSecondary);
         storageCard.addView(settingsNavRow(
             "update", "About & Updates", "GitHub Releases check and SHA-256 verified install",
             null, updateValTv, () -> openSettingsPage("updates")
@@ -3453,7 +3461,7 @@ public final class StremioActivity extends Activity {
         if (info != null) {
             bodyContainer.addView(sectionHeader("Update Available"));
             LinearLayout updCard = settingsCard();
-            updCard.setBackground(roundedBg(surfaceColor, 14, Color.parseColor("#E50914"), 1));
+            updCard.setBackground(roundedBg(surfaceColor, 14, accentColor, 1));
             updCard.addView(label(info.getTitle(), 15, true, textPrimary));
             String meta = info.getTagName()
                 + (!info.getPublishedDate().isEmpty() ? " · " + info.getPublishedDate() : "")
@@ -3468,7 +3476,7 @@ public final class StremioActivity extends Activity {
                 updCard.addView(notesTv);
             }
             Button installBtn = primaryRoundedButton("Download & Install");
-            installBtn.setBackground(pressable(roundedBg(Color.parseColor("#E50914"), materialMode ? 999 : 12, 0, 0)));
+            installBtn.setBackground(pressable(roundedBg(accentColor, materialMode ? 999 : 12, 0, 0)));
             installBtn.setOnClickListener(v -> showUpdateDownloadDialog(info));
             updCard.addView(installBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
             updCard.addView(spacer(6));
@@ -3505,7 +3513,7 @@ public final class StremioActivity extends Activity {
         final ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
         bar.setProgress(2);
-        bar.setProgressTintList(ColorStateList.valueOf(Color.parseColor("#E50914")));
+        bar.setProgressTintList(ColorStateList.valueOf(accentColor));
         box.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
 
         final AlertDialog dlg = new AlertDialog.Builder(this)
@@ -3623,7 +3631,8 @@ public final class StremioActivity extends Activity {
         appCard.addView(segmentedRow(
             new String[][]{
                 {"auto", "Auto"}, {"editorial", "Editorial"}, {"dark", "Dark"},
-                {"amoled", "AMOLED"}, {"light", "Light"}, {"material", "Material"}
+                {"amoled", "AMOLED"}, {"light", "Light"}, {"material", "Material"},
+                {"custom", "Custom"}
             },
             libraryStore.getThemeMode(),
             val -> {
@@ -3633,9 +3642,12 @@ public final class StremioActivity extends Activity {
                 }
             }
         ));
+        if (CustomColors.MODE.equals(libraryStore.getThemeMode())) appCard.addView(customColorEditor());
         appCard.addView(spacer(5));
         appCard.addView(label(
-            "material".equals(libraryStore.getThemeMode())
+            CustomColors.MODE.equals(libraryStore.getThemeMode())
+                ? "Card and text shades are worked out from your background."
+                : "material".equals(libraryStore.getThemeMode())
                 ? "Material You colours from your wallpaper (Android 12+), following Dark/Light mode."
                 : "Auto follows your phone's theme (currently: " + (darkMode ? "Dark" : "Light") + ").",
             11, false, textSecondary
@@ -4196,7 +4208,7 @@ public final class StremioActivity extends Activity {
             for (int i = 0; i < qualOpts.length; i++) {
                 boolean active = selectedQuals.contains(qualOpts[i][0]);
                 Button qb = qualBtns.get(i);
-                qb.setTextColor(active ? Color.WHITE : textPrimary);
+                qb.setTextColor(active ? onAccentColor : textPrimary);
                 qb.setBackground(active
                     ? roundedBg(accentColor, 8, 0, 0)
                     : roundedBg(bgColor, 8, dividerColor, 1));
@@ -4223,7 +4235,7 @@ public final class StremioActivity extends Activity {
                 row.setBackground(roundedBg(bgColor, 8, dividerColor, 1));
                 row.setPadding(dp(8), dp(5), dp(6), dp(5));
 
-                TextView numTv = label(String.valueOf(i + 1), 11, true, Color.WHITE);
+                TextView numTv = label(String.valueOf(i + 1), 11, true, onAccentColor);
                 numTv.setGravity(Gravity.CENTER);
                 numTv.setBackground(roundedBg(accentColor, 6, 0, 0));
                 LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(dp(22), dp(22));
@@ -4335,7 +4347,7 @@ public final class StremioActivity extends Activity {
             for (int i = 0; i < sizeOpts.length; i++) {
                 boolean active = sizeOpts[i][0].equals(sizeState[0]);
                 Button sb = sizeBtns.get(i);
-                sb.setTextColor(active ? Color.WHITE : textPrimary);
+                sb.setTextColor(active ? onAccentColor : textPrimary);
                 sb.setBackground(active
                     ? roundedBg(accentColor, 8, 0, 0)
                     : roundedBg(bgColor, 8, dividerColor, 1));
@@ -4433,7 +4445,7 @@ public final class StremioActivity extends Activity {
                 row.setBackground(roundedBg(bgColor, 8, dividerColor, 1));
                 row.setPadding(dp(8), dp(6), dp(6), dp(6));
 
-                TextView numTv = label(String.valueOf(i + 1), 11, true, Color.WHITE);
+                TextView numTv = label(String.valueOf(i + 1), 11, true, onAccentColor);
                 numTv.setGravity(Gravity.CENTER);
                 numTv.setBackground(roundedBg(accentColor, 6, 0, 0));
                 LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(dp(22), dp(22));
@@ -4528,7 +4540,7 @@ public final class StremioActivity extends Activity {
                 row.setBackground(roundedBg(bgColor, 8, dividerColor, 1));
                 row.setPadding(dp(8), dp(6), dp(6), dp(6));
 
-                TextView numTv = label(String.valueOf(i + 1), 11, true, Color.WHITE);
+                TextView numTv = label(String.valueOf(i + 1), 11, true, onAccentColor);
                 numTv.setGravity(Gravity.CENTER);
                 numTv.setBackground(roundedBg(accentColor, 6, 0, 0));
                 LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(dp(22), dp(22));
@@ -5047,6 +5059,73 @@ public final class StremioActivity extends Activity {
     }
 
     @android.annotation.TargetApi(31)
+    private void applyCustomColors() {
+        bgColor = CustomColors.parse(libraryStore.getCustomBackground(), CustomColors.DEFAULT_BACKGROUND);
+        accentColor = CustomColors.parse(libraryStore.getCustomAccent(), CustomColors.DEFAULT_ACCENT);
+        int toward = darkMode ? Color.WHITE : Color.BLACK;
+        surfaceColor = CustomColors.mix(bgColor, toward, 0.06f);
+        surface2Color = CustomColors.mix(bgColor, toward, 0.12f);
+        dividerColor = Color.argb(28, Color.red(toward), Color.green(toward), Color.blue(toward));
+        textPrimary = CustomColors.mix(bgColor, toward, 0.94f);
+        textSecondary = CustomColors.mix(bgColor, toward, 0.66f);
+        accentContainerColor = Color.argb(48, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+        onAccentContainerColor = CustomColors.mix(accentColor, toward, 0.45f);
+    }
+
+    /** Two hex codes with a live swatch; nothing changes until Apply. */
+    private View customColorEditor() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(10), 0, 0);
+        EditText accent = hexRow(box, "Accent", libraryStore.getCustomAccent());
+        EditText background = hexRow(box, "Background", libraryStore.getCustomBackground());
+        Button apply = primaryRoundedButton("Apply colors");
+        apply.setOnClickListener(v -> {
+            String a = CustomColors.normalize(accent.getText().toString());
+            String b = CustomColors.normalize(background.getText().toString());
+            if (a == null || b == null) {
+                Toast.makeText(this, "Use a 6-digit color code, such as #7C4DFF", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            libraryStore.setCustomAccent(a);
+            libraryStore.setCustomBackground(b);
+            recreate();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        lp.topMargin = dp(10);
+        box.addView(apply, lp);
+        return box;
+    }
+
+    private EditText hexRow(LinearLayout parent, String name, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+        row.addView(label(name, 12, false, textPrimary),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View swatch = new View(this);
+        swatch.setBackground(roundedBg(Color.parseColor(value), 14, dividerColor, 1));
+        LinearLayout.LayoutParams swatchLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+        swatchLp.setMarginEnd(dp(8));
+        row.addView(swatch, swatchLp);
+        EditText field = cloudStreamField("#RRGGBB", value);
+        field.setContentDescription(name + " color code");
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable text) {
+                String hex = CustomColors.normalize(text.toString());
+                if (hex != null) swatch.setBackground(roundedBg(Color.parseColor(hex), 14, dividerColor, 1));
+            }
+        });
+        row.addView(field, new LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT));
+        parent.addView(row);
+        return field;
+    }
+
     private void applyMaterialYouColors() {
         bgColor = getColor(darkMode ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_10);
         surfaceColor = getColor(darkMode ? android.R.color.system_neutral1_800 : android.R.color.system_neutral1_50);
@@ -8231,7 +8310,7 @@ public final class StremioActivity extends Activity {
             for (int col = 1; col <= 5; col++) {
                 final int score = rowIdx * 5 + col;
                 boolean selected = score == current;
-                TextView btn = label(String.valueOf(score), 14, true, selected ? Color.WHITE : textPrimary);
+                TextView btn = label(String.valueOf(score), 14, true, selected ? onAccentColor : textPrimary);
                 btn.setGravity(Gravity.CENTER);
                 btn.setFontFeatureSettings("tnum");
                 btn.setBackground(pressable(roundedBg(selected ? accentColor : surfaceColor, 10, 0, 0)));
@@ -9062,7 +9141,7 @@ public final class StremioActivity extends Activity {
                 int applied = streamFilter.activeCount();
                 Button filterButton = applied > 0
                     ? primaryRoundedButton("Filter (" + applied + ")") : outlineButton("Filter");
-                Drawable filterIcon = UiIcons.get("filter", applied > 0 ? Color.WHITE : textPrimary);
+                Drawable filterIcon = UiIcons.get("filter", applied > 0 ? onAccentColor : textPrimary);
                 filterIcon.setBounds(0, 0, dp(16), dp(16));
                 filterButton.setCompoundDrawables(filterIcon, null, null, null);
                 filterButton.setCompoundDrawablePadding(dp(6));
@@ -9089,7 +9168,7 @@ public final class StremioActivity extends Activity {
                     cb.setAllCaps(false);
                     cb.setTextSize(11f);
                     cb.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                    cb.setTextColor(active ? Color.WHITE : textPrimary);
+                    cb.setTextColor(active ? onAccentColor : textPrimary);
                     cb.setIncludeFontPadding(false);
                     cb.setGravity(Gravity.CENTER);
                     cb.setMinHeight(0);
@@ -9721,7 +9800,7 @@ public final class StremioActivity extends Activity {
             sb.setAllCaps(false);
             sb.setTextSize(11f);
             sb.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            sb.setTextColor(active ? Color.WHITE : textPrimary);
+            sb.setTextColor(active ? onAccentColor : textPrimary);
             sb.setIncludeFontPadding(false);
             sb.setGravity(Gravity.CENTER);
             sb.setMinHeight(0);
@@ -10164,7 +10243,7 @@ public final class StremioActivity extends Activity {
             for (int j = 0; j < cells.length; j++) {
                 boolean nowActive = options[j][0].equals(activeRef[0]);
                 cells[j].setTypeface(nowActive ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                cells[j].setTextColor(nowActive ? Color.WHITE : textPrimary);
+                cells[j].setTextColor(nowActive ? onAccentColor : textPrimary);
                 if (nowActive) {
                     cells[j].setBackground(roundedBg(accentColor, activeRadius, 0, 0));
                 } else if (wrapRows) {
@@ -10422,7 +10501,7 @@ public final class StremioActivity extends Activity {
         b.setAllCaps(false);
         b.setTextSize(12f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(onAccentColor);
         b.setIncludeFontPadding(false);
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(0);

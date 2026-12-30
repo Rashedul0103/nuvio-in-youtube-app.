@@ -53,6 +53,7 @@ final class PlayerViews {
         private final Listener listener;
         private final Formatter formatter;
         private List<float[]> segments = Collections.emptyList();
+        private int accent = Color.WHITE;
         private int progress;
         private int buffered;
         private boolean dragging;
@@ -67,6 +68,12 @@ final class PlayerViews {
             bubbleText = textPaint(this, 12f);
             setContentDescription("Seek bar");
             setFocusable(true);
+        }
+
+        /** Colour of the played part and the thumb. */
+        void setAccent(int color) {
+            accent = color;
+            invalidate();
         }
 
         int getProgress() {
@@ -104,11 +111,11 @@ final class PlayerViews {
             float half = (1.75f + 1.75f * grow) * density;
             drawTrack(canvas, cy, half, 1f, Color.argb(62, 255, 255, 255));
             drawTrack(canvas, cy, half, buffered / (float) MAX, Color.argb(96, 255, 255, 255));
-            drawTrack(canvas, cy, half, progress / (float) MAX, Color.WHITE);
+            drawTrack(canvas, cy, half, progress / (float) MAX, accent);
             paint.setColor(Color.rgb(245, 197, 24));
             for (float[] s : segments) canvas.drawRect(xOf(s[0]), cy - half, xOf(s[1]), cy + half, paint);
             float x = xOf(progress / (float) MAX);
-            paint.setColor(Color.WHITE);
+            paint.setColor(accent);
             canvas.drawCircle(x, cy, (7f + 2f * grow) * density, paint);
             if (!dragging) return;
             String label = formatter.label(progress);

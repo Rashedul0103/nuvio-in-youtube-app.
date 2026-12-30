@@ -784,6 +784,17 @@ public final class LibraryStore {
     public synchronized String getThemeMode() { return prefs.getString("pref_theme_mode", "editorial"); }
     public synchronized void setThemeMode(String v) { prefs.edit().putString("pref_theme_mode", v != null ? v : "auto").apply(); }
 
+    public synchronized String getCustomAccent() { return prefs.getString("pref_custom_accent", CustomColors.DEFAULT_ACCENT); }
+    public synchronized void setCustomAccent(String v) {
+        String hex = CustomColors.normalize(v);
+        if (hex != null) prefs.edit().putString("pref_custom_accent", hex).apply();
+    }
+    public synchronized String getCustomBackground() { return prefs.getString("pref_custom_bg", CustomColors.DEFAULT_BACKGROUND); }
+    public synchronized void setCustomBackground(String v) {
+        String hex = CustomColors.normalize(v);
+        if (hex != null) prefs.edit().putString("pref_custom_bg", hex).apply();
+    }
+
     public synchronized int getSubSizeIdx() { return Math.max(0, Math.min(3, prefs.getInt("pref_sub_size", 1))); }
     public synchronized void setSubSizeIdx(int i) { prefs.edit().putInt("pref_sub_size", i).apply(); }
     public synchronized boolean getSubBackground() { return prefs.getBoolean("pref_sub_bg", true); }
@@ -1165,6 +1176,8 @@ public final class LibraryStore {
 
             JSONObject settings = new JSONObject();
             settings.put("themeMode", getThemeMode());
+            settings.put("customAccent", getCustomAccent());
+            settings.put("customBackground", getCustomBackground());
             settings.put("folderView", getFolderView());
             settings.put("shelfRows", getShelfRows());
             settings.put("autoRotateHero", getAutoRotateHero());
@@ -1313,6 +1326,8 @@ public final class LibraryStore {
             if (settings == null) settings = root.optJSONObject("layoutPrefs");
             if (settings != null) {
                 setThemeMode(settings.optString("themeMode", "auto"));
+                setCustomAccent(settings.optString("customAccent", ""));
+                setCustomBackground(settings.optString("customBackground", ""));
                 setFolderView(settings.optString("folderView", "auto"));
                 setShelfRows(settings.optInt("shelfRows", 1));
                 setAutoRotateHero(settings.optBoolean("autoRotateHero", true));
