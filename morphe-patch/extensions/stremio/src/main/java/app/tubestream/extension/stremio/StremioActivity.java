@@ -1727,7 +1727,7 @@ public final class StremioActivity extends Activity {
                 && rows.size() == 1 && CONTINUE_ROW.equals(rows.get(0).key)
                 && hasSourceNamed(chosenSource)) {
             bodyContainer.addView(label("All rows of " + sourceLabel.getText()
-                + " are turned off in its add-on view. Turn some on in Settings → Home.", 12, false, textSecondary));
+                + " are turned off in its catalog. Turn some on in Settings → Home.", 12, false, textSecondary));
         }
 
         // Room to scroll the last row clear of the floating button
@@ -3905,8 +3905,11 @@ public final class StremioActivity extends Activity {
         ));
         slot.addView(spacer(8));
         LinearLayout legend = rowCard();
-        legend.addView(label("Home — shows when the source button says All sources", 12, false, textPrimary));
-        legend.addView(label("Add-on view — shows when you pick that add-on there", 12, false, textPrimary));
+        legend.addView(label("Home — shows the row on the Home screen (All sources)", 12, false, textPrimary));
+        if ("source".equals(rowTab)) {
+            legend.addView(label("Catalog — shows it in that add-on's catalog, opened from the button above Settings",
+                12, false, textPrimary));
+        }
         TextView tip = label("Tip: long-press a row title on Home to change it there.", 11, false, textSecondary);
         tip.setPadding(0, dp(5), 0, 0);
         legend.addView(tip);
@@ -3915,7 +3918,7 @@ public final class StremioActivity extends Activity {
         if ("source".equals(rowTab)) fillSourceGroups(slot, rows);
         else fillAllRows(slot, rows);
         fillRowTools(slot);
-        if (selectedRows != null) slot.addView(spacer(190)); // room to scroll clear of the panel
+        if (selectedRows != null) slot.addView(spacer(150)); // room to scroll clear of the panel
     }
 
     private void fillAllRows(LinearLayout slot, List<HomeRow> rows) {
@@ -4010,15 +4013,16 @@ public final class StremioActivity extends Activity {
             }
             top.addView(rowTexts(item.title, item.subtitle),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (!selecting && !CONTINUE_ROW.equals(item.key)) {
+            addHomeSwitch(top, item, !selecting);
+            if (!selecting) {
                 TextView delete = label("✕", 14, false, textSecondary);
                 delete.setGravity(Gravity.CENTER);
                 delete.setContentDescription("Delete " + item.title);
                 delete.setOnClickListener(v -> confirmDeleteRow(item));
+                if (CONTINUE_ROW.equals(item.key)) delete.setVisibility(View.INVISIBLE);
                 top.addView(delete, new LinearLayout.LayoutParams(dp(36), dp(44)));
             }
             row.addView(top);
-            addRowChips(row, item, !selecting, null);
             card.addView(row, rowCardParams());
 
             if (focused) {
@@ -4033,6 +4037,29 @@ public final class StremioActivity extends Activity {
                 }, 120L);
             }
         }
+    }
+
+    /** The one toggle of the All rows list. Faded while the whole add-on is off on Home. */
+    private void addHomeSwitch(LinearLayout row, HomeRow item, boolean enabled) {
+        FrameLayout cell = new FrameLayout(this);
+        FrameLayout sw = buildSwitch(!libraryStore.isCatalogHidden(item.key));
+        cell.addView(sw, new FrameLayout.LayoutParams(dp(44), dp(26), Gravity.CENTER));
+        boolean overruled = libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_HOME, item.addonTag);
+        if (overruled) sw.setAlpha(0.4f);
+        cell.setContentDescription("Show " + item.title + " on Home");
+        if (enabled) {
+            cell.setOnClickListener(v -> {
+                boolean next = !Boolean.TRUE.equals(sw.getTag());
+                setSwitchChecked(sw, next);
+                libraryStore.setCatalogHidden(item.key, !next);
+                resetHero();
+                if (overruled && next) {
+                    Toast.makeText(this, "Its add-on is turned off. Turn it on under By add-on.",
+                        Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        row.addView(cell, new LinearLayout.LayoutParams(dp(48), dp(44)));
     }
 
     private LinearLayout rowCard() {
@@ -4065,7 +4092,7 @@ public final class StremioActivity extends Activity {
         return texts;
     }
 
-    /** The "Home" and "Add-on view" chips of one row. A faded one is overruled by its add-on. */
+    /** The "Home" and "Catalog" chips of one row. A faded one is overruled by its add-on. */
     private void addRowChips(LinearLayout parent, HomeRow item, boolean enabled, Runnable after) {
         LinearLayout line = chipLine();
         addChip(line, "Home", item.title, !libraryStore.isCatalogHidden(item.key),
@@ -4074,9 +4101,9 @@ public final class StremioActivity extends Activity {
                 resetHero();
                 if (after != null) after.run();
             });
-        // Only rows that belong to a loaded add-on have an add-on view
+        // Only rows that belong to a loaded add-on have a catalog
         if (hasSourceNamed(item.addonTag)) {
-            addChip(line, "Add-on view", item.title,
+            addChip(line, "Catalog", item.title,
                 !libraryStore.isSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, item.key),
                 libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, item.addonTag), enabled, on -> {
                     libraryStore.setSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, Collections.singletonList(item.key), !on);
@@ -4168,7 +4195,7 @@ public final class StremioActivity extends Activity {
         LinearLayout tap = new LinearLayout(this);
         tap.setGravity(Gravity.CENTER_VERTICAL);
         tap.addView(rowTexts(name, onHome + " of " + own.size() + " on Home"
-                + (isAddon ? " · " + inView + " in add-on view" : "")),
+                + (isAddon ? " · " + inView + " in catalog" : "")),
             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView arrow = label(open ? "▾" : "▸", 18, false, textSecondary);
         arrow.setGravity(Gravity.CENTER);
@@ -4188,7 +4215,7 @@ public final class StremioActivity extends Activity {
                     resetHero();
                     fillRowSection();
                 });
-            addChip(line, "Add-on view", "All of " + name,
+            addChip(line, "Catalog", "All of " + name,
                 !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, tag), false, true, on -> {
                     libraryStore.setSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, Collections.singletonList(tag), !on);
                     resetHero();
@@ -4264,8 +4291,7 @@ public final class StremioActivity extends Activity {
         top.addView(done);
         selectBar.addView(top);
 
-        String[][] actions = {{"Home on", "Home off"}, {"Add-on view on", "Add-on view off"},
-            {"Move to top", "Move to bottom"}};
+        String[][] actions = {{"Home on", "Home off"}, {"Move to top", "Move to bottom"}};
         for (String[] line : actions) {
             LinearLayout buttons = new LinearLayout(this);
             for (String action : line) {
@@ -4294,14 +4320,13 @@ public final class StremioActivity extends Activity {
         List<String> keys = new ArrayList<>();
         for (HomeRow r : picked) keys.add(r.key);
 
-        if (action.startsWith("Home") || action.startsWith("Add-on")) {
+        if (action.startsWith("Home")) {
             boolean on = action.endsWith(" on");
-            boolean home = action.startsWith("Home");
-            if (home) libraryStore.setManyCatalogsHidden(keys, !on);
-            else libraryStore.setSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, keys, !on);
-            String addonList = home ? LibraryStore.ADDONS_OFF_HOME : LibraryStore.ADDONS_OFF_SOURCE;
+            libraryStore.setManyCatalogsHidden(keys, !on);
             boolean overruled = false;
-            for (HomeRow r : picked) overruled |= libraryStore.isSwitchedOff(addonList, r.addonTag);
+            for (HomeRow r : picked) {
+                overruled |= libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_HOME, r.addonTag);
+            }
             if (on && overruled) {
                 Toast.makeText(this, "Some stay hidden: their add-on is turned off under By add-on.",
                     Toast.LENGTH_LONG).show();
