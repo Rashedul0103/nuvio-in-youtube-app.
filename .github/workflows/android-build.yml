@@ -121,6 +121,7 @@ jobs:
             echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
           fi
           rustup default stable
+          rustup update stable --no-self-update || true
           rustup target add aarch64-linux-android
           if ! command -v cargo-ndk >/dev/null 2>&1; then
             cargo install cargo-ndk --locked

@@ -305,8 +305,11 @@ object PencariMovieModule {
                     .redirectErrorStream(true)
                 val env = pb.environment()
                 env["HOST"] = "127.0.0.1"
+                env["PM_LISTEN_HOST"] = "127.0.0.1"
                 env["PORT"] = port.toString()
+                env["PM_LISTEN_PORT"] = port.toString()
                 env["SERVER_TOKEN"] = token
+                env["PM_APP_ROOT"] = storageDir.absolutePath
                 env["DATA_DIR"] = storageDir.absolutePath
                 env["RUST_LOG"] = "warn"
                 if (botToken.isNotEmpty()) {
