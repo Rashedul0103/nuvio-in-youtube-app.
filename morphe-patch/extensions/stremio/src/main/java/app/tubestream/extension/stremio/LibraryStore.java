@@ -176,6 +176,13 @@ public final class LibraryStore {
         String key = savedKey(item.id, item.type);
         SavedItem existing = map.get(key);
         if (existing == null || item.savedAt >= existing.savedAt) {
+            // A tracker sync knows less than the app does, so it must not blank what is there
+            if (existing != null) {
+                if (item.poster == null || item.poster.isEmpty()) item.poster = existing.poster;
+                if (item.name == null || item.name.isEmpty()) item.name = existing.name;
+                if (item.year == null || item.year.isEmpty()) item.year = existing.year;
+                if (item.rating == null || item.rating.isEmpty()) item.rating = existing.rating;
+            }
             map.put(key, item);
             saveSavedMap(map);
         }

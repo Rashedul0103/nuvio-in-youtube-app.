@@ -3118,12 +3118,21 @@ public final class StremioActivity extends Activity {
                 o.put("id", si.id);
                 o.put("type", si.type);
                 o.put("name", si.name);
-                o.put("poster", si.poster);
+                o.put("poster", savedPoster(si));
                 o.put("releaseInfo", si.year != null ? si.year : "");
                 metas.add(o);
             } catch (Throwable ignored) {}
         }
         renderPosterGrid(bodyContainer, metas, "movie", null);
+    }
+
+    /** Titles synced from a tracker may carry only an IMDb id, which is enough to find a cover. */
+    private static String savedPoster(LibraryStore.SavedItem item) {
+        if (item.poster != null && !item.poster.isEmpty()) return item.poster;
+        if (item.id != null && item.id.matches("tt\\d+")) {
+            return "https://images.metahub.space/poster/medium/" + item.id + "/img";
+        }
+        return "";
     }
 
     private void addOnboardingStep(

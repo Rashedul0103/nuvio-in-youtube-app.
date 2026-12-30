@@ -36,6 +36,7 @@ class SimklTracker(private val context: Context) : MediaTracker {
         private const val K_CLIENT_ID = "simkl_custom_client_id"
         private const val K_LAST_SYNC = "simkl_last_sync_ms"
         private const val K_LAST_ACTIVITIES = "simkl_last_activities"
+        private const val K_POSTERS_FILLED = "simkl_posters_filled"
         private const val K_SCROBBLE = "simkl_opt_scrobble"
         private const val K_HISTORY = "simkl_opt_history"
         private const val K_RATINGS = "simkl_opt_ratings"
@@ -271,7 +272,9 @@ class SimklTracker(private val context: Context) : MediaTracker {
         val actRes = authorizedGet("/sync/activities")
         if (actRes.code == 401) return failSync(401, "SIMKL session expired. Please reconnect.")
         val prevAct = SecureTokenStore.getString(K_LAST_ACTIVITIES, "", context)
-        val actChanged = actRes.code != 200 || actRes.body != prevAct
+        // Earlier versions imported without covers, so read the lists once more to fill them in
+        val needsPosters = SecureTokenStore.getString(K_POSTERS_FILLED, "", context).isEmpty()
+        val actChanged = needsPosters || actRes.code != 200 || actRes.body != prevAct
 
         if (isHistorySyncEnabled() && actChanged) {
             for (bucket in listOf("movies", "shows", "anime")) {
@@ -306,6 +309,7 @@ class SimklTracker(private val context: Context) : MediaTracker {
                                 this.type = localType
                                 this.name = title
                                 this.year = year
+                                this.poster = posterUrl(item.optString("poster", ""))
                                 this.savedAt = updatedMs
                             }
                             lib.putSavedItemDirectly(si)
@@ -353,6 +357,7 @@ class SimklTracker(private val context: Context) : MediaTracker {
             }
         }
 
+        if (isHistorySyncEnabled()) SecureTokenStore.putString(K_POSTERS_FILLED, "1", context)
         if (actRes.code == 200) SecureTokenStore.putString(K_LAST_ACTIVITIES, actRes.body, context)
         SecureTokenStore.putLong(K_LAST_SYNC, System.currentTimeMillis(), context)
         clearError()
@@ -369,9 +374,14 @@ class SimklTracker(private val context: Context) : MediaTracker {
     override fun disconnect(clearCursor: Boolean) {
         SecureTokenStore.remove(K_ACCESS, K_REFRESH, K_EXPIRES, K_USER, K_LAST_ERROR, K_LAST_ERROR_CODE, context = context)
         if (clearCursor) {
-            SecureTokenStore.remove(K_LAST_SYNC, K_LAST_ACTIVITIES, context = context)
+            SecureTokenStore.remove(K_LAST_SYNC, K_LAST_ACTIVITIES, K_POSTERS_FILLED, context = context)
         }
     }
+
+    /** SIMKL sends only the image path; its docs ask for the wsrv.nl image proxy. */
+    private fun posterUrl(path: String): String =
+        if (path.isBlank() || path == "null") ""
+        else "https://wsrv.nl/?url=https://simkl.in/posters/${path}_m.webp&q=90"
 
     private fun preferredIdFromSimkl(ids: JSONObject): String {
         val imdb = ids.optString("imdb", "")
