@@ -781,6 +781,10 @@ public final class LibraryStore {
     public synchronized void setAutoExternalOnError(boolean v) { prefs.edit().putBoolean("pref_auto_external_error", v).apply(); }
     public synchronized boolean getWifiOnlyDownloads() { return prefs.getBoolean("pref_wifi_only_downloads", true); }
     public synchronized void setWifiOnlyDownloads(boolean v) { prefs.edit().putBoolean("pref_wifi_only_downloads", v).apply(); }
+    /** Which addon Home is limited to, as a hash of its link; empty means all of them. */
+    public synchronized String getHomeSource() { return prefs.getString("pref_home_source", ""); }
+    public synchronized void setHomeSource(String tag) { prefs.edit().putString("pref_home_source", tag != null ? tag : "").apply(); }
+
     public synchronized String getThemeMode() {
         String mode = prefs.getString("pref_theme_mode", "dark");
         // "Editorial" was all but identical to Dark and has been removed

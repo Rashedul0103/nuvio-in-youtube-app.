@@ -130,6 +130,8 @@ public final class StremioActivity extends Activity {
     private int dividerColor;
     private int accentColor;
     private int onAccentColor = Color.WHITE;
+    private LinearLayout sourceButton;
+    private TextView sourceLabel;
     private int accentContainerColor;
     private int onAccentContainerColor;
     private boolean darkMode;
@@ -539,6 +541,27 @@ public final class StremioActivity extends Activity {
             pullWrapper.addView(statusFade, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.TOP
             ));
+            // Floating source chooser, above the Settings tab
+            sourceButton = new LinearLayout(this);
+            sourceButton.setGravity(Gravity.CENTER_VERTICAL);
+            sourceButton.setPadding(dp(14), 0, dp(16), 0);
+            sourceButton.setBackground(roundedBg(surface2Color, 16, dividerColor, 1));
+            sourceButton.setElevation(dp(6));
+            sourceButton.setVisibility(View.GONE);
+            ImageView sourceIcon = new ImageView(this);
+            sourceIcon.setImageDrawable(UiIcons.get("filter", textPrimary));
+            sourceButton.addView(sourceIcon, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            sourceLabel = label("", 13, true, textPrimary);
+            sourceLabel.setSingleLine(true);
+            sourceLabel.setEllipsize(TextUtils.TruncateAt.END);
+            sourceLabel.setMaxWidth(dp(150));
+            sourceLabel.setPadding(dp(10), 0, 0, 0);
+            sourceButton.addView(sourceLabel);
+            FrameLayout.LayoutParams sourceLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(46), Gravity.BOTTOM | Gravity.END);
+            sourceLp.setMargins(0, 0, dp(12), dp(12));
+            pullWrapper.addView(sourceButton, sourceLp);
+
             homeBack = new FrameLayout(this);
             GradientDrawable backCircle = new GradientDrawable();
             backCircle.setShape(GradientDrawable.OVAL);
@@ -1466,6 +1489,7 @@ public final class StremioActivity extends Activity {
         Integer saved = scrollMemory.get(key);
         userTouchedScroll = false;
         bodyContainer.removeAllViews();
+        if (sourceButton != null) sourceButton.setVisibility(View.GONE); // Home turns it back on
 
         boolean isDetails = activeDetails != null;
         // Details and collection pages run edge to edge with their own back button
@@ -1650,6 +1674,7 @@ public final class StremioActivity extends Activity {
 
         List<HomeRow> rows = homeRows();
         rows.removeIf(r -> libraryStore.isCatalogHidden(r.key));
+        boolean sourceShown = applyHomeSource(rows);
         HomeRow heroRow = null;
         for (HomeRow r : rows) {
             if (r.ref != null && !isCollectionType(r.ref.type)) { heroRow = r; break; }
@@ -1671,12 +1696,68 @@ public final class StremioActivity extends Activity {
             return;
         }
 
+        // Room to scroll the last row clear of the floating button
+        if (sourceShown) bodyContainer.addView(spacer(56));
+
         int initialCount = Math.min(rows.size(), HOME_INITIAL_CATALOGS);
         for (int i = 0; i < initialCount; i++) appendHomeRow(rows.get(i));
         if (rows.size() > initialCount) {
             homePendingRows.addAll(rows.subList(initialCount, rows.size()));
             renderHomeLoadMoreControl();
         }
+    }
+
+    /**
+     * Narrows Home to the chosen source and shows the button for it. Only addons and extensions
+     * that put at least one row on Home are offered. Continue watching always stays.
+     */
+    private boolean applyHomeSource(List<HomeRow> rows) {
+        Set<String> withRows = new HashSet<>();
+        for (HomeRow r : rows) {
+            if (!CONTINUE_ROW.equals(r.key)) withRows.add(r.addonTag);
+        }
+        List<String> tags = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (LoadedAddon addon : addons) {
+            String tag = addonTag(addon.manifestUrl);
+            if (withRows.contains(tag) && !tags.contains(tag)) {
+                tags.add(tag);
+                names.add(addon.name);
+            }
+        }
+        if (tags.isEmpty() || sourceButton == null) return false;
+
+        // A source that is gone, disabled or unreachable falls back to everything
+        final int chosen = tags.indexOf(libraryStore.getHomeSource());
+        if (chosen >= 0) {
+            String tag = tags.get(chosen);
+            rows.removeIf(r -> !CONTINUE_ROW.equals(r.key) && !tag.equals(r.addonTag));
+        }
+        String current = chosen >= 0 ? names.get(chosen) : "All sources";
+        sourceLabel.setText(current);
+        sourceButton.setContentDescription("Choose what Home shows. Now: " + current);
+        sourceButton.setOnClickListener(v -> showSourceChooser(tags, names, chosen));
+        sourceButton.setVisibility(View.VISIBLE);
+        return true;
+    }
+
+    private void showSourceChooser(List<String> tags, List<String> names, int chosen) {
+        String[] labels = new String[names.size() + 1];
+        labels[0] = "All sources";
+        for (int i = 0; i < names.size(); i++) labels[i + 1] = names.get(i);
+        new AlertDialog.Builder(this)
+            .setTitle("Show on Home")
+            .setSingleChoiceItems(labels, chosen + 1, (dialog, which) -> {
+                dialog.dismiss();
+                if (which == chosen + 1) return;
+                libraryStore.setHomeSource(which == 0 ? "" : tags.get(which - 1));
+                heroItems.clear();
+                heroIndex = 0;
+                renderActiveTab();
+                if (mainScroll != null) mainScroll.scrollTo(0, 0);
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
     }
 
     private void appendHomeRow(HomeRow row) {
