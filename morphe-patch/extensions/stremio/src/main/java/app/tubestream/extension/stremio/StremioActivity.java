@@ -174,8 +174,7 @@ public final class StremioActivity extends Activity {
     private String discoverSort = "featured";
     private int discoverCatalogIdx = 0;
     private String libraryFilter = "all";
-    private String libraryTab = "saved";
-    private String libraryList = "all";
+    private String libraryTab = "watching";
     private boolean librarySyncing;
     private String lastSearchQuery = "";
     private LibraryStore.AddonCollectionFolder activeAddonCollection = null;
@@ -2969,8 +2968,8 @@ public final class StremioActivity extends Activity {
         int downloadCount = libraryStore.getDownloads().size();
         bodyContainer.addView(segmentedRow(
             new String[][]{
-                {"saved", "Saved " + savedCount},
                 {"watching", "Watching " + watchingCount},
+                {"saved", "Saved " + savedCount},
                 {"downloads", downloadCount > 0 ? "Downloads " + downloadCount : "Downloads"}
             },
             libraryTab,
@@ -2989,18 +2988,13 @@ public final class StremioActivity extends Activity {
     private void renderLibrarySaved() {
         List<LibraryStore.SavedItem> allSaved = new ArrayList<>(libraryStore.getSavedItems());
         boolean connected = app.tubestream.extension.tracking.TrackerSyncManager.hasAnyConnected();
-        Set<String> lists = new HashSet<>();
-        for (LibraryStore.SavedItem si : allSaved) {
-            if (si.list != null && !si.list.isEmpty()) lists.add(si.list);
-        }
-        if (!lists.contains(libraryList)) libraryList = "all";
 
         List<LibraryStore.SavedItem> saved = new ArrayList<>();
         for (LibraryStore.SavedItem si : allSaved) {
             boolean isSeries = "series".equalsIgnoreCase(si.type) || "anime".equalsIgnoreCase(si.type);
             if ("movies".equals(libraryFilter) && isSeries) continue;
             if ("series".equals(libraryFilter) && !isSeries) continue;
-            if (!"all".equals(libraryList) && !libraryList.equals(si.list)) continue;
+            if ("plan".equals(libraryFilter) && !"plantowatch".equals(si.list)) continue;
             saved.add(si);
         }
 
@@ -3011,17 +3005,22 @@ public final class StremioActivity extends Activity {
             saved.sort((a, b) -> Integer.compare(parseYear(b.year != null ? b.year : "0"), parseYear(a.year != null ? a.year : "0")));
         }
 
-        if (!allSaved.isEmpty()) {
+        if (!allSaved.isEmpty() || connected) {
             LinearLayout typeRow = new LinearLayout(this);
             typeRow.setGravity(Gravity.CENTER_VERTICAL);
-            String[][] types = {{"all", "All"}, {"movies", "Movies"}, {"series", "Series"}};
+            // Scrolls on narrow screens so sort and sync always stay in view
+            HorizontalScrollView scroll = new HorizontalScrollView(this);
+            scroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = new LinearLayout(this);
+            String[][] types = {{"all", "All"}, {"movies", "Movies"}, {"series", "Series"}, {"plan", "Plan to watch"}};
             for (String[] type : types) {
-                typeRow.addView(libraryChip(type[1], type[0].equals(libraryFilter), () -> {
+                chips.addView(libraryChip(type[1], type[0].equals(libraryFilter), () -> {
                     libraryFilter = type[0];
                     renderActiveTab();
                 }), chipMargins());
             }
-            typeRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            scroll.addView(chips);
+            typeRow.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             String sortName = "title".equals(libSort) ? "A–Z" : "year".equals(libSort) ? "Year" : "Recent";
             Button sort = flatButton(sortName + " ▾", textSecondary);
             sort.setTextSize(12f);
@@ -3037,38 +3036,17 @@ public final class StremioActivity extends Activity {
                     .show();
             });
             typeRow.addView(sort);
+            if (connected) {
+                Button sync = flatButton(librarySyncing ? "…" : "↻", accentColor);
+                sync.setTextSize(18f);
+                sync.setEnabled(!librarySyncing);
+                sync.setContentDescription(librarySyncing ? "Syncing" : "Sync now");
+                sync.setOnClickListener(v -> syncLibraryNow());
+                typeRow.addView(sync, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            }
             bodyContainer.addView(typeRow);
         }
 
-        if (!lists.isEmpty() || connected) {
-            LinearLayout listRow = new LinearLayout(this);
-            listRow.setGravity(Gravity.CENTER_VERTICAL);
-            listRow.setPadding(0, dp(8), 0, 0);
-            HorizontalScrollView scroll = new HorizontalScrollView(this);
-            scroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout chips = new LinearLayout(this);
-            if (!lists.isEmpty()) {
-                String[][] names = {{"all", "All lists"}, {"watching", "Watching"}, {"plantowatch", "Plan to watch"},
-                    {"hold", "On hold"}, {"completed", "Completed"}};
-                for (String[] name : names) {
-                    if (!"all".equals(name[0]) && !lists.contains(name[0])) continue;
-                    chips.addView(libraryChip(name[1], name[0].equals(libraryList), () -> {
-                        libraryList = name[0];
-                        renderActiveTab();
-                    }), chipMargins());
-                }
-            }
-            scroll.addView(chips);
-            listRow.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (connected) {
-                Button sync = flatButton(librarySyncing ? "Syncing…" : "↻ Sync now", accentColor);
-                sync.setTextSize(12f);
-                sync.setEnabled(!librarySyncing);
-                sync.setOnClickListener(v -> syncLibraryNow());
-                listRow.addView(sync);
-            }
-            bodyContainer.addView(listRow);
-        }
         bodyContainer.addView(spacer(10));
 
         if (allSaved.isEmpty()) {
@@ -3080,7 +3058,6 @@ public final class StremioActivity extends Activity {
             bodyContainer.addView(emptyState("bookmark", "No matches in this filter",
                 "Try another filter to see the rest of your library.", "Show All", () -> {
                     libraryFilter = "all";
-                    libraryList = "all";
                     renderActiveTab();
                 }));
             return;
@@ -3108,7 +3085,7 @@ public final class StremioActivity extends Activity {
     private TextView libraryChip(String text, boolean active, Runnable onClick) {
         TextView chip = label(text, 12, active, active ? onAccentColor : textPrimary);
         chip.setGravity(Gravity.CENTER);
-        chip.setPadding(dp(14), 0, dp(14), 0);
+        chip.setPadding(dp(11), 0, dp(11), 0);
         chip.setBackground(pressable(roundedBg(active ? accentColor : surfaceColor, 999,
             active ? 0 : dividerColor, active ? 0 : 1)));
         chip.setOnClickListener(v -> onClick.run());
