@@ -169,7 +169,7 @@ object NuvioPluginBridge {
         TmdbIdResolver.getInstance(ctx).clearCache()
     }
 
-    private data class ParsedVideoId(
+    internal data class ParsedVideoId(
         val baseId: String,
         val mediaType: String,
         val season: Int,
