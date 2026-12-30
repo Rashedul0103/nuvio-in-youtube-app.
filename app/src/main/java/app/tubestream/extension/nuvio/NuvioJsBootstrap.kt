@@ -553,7 +553,7 @@ internal object NuvioJsBootstrap {
         val safeSeason = if (mediaType == "movie") "null" else season.coerceAtLeast(1).toString()
         val safeEpisode = if (mediaType == "movie") "null" else episode.coerceAtLeast(1).toString()
         return """
-(async function() {
+await (async function() {
     var fn = null;
     if (typeof module !== 'undefined' && module.exports) {
         if (typeof module.exports.getStreams === 'function') {

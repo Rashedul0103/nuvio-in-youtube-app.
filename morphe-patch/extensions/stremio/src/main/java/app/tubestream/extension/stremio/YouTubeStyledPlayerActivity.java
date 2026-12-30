@@ -422,6 +422,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        main.post(localServerKeepAlive);
         YouTubeStyledPlayerActivity previous = current != null ? current.get() : null;
         if (previous != null && previous != this) previous.finish();
         current = new java.lang.ref.WeakReference<>(this);
@@ -3859,6 +3860,26 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         stopped = false;
     }
 
+    /**
+     * The built-in PencariMovie server shuts itself down when idle and cannot see the player
+     * reading from it, so tell it while this screen is open (playing, paused or in PiP).
+     */
+    private final Runnable localServerKeepAlive = new Runnable() {
+        @Override
+        public void run() {
+            if (streamUrl != null && streamUrl.startsWith("http://127.0.0.1:")) {
+                try {
+                    Class.forName("app.tubestream.extension.pencari.PencariMovieModule")
+                        .getMethod("touchActivity", Context.class)
+                        .invoke(null, YouTubeStyledPlayerActivity.this);
+                } catch (Throwable ignored) {
+                    // Built without PencariMovie
+                }
+            }
+            main.postDelayed(this, 30_000L);
+        }
+    };
+
     @Override
     protected void onStop() {
         super.onStop();
@@ -3908,6 +3929,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        main.removeCallbacks(localServerKeepAlive);
         main.removeCallbacks(uiTick);
         main.removeCallbacks(progressSaver);
         main.removeCallbacks(nextCountdownTick);
