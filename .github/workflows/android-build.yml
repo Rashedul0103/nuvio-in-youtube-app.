@@ -87,7 +87,7 @@ jobs:
             echo "ANDROID_KEYSTORE_BASE64 not set; building with ephemeral debug key (set it before enabling Google OAuth)."
           fi
 
-      - name: Cache Cargo registry and cargo-ndk
+      - name: Cache Cargo registry
         if: env.ENABLE_PENCARIMOVIE == 'true'
         uses: actions/cache@v4
         with:
@@ -95,44 +95,98 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            ~/.cargo/bin/cargo-ndk
-          key: cargo-ndk-${{ runner.os }}-pencarimovie-v1
+          key: cargo-registry-${{ runner.os }}-pencarimovie-v2
           restore-keys: |
-            cargo-ndk-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-
 
-      - name: Build optional PencariMovie embedded binary (arm64-v8a)
+      - name: Set up Rust 1.99.1 and Android NDK
         if: env.ENABLE_PENCARIMOVIE == 'true'
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
           SDK_MANAGER="$(find "${SDK_ROOT}/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
-          NDK_VERSION="27.2.12479018"
-          NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
-          if [ ! -d "${NDK_HOME}" ]; then
+
+          # Prefer preinstalled NDK 27.x (ubuntu-latest ships 27.3.13750724), then any existing NDK env path.
+          NDK_HOME=""
+          for d in "${SDK_ROOT}/ndk"/27.*; do
+            if [ -d "${d}" ] && [ -f "${d}/source.properties" ]; then
+              NDK_HOME="${d}"
+            fi
+          done
+          if [ -z "${NDK_HOME}" ]; then
+            for candidate in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${NDK_HOME:-}"; do
+              if [ -n "${candidate}" ] && [ -d "${candidate}" ] && [ -f "${candidate}/source.properties" ]; then
+                NDK_HOME="${candidate}"
+                break
+              fi
+            done
+          fi
+          if [ -z "${NDK_HOME}" ]; then
+            NDK_VERSION="27.2.12479018"
+            NDK_HOME="${SDK_ROOT}/ndk/${NDK_VERSION}"
             echo "Installing Android NDK ${NDK_VERSION}..."
             (yes || true) | "${SDK_MANAGER}" --install "ndk;${NDK_VERSION}" >/dev/null
           fi
-          export ANDROID_NDK_HOME="${NDK_HOME}"
+
+          # Export consistent NDK variables so cargo-ndk uses this exact NDK with no mismatch warnings.
+          {
+            echo "ANDROID_NDK_HOME=${NDK_HOME}"
+            echo "ANDROID_NDK_ROOT=${NDK_HOME}"
+            echo "NDK_HOME=${NDK_HOME}"
+          } >> "${GITHUB_ENV}"
+          echo "Using NDK: ${NDK_HOME}"
+          cat "${NDK_HOME}/source.properties" || true
+
           export PATH="${HOME}/.cargo/bin:${PATH}"
-
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
           fi
-          rustup default stable
-          rustup update stable --no-self-update || true
-          rustup target add aarch64-linux-android
-          if ! command -v cargo-ndk >/dev/null 2>&1; then
-            cargo install cargo-ndk --locked
-          fi
+          echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
 
+          # Match upstream pencarimovie-server release.yml (rustc 1.99.1).
+          RUST_TOOLCHAIN="1.99.1"
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal --target aarch64-linux-android
+          rustup default "${RUST_TOOLCHAIN}"
+          rustc --version
+          cargo --version
+
+      - name: Install prebuilt cargo-ndk v4.1.2
+        if: env.ENABLE_PENCARIMOVIE == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_NDK_VERSION="4.1.2"
+          CARGO_NDK_SHA256="9451622c4567e8abb2c8005001855e32901c0b716ccdd3a173a4375fd03426e1"
+          ARCHIVE_NAME="cargo-ndk-x86_64-unknown-linux-gnu-v${CARGO_NDK_VERSION}.tgz"
+          TMP_DIR="${RUNNER_TEMP}/cargo-ndk-bin"
+          rm -rf "${TMP_DIR}"
+          mkdir -p "${TMP_DIR}" "${HOME}/.cargo/bin"
+
+          curl -fsSL "https://github.com/bbqsrc/cargo-ndk/releases/download/v${CARGO_NDK_VERSION}/${ARCHIVE_NAME}" \
+            -o "${TMP_DIR}/${ARCHIVE_NAME}"
+          echo "${CARGO_NDK_SHA256}  ${TMP_DIR}/${ARCHIVE_NAME}" | sha256sum -c -
+          tar -xzf "${TMP_DIR}/${ARCHIVE_NAME}" -C "${TMP_DIR}" --strip-components=1
+          install -m 755 \
+            "${TMP_DIR}/cargo-ndk" \
+            "${TMP_DIR}/cargo-ndk-runner" \
+            "${TMP_DIR}/cargo-ndk-env" \
+            "${TMP_DIR}/cargo-ndk-test" \
+            "${HOME}/.cargo/bin/"
+          rm -rf "${TMP_DIR}"
+          cargo ndk --version
+
+      - name: Build optional PencariMovie embedded binary (arm64-v8a)
+        if: env.ENABLE_PENCARIMOVIE == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
           SRC_DIR="${RUNNER_TEMP}/pencarimovie-server"
           rm -rf "${SRC_DIR}"
           git clone --depth 1 https://github.com/aiskendi/pencarimovie-server.git "${SRC_DIR}"
           echo "pencarimovie-server commit: $(git -C "${SRC_DIR}" rev-parse HEAD)"
 
-          (cd "${SRC_DIR}" && cargo ndk -t arm64-v8a -p 26 build --release)
+          (cd "${SRC_DIR}" && cargo ndk -t arm64-v8a -p 26 build --release --locked)
 
           RELEASE_DIR="${SRC_DIR}/target/aarch64-linux-android/release"
           if [ ! -d "${RELEASE_DIR}" ]; then
@@ -166,7 +220,7 @@ jobs:
           OUT_DIR="app/src/main/jniLibs/arm64-v8a"
           mkdir -p "${OUT_DIR}"
           cp "${CANDIDATE}" "${OUT_DIR}/libpencarimovie.so"
-          STRIP_BIN="${NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          STRIP_BIN="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           if [ -x "${STRIP_BIN}" ]; then
             "${STRIP_BIN}" --strip-unneeded "${OUT_DIR}/libpencarimovie.so" || true
           fi
