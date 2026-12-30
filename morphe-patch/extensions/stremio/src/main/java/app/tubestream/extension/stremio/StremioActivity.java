@@ -3021,6 +3021,12 @@ public final class StremioActivity extends Activity {
             }
             scroll.addView(chips);
             typeRow.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bodyContainer.addView(typeRow);
+            LinearLayout sortRow = new LinearLayout(this);
+            sortRow.setGravity(Gravity.CENTER_VERTICAL);
+            sortRow.setPadding(dp(2), dp(6), 0, 0);
+            sortRow.addView(label(saved.size() + (saved.size() == 1 ? " title" : " titles"), 12, false, textSecondary),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             String sortName = "title".equals(libSort) ? "A–Z" : "year".equals(libSort) ? "Year" : "Recent";
             Button sort = flatButton(sortName + " ▾", textSecondary);
             sort.setTextSize(12f);
@@ -3035,16 +3041,16 @@ public final class StremioActivity extends Activity {
                     })
                     .show();
             });
-            typeRow.addView(sort);
+            sortRow.addView(sort);
             if (connected) {
                 Button sync = flatButton(librarySyncing ? "…" : "↻", accentColor);
                 sync.setTextSize(18f);
                 sync.setEnabled(!librarySyncing);
                 sync.setContentDescription(librarySyncing ? "Syncing" : "Sync now");
                 sync.setOnClickListener(v -> syncLibraryNow());
-                typeRow.addView(sync, new LinearLayout.LayoutParams(dp(36), dp(36)));
+                sortRow.addView(sync, new LinearLayout.LayoutParams(dp(36), dp(36)));
             }
-            bodyContainer.addView(typeRow);
+            bodyContainer.addView(sortRow);
         }
 
         bodyContainer.addView(spacer(10));
@@ -3073,6 +3079,7 @@ public final class StremioActivity extends Activity {
                 o.put("releaseInfo", si.year != null ? si.year : "");
             } catch (Throwable ignored) {}
             View card = posterCardFromMeta(o, si.type, true, 0);
+            addRatingBadge(card, libraryStore.getUserRating(si.id));
             card.setOnLongClickListener(v -> {
                 showSavedActions(si, o);
                 return true;
@@ -3080,6 +3087,22 @@ public final class StremioActivity extends Activity {
             cards.add(card);
         }
         renderCardGrid(bodyContainer, cards);
+    }
+
+    /** The user's own score (from the app, Trakt or SIMKL) in the corner of a cover. */
+    private void addRatingBadge(View card, int rating) {
+        if (rating <= 0 || !(card instanceof ViewGroup)) return;
+        View cover = ((ViewGroup) card).getChildAt(0);
+        if (!(cover instanceof FrameLayout)) return;
+        TextView badge = label("★ " + rating, 11, true, Color.WHITE);
+        badge.setIncludeFontPadding(false);
+        badge.setPadding(dp(6), dp(3), dp(6), dp(3));
+        badge.setBackground(roundedBg(Color.argb(205, 18, 18, 22), 8, 0, 0));
+        badge.setContentDescription("Your rating: " + rating + " out of 10");
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        lp.setMargins(dp(5), dp(5), 0, 0);
+        ((FrameLayout) cover).addView(badge, lp);
     }
 
     private TextView libraryChip(String text, boolean active, Runnable onClick) {

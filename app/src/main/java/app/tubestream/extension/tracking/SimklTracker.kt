@@ -36,7 +36,7 @@ class SimklTracker(private val context: Context) : MediaTracker {
         private const val K_CLIENT_ID = "simkl_custom_client_id"
         private const val K_LAST_SYNC = "simkl_last_sync_ms"
         private const val K_LAST_ACTIVITIES = "simkl_last_activities"
-        private const val K_POSTERS_FILLED = "simkl_lists_filled"
+        private const val K_POSTERS_FILLED = "simkl_ratings_filled"
         private const val K_SCROBBLE = "simkl_opt_scrobble"
         private const val K_HISTORY = "simkl_opt_history"
         private const val K_RATINGS = "simkl_opt_ratings"
@@ -303,6 +303,12 @@ class SimklTracker(private val context: Context) : MediaTracker {
 
                         // Also for titles saved in the app or moved to another list on SIMKL
                         lib.setSavedList(metaId, localType, if (status == "dropped") "" else status)
+                        // Each row carries the user's own score, shown on the saved cover
+                        val score = row.optInt("user_rating", 0)
+                        if (isRatingsSyncEnabled() && score > 0) {
+                            val ratedMs = TrackerSecurity.parseIsoMs(row.optString("user_rated_at"))
+                            if (lib.applyRemoteRating(metaId, localType, title, year, score, ratedMs, false)) pulledRatings++
+                        }
                         if (status == "completed") {
                             if (lib.applyRemoteWatched(metaId, true, updatedMs)) pulledWatched++
                         } else if (status == "plantowatch" || status == "watching" || status == "hold") {
