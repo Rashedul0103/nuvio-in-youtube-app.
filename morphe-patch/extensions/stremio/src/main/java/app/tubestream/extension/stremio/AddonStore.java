@@ -189,6 +189,9 @@ public final class AddonStore {
         if (raw == null) return "";
         String candidate = raw.trim();
         if (CloudstreamBridge.isVirtualManifestUrl(candidate)) return CloudstreamBridge.VIRTUAL_MANIFEST_URL;
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(candidate)) {
+            return app.tubestream.extension.nuvio.NuvioPluginBridge.VIRTUAL_MANIFEST_URL;
+        }
         String trimmed = candidate.replaceFirst("^stremio://", "https://");
         if (trimmed.isEmpty()) return "";
         if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) return "";

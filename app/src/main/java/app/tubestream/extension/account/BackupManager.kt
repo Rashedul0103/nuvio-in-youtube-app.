@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import app.tubestream.extension.cloudstream.CloudStreamBridge
+import app.tubestream.extension.nuvio.NuvioPluginStore
 import app.tubestream.extension.stremio.AddonStore
 import app.tubestream.extension.stremio.CloudstreamIdMapStore
 import app.tubestream.extension.stremio.CloudstreamRepoStore
@@ -20,7 +21,7 @@ import java.util.concurrent.Executors
  *
  * Strictly excludes:
  * - All Google, Trakt, and SIMKL OAuth access/refresh tokens
- * - Executable CloudStream .cs3 plugin binaries
+ * - Executable CloudStream .cs3 plugin binaries and Nuvio JS plugin scripts
  */
 object BackupManager {
     private const val TAG = "TubeStreamBackup"
@@ -118,6 +119,9 @@ object BackupManager {
         root.put("cloudstreamDescriptors", CloudStreamBridge.exportInstalledDescriptorsJson())
         root.put("cloudstreamIdOverrides", CloudstreamIdMapStore.getInstance(ctx).exportOverridesJson())
 
+        // Nuvio local plugin metadata only (manifest URLs & enabled flags, never JS scripts!)
+        root.put("nuvioPlugins", NuvioPluginStore.getInstance(ctx).exportSummaryJson())
+
         return root.toString()
     }
 
@@ -198,6 +202,11 @@ object BackupManager {
             }
             if (repoUrls.isNotEmpty()) {
                 runCatching { CloudStreamBridge.mergeRepositoryUrls(repoUrls, replace) }
+            }
+
+            // Restore Nuvio plugin repo metadata only (NEVER auto-downloads or executes JS scripts)
+            root.optJSONArray("nuvioPlugins")?.let { nuvioArr ->
+                runCatching { NuvioPluginStore.getInstance(ctx).importSummaryJson(nuvioArr, replace) }
             }
 
             val descriptors = root.optJSONArray("cloudstreamDescriptors") ?: JSONArray()

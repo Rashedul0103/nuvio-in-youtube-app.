@@ -57,6 +57,7 @@ public final class StremioClient {
     private File cacheDir;
     private volatile boolean cacheDirReady = false;
     private volatile long expireBeforeMs = 0L;
+    private Context appContext;
     private CloudstreamBridge cloudstreamBridge;
 
     /** Makes the next requests go to the network; saved copies remain the offline fallback. */
@@ -72,6 +73,7 @@ public final class StremioClient {
     public StremioClient(Context context) {
         if (context != null) {
             Context appCtx = context.getApplicationContext();
+            this.appContext = appCtx;
             this.cacheDir = new File(appCtx.getCacheDir(), CACHE_DIR);
             if (this.cacheDir.exists() || this.cacheDir.mkdirs()) this.cacheDirReady = true;
             this.cloudstreamBridge = new CloudstreamBridge(appCtx);
@@ -90,6 +92,9 @@ public final class StremioClient {
             if (files != null) {
                 for (File f : files) f.delete();
             }
+        } catch (Throwable ignored) {}
+        try {
+            app.tubestream.extension.nuvio.NuvioPluginBridge.clearAllCaches(context);
         } catch (Throwable ignored) {}
     }
 
@@ -198,6 +203,9 @@ public final class StremioClient {
         if (CloudstreamBridge.isVirtualManifestUrl(normalized) && cloudstreamBridge != null) {
             return Result.ok(cloudstreamBridge.buildVirtualManifest());
         }
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(normalized)) {
+            return Result.ok(app.tubestream.extension.nuvio.NuvioPluginBridge.buildVirtualManifest(appContext));
+        }
         if (normalized.isEmpty()) return Result.fail("Invalid HTTP/HTTPS or stremio:// manifest link.");
         // Built from the installed extension, so never served from the cache
         if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(normalized)) return getJson(normalized);
@@ -209,6 +217,9 @@ public final class StremioClient {
         String normalized = AddonStore.normalizeManifestUrl(manifestUrl);
         if (CloudstreamBridge.isVirtualManifestUrl(normalized) && cloudstreamBridge != null) {
             return cloudstreamBridge.buildVirtualManifest();
+        }
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(normalized)) {
+            return app.tubestream.extension.nuvio.NuvioPluginBridge.buildVirtualManifest(appContext);
         }
         if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(normalized)) return getJson(normalized).data;
         return normalized.isEmpty() ? null : peek(normalized);
@@ -241,6 +252,9 @@ public final class StremioClient {
         if (CloudstreamBridge.isVirtualManifestUrl(normalized) && cloudstreamBridge != null) {
             return Result.ok(cloudstreamBridge.buildVirtualManifest());
         }
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(normalized)) {
+            return Result.ok(app.tubestream.extension.nuvio.NuvioPluginBridge.buildVirtualManifest(appContext));
+        }
         if (normalized.isEmpty()) return Result.fail("Invalid manifest URL.");
         return getJson(normalized);
     }
@@ -248,6 +262,13 @@ public final class StremioClient {
     public Result<JSONObject> fetchCatalog(String baseUrl, String type, String catalogId, String genre, String search) {
         if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
             return cloudstreamBridge.fetchCatalogJson(type, catalogId, genre, search);
+        }
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
+            try {
+                return Result.ok(new JSONObject().put("metas", new JSONArray()));
+            } catch (Throwable ignored) {
+                return Result.ok(new JSONObject());
+            }
         }
         try {
             StringBuilder extra = new StringBuilder();
@@ -286,6 +307,9 @@ public final class StremioClient {
     public Result<JSONObject> fetchMeta(String baseUrl, String type, String id) {
         if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
             return cloudstreamBridge.fetchMetaJson(type, id);
+        }
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
+            return Result.fail("Nuvio local plugins provide streams only.");
         }
         try {
             String encodedType = encodeSegment(type);
@@ -476,11 +500,17 @@ public final class StremioClient {
     /** For Retry, Reload and pull-to-refresh, which must ask the addons again. */
     public static void clearStreamCache() {
         STREAM_CACHE.evictAll();
+        try {
+            app.tubestream.extension.nuvio.NuvioPluginBridge.requestForceRefresh();
+        } catch (Throwable ignored) {}
     }
 
     public Result<StreamBatch> fetchHttpStreams(String baseUrl, String addonName, String type, String videoId) {
         if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
             return cloudstreamBridge.fetchStreamsBatch(type, videoId);
+        }
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
+            return app.tubestream.extension.nuvio.NuvioPluginBridge.fetchStreamsBatch(appContext, type, videoId);
         }
         try {
             String encodedType = encodeSegment(type);
@@ -572,6 +602,9 @@ public final class StremioClient {
      * on the first, cold request and answer properly moments later.
      */
     public Result<StreamBatch> fetchHttpStreamsWithRetry(String baseUrl, String addonName, String type, String videoId) {
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
+            return fetchHttpStreams(baseUrl, addonName, type, videoId);
+        }
         long startedMs = System.currentTimeMillis();
         Result<StreamBatch> first = fetchHttpStreams(baseUrl, addonName, type, videoId);
         boolean answered = first.data != null
@@ -628,6 +661,9 @@ public final class StremioClient {
     public Result<List<SubtitleCandidate>> fetchSubtitles(String baseUrl, String addonName, String type, String videoId) {
         if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
             return cloudstreamBridge.fetchSubtitlesList(type, videoId);
+        }
+        if (app.tubestream.extension.nuvio.NuvioPluginBridge.isVirtualManifestUrl(baseUrl)) {
+            return Result.ok(new ArrayList<>());
         }
         try {
             String encodedType = encodeSegment(type);
@@ -956,7 +992,7 @@ public final class StremioClient {
     private static final java.util.regex.Pattern WORD_4K =
         java.util.regex.Pattern.compile("(?<![a-z0-9])(?:4k|uhd|2160)(?![a-z0-9])");
 
-    private static String detectQuality(String label) {
+    public static String detectQuality(String label) {
         String lower = label.toLowerCase(java.util.Locale.US);
         if (lower.contains("2160p")) return "4K";
         if (lower.contains("1080p")) return "1080p";
@@ -969,7 +1005,7 @@ public final class StremioClient {
         return "Auto";
     }
 
-    private static String detectMediaTags(String label) {
+    public static String detectMediaTags(String label) {
         if (label == null || label.isEmpty()) return "";
         String lower = label.toLowerCase();
         List<String> tags = new ArrayList<>();

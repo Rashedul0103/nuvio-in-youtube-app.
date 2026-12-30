@@ -58,6 +58,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import app.tubestream.extension.cloudstream.CloudStreamExtension;
+import app.tubestream.extension.nuvio.NuvioPluginBridge;
+import app.tubestream.extension.nuvio.NuvioPluginStore;
+import app.tubestream.extension.nuvio.NuvioRepo;
+import app.tubestream.extension.nuvio.NuvioScraper;
+import app.tubestream.extension.nuvio.NuvioStreamCache;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -202,6 +207,9 @@ public final class StremioActivity extends Activity {
     private StreamFilter streamFilter;
     private String cloudStreamTab = "installed";
     private String cloudStreamQuery = "";
+    private String nuvioPluginDraftUrl = "";
+    private String nuvioPluginStatusMessage = "";
+    private boolean nuvioPluginBusy = false;
     private LinearLayout libraryDownloadsWrap = null;
     private final Runnable downloadsPollRunnable = new Runnable() {
         @Override
@@ -3493,6 +3501,7 @@ public final class StremioActivity extends Activity {
             case "home": return "Home & Layout";
             case "addons": return "Addons & Sources";
             case "cloudstream": return "CloudStream";
+            case "nuvio_plugins": return "Nuvio Local Plugins";
             case "account": return "Account & Backup";
             case "tracking": return "Tracking";
             case "playback": return "Playback & Player";
@@ -3551,6 +3560,7 @@ public final class StremioActivity extends Activity {
             case "home": renderHomePage(); break;
             case "addons": renderAddonsPage(); break;
             case "cloudstream": renderCloudStreamPage(); break;
+            case "nuvio_plugins": renderNuvioPluginsPage(); break;
             case "account": renderAccountPage(); break;
             case "tracking": renderTrackingPage(); break;
             case "playback": renderPlaybackPage(); break;
@@ -3614,6 +3624,28 @@ public final class StremioActivity extends Activity {
             "cloud", "CloudStream", "Repositories and extensions",
             app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions().size() + " installed",
             null, () -> openSettingsPage("cloudstream")
+        ));
+        generalCard.addView(insetDivider(52));
+        NuvioPluginStore nuvioStore = NuvioPluginStore.getInstance(this);
+        int nuvioRepoCount = nuvioStore.getRepos().size();
+        int nuvioEnabledCount = 0;
+        for (NuvioScraper s : nuvioStore.getEnabledScrapers()) {
+            if (s.getHasCachedScript()) nuvioEnabledCount++;
+        }
+        String nuvioBadge;
+        if (!nuvioStore.hasUserConsent() && nuvioRepoCount > 0) {
+            nuvioBadge = "Consent needed";
+        } else if (nuvioEnabledCount > 0) {
+            nuvioBadge = nuvioEnabledCount + " active";
+        } else if (nuvioRepoCount > 0) {
+            nuvioBadge = nuvioRepoCount + " repo" + (nuvioRepoCount == 1 ? "" : "s");
+        } else {
+            nuvioBadge = "Add plugin";
+        }
+        generalCard.addView(settingsNavRow(
+            "layers", "Nuvio Local Plugins", "On-demand JS scrapers and fast cache",
+            nuvioBadge,
+            null, () -> openSettingsPage("nuvio_plugins")
         ));
         bodyContainer.addView(generalCard);
 
@@ -6113,6 +6145,329 @@ public final class StremioActivity extends Activity {
         refresh.setOnClickListener(v -> runCloudStreamTask("Refreshing repositories…", null,
             app.tubestream.extension.cloudstream.CloudStreamBridge::refreshRepositories));
         bodyContainer.addView(refresh, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+    }
+
+    private interface NuvioPluginTask { String run() throws Exception; }
+
+    private void runNuvioPluginTask(String progress, NuvioPluginTask task) {
+        if (nuvioPluginBusy) return;
+        nuvioPluginBusy = true;
+        nuvioPluginStatusMessage = progress;
+        renderActiveTab();
+        safeExec(() -> {
+            String result;
+            try {
+                result = task.run();
+            } catch (Throwable t) {
+                result = "Failed: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+            }
+            final String message = result;
+            main.post(() -> {
+                nuvioPluginBusy = false;
+                nuvioPluginStatusMessage = message;
+                if (isFinishing() || isDestroyed()) return;
+                reloadAddonsAndRender();
+                if ("settings".equals(activeTab) && "nuvio_plugins".equals(settingsPage)) {
+                    renderActiveTab();
+                }
+            });
+        });
+    }
+
+    private void renderNuvioPluginsPage() {
+        final NuvioPluginStore store = NuvioPluginStore.getInstance(this);
+        if (!store.hasUserConsent()) {
+            LinearLayout card = settingsCard();
+            card.addView(label("Before you enable local plugins", 15, true, textPrimary));
+            TextView warning = label(
+                "Nuvio Local Plugins are third-party JavaScript scrapers that run inside an isolated on-demand sandbox within TubeStream. " +
+                "Only HTTPS requests to public servers are allowed (local network access is blocked), and the engine closes immediately after fetching streams. " +
+                "Only add manifest.json links you trust.",
+                12, false, textSecondary
+            );
+            warning.setPadding(0, dp(6), 0, dp(12));
+            card.addView(warning);
+            Button accept = primaryRoundedButton("I understand, continue");
+            accept.setOnClickListener(v -> {
+                store.setUserConsent(true);
+                if (!store.getRepos().isEmpty()) {
+                    NuvioPluginBridge.ensureRegisteredInAddonStore(this);
+                    reloadAddonsAndRender();
+                }
+                renderActiveTab();
+            });
+            card.addView(accept, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+            bodyContainer.addView(card, cardSpacing());
+            return;
+        }
+
+        if (nuvioPluginBusy || !nuvioPluginStatusMessage.isEmpty()) {
+            LinearLayout status = settingsCard();
+            status.setOrientation(LinearLayout.HORIZONTAL);
+            status.setGravity(Gravity.CENTER_VERTICAL);
+            if (nuvioPluginBusy) {
+                ProgressBar spinner = new ProgressBar(this);
+                spinner.setIndeterminateTintList(ColorStateList.valueOf(accentColor));
+                status.addView(spinner, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            }
+            TextView msg = label(nuvioPluginStatusMessage, 12, false, textPrimary);
+            msg.setPadding(nuvioPluginBusy ? dp(10) : 0, 0, 0, 0);
+            status.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bodyContainer.addView(status, cardSpacing());
+        }
+
+        // Add manifest card + one-tap MovieBox preset
+        LinearLayout addCard = settingsCard();
+        addCard.addView(label("Add a Nuvio plugin manifest", 14, true, textPrimary));
+        TextView hintText = label(
+            "Paste a direct manifest.json URL (no Termux, PC, or external server needed).",
+            12, false, textSecondary
+        );
+        hintText.setPadding(0, dp(2), 0, dp(8));
+        addCard.addView(hintText);
+
+        final EditText input = cloudStreamField("https://raw.githubusercontent.com/.../manifest.json", nuvioPluginDraftUrl);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        LinearLayout.LayoutParams inputLp = cardSpacing();
+        inputLp.setMargins(0, 0, 0, dp(10));
+        addCard.addView(input, inputLp);
+
+        Button addBtn = primaryRoundedButton("Add manifest");
+        addBtn.setEnabled(!nuvioPluginBusy);
+        addBtn.setOnClickListener(v -> {
+            String url = input.getText().toString().trim();
+            if (url.isEmpty()) {
+                Toast.makeText(this, "Paste a manifest.json link first.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            nuvioPluginDraftUrl = url;
+            hideKeyboard(input);
+            runNuvioPluginTask("Downloading manifest & caching scripts…", () -> {
+                NuvioPluginStore.RepoOperationResult res = store.fetchAndInstallRepo(url);
+                if (res.getOk()) {
+                    nuvioPluginDraftUrl = "";
+                    NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
+                    client.expireCached();
+                }
+                return res.getMessage();
+            });
+        });
+        addCard.addView(addBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        boolean hasMoviebox = false;
+        for (NuvioRepo r : store.getRepos()) {
+            if (NuvioPluginStore.MOVIEBOX_MANIFEST_URL.equalsIgnoreCase(r.getManifestUrl())) {
+                hasMoviebox = true;
+                break;
+            }
+        }
+        if (!hasMoviebox) {
+            Button presetBtn = outlineButton("Add MovieBox (MIT Beta)");
+            presetBtn.setEnabled(!nuvioPluginBusy);
+            presetBtn.setOnClickListener(v -> {
+                nuvioPluginDraftUrl = NuvioPluginStore.MOVIEBOX_MANIFEST_URL;
+                hideKeyboard(input);
+                runNuvioPluginTask("Installing MovieBox plugin…", () -> {
+                    NuvioPluginStore.RepoOperationResult res = store.fetchAndInstallRepo(NuvioPluginStore.MOVIEBOX_MANIFEST_URL);
+                    if (res.getOk()) {
+                        nuvioPluginDraftUrl = "";
+                        NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
+                        client.expireCached();
+                    }
+                    return res.getMessage();
+                });
+            });
+            LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+            );
+            presetLp.setMargins(0, dp(8), 0, 0);
+            addCard.addView(presetBtn, presetLp);
+        }
+        bodyContainer.addView(addCard, cardSpacing());
+
+        List<NuvioRepo> repos = store.getRepos();
+        if (repos.isEmpty()) {
+            LinearLayout empty = settingsCard();
+            empty.addView(label("No plugin repos yet", 14, true, textPrimary));
+            TextView body = label(
+                "Add a manifest.json URL above or tap MovieBox to get started. Streams will appear automatically alongside your regular Stremio addons.",
+                12, false, textSecondary
+            );
+            body.setPadding(0, dp(4), 0, 0);
+            empty.addView(body);
+            bodyContainer.addView(empty, cardSpacing());
+        } else {
+            bodyContainer.addView(sectionHeader("Installed repositories"));
+            for (final NuvioRepo repo : repos) {
+                LinearLayout card = settingsCard();
+
+                LinearLayout headerRow = new LinearLayout(this);
+                headerRow.setOrientation(LinearLayout.HORIZONTAL);
+                headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                LinearLayout titleCol = new LinearLayout(this);
+                titleCol.setOrientation(LinearLayout.VERTICAL);
+                String repoTitle = repo.getName() + (repo.getVersion().isEmpty() ? "" : "  v" + repo.getVersion());
+                titleCol.addView(label(repoTitle, 14, true, textPrimary));
+                titleCol.addView(label(AddonStore.redactForDisplay(repo.getManifestUrl()), 11, false, textSecondary));
+                headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                final boolean[] repoEnabled = { repo.getEnabled() };
+                final FrameLayout repoSw = buildSwitch(repoEnabled[0]);
+                repoSw.setOnClickListener(v -> {
+                    repoEnabled[0] = !repoEnabled[0];
+                    setSwitchChecked(repoSw, repoEnabled[0]);
+                    store.setRepoEnabled(repo.getManifestUrl(), repoEnabled[0]);
+                    client.expireCached();
+                });
+                headerRow.addView(repoSw);
+                card.addView(headerRow);
+
+                if (!repo.getLastError().isEmpty()) {
+                    TextView errLabel = label(repo.getLastError(), 11, false, accentColor);
+                    errLabel.setPadding(0, dp(6), 0, 0);
+                    card.addView(errLabel);
+                }
+
+                List<NuvioScraper> scrapers = repo.getScrapers();
+                if (!scrapers.isEmpty()) {
+                    View topDiv = insetDivider(0);
+                    LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
+                    );
+                    divLp.setMargins(0, dp(10), 0, dp(6));
+                    card.addView(topDiv, divLp);
+
+                    for (int i = 0; i < scrapers.size(); i++) {
+                        final NuvioScraper scraper = scrapers.get(i);
+                        LinearLayout sRow = new LinearLayout(this);
+                        sRow.setOrientation(LinearLayout.HORIZONTAL);
+                        sRow.setGravity(Gravity.CENTER_VERTICAL);
+                        sRow.setPadding(0, dp(6), 0, dp(6));
+
+                        LinearLayout sInfo = new LinearLayout(this);
+                        sInfo.setOrientation(LinearLayout.VERTICAL);
+                        sInfo.addView(label(scraper.getName(), 13, true, textPrimary));
+
+                        StringBuilder metaSb = new StringBuilder();
+                        if (!scraper.getSupportedTypes().isEmpty()) {
+                            metaSb.append(TextUtils.join(" · ", scraper.getSupportedTypes()));
+                        }
+                        if (metaSb.length() > 0) metaSb.append(" · ");
+                        metaSb.append(scraper.getHasCachedScript() ? "Cached" : "Not cached");
+                        sInfo.addView(label(metaSb.toString(), 11, false, textSecondary));
+
+                        if (!scraper.getLastError().isEmpty()) {
+                            sInfo.addView(label(scraper.getLastError(), 10, false, accentColor));
+                        }
+                        sRow.addView(sInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        final boolean[] sEnabled = { scraper.getEnabled() };
+                        final FrameLayout sSw = buildSwitch(sEnabled[0]);
+                        sSw.setOnClickListener(v -> {
+                            sEnabled[0] = !sEnabled[0];
+                            setSwitchChecked(sSw, sEnabled[0]);
+                            store.setScraperEnabled(repo.getManifestUrl(), scraper.getId(), sEnabled[0]);
+                            client.expireCached();
+                        });
+                        sRow.addView(sSw);
+                        card.addView(sRow);
+
+                        if (i < scrapers.size() - 1) {
+                            card.addView(insetDivider(0));
+                        }
+                    }
+                }
+
+                LinearLayout actionsRow = new LinearLayout(this);
+                actionsRow.setOrientation(LinearLayout.HORIZONTAL);
+                actionsRow.setPadding(0, dp(8), 0, 0);
+
+                Button refreshRepoBtn = flatButton("Refresh", textPrimary);
+                refreshRepoBtn.setEnabled(!nuvioPluginBusy);
+                refreshRepoBtn.setOnClickListener(v -> runNuvioPluginTask(
+                    "Refreshing " + repo.getName() + "…",
+                    () -> {
+                        NuvioPluginStore.RepoOperationResult res = store.refreshRepo(repo.getManifestUrl());
+                        if (res.getOk()) {
+                            NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
+                            client.expireCached();
+                        }
+                        return res.getMessage();
+                    }
+                ));
+                actionsRow.addView(refreshRepoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+
+                Button removeRepoBtn = flatButton("Remove", accentColor);
+                removeRepoBtn.setEnabled(!nuvioPluginBusy);
+                removeRepoBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Remove repository?")
+                    .setMessage("Remove \"" + repo.getName() + "\" and delete its cached JS scripts from this device?")
+                    .setPositiveButton("Remove", (d, w) -> runNuvioPluginTask("Removing repository…", () -> {
+                        store.removeRepo(repo.getManifestUrl());
+                        if (store.getRepos().isEmpty()) {
+                            addonStore.removeManifestUrl(NuvioPluginBridge.VIRTUAL_MANIFEST_URL);
+                        }
+                        NuvioPluginBridge.clearAllCaches(StremioActivity.this);
+                        client.expireCached();
+                        return "Removed " + repo.getName() + ".";
+                    }))
+                    .setNegativeButton("Cancel", null)
+                    .show());
+                actionsRow.addView(removeRepoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+
+                card.addView(actionsRow);
+                bodyContainer.addView(card, cardSpacing());
+            }
+        }
+
+        // Fast stream cache controls card
+        bodyContainer.addView(sectionHeader("Speed & Cache"));
+        LinearLayout cacheCard = settingsCard();
+        int cachedEntries = NuvioStreamCache.getInstance(this).diskEntryCount();
+        cacheCard.addView(label("Two-tier stream cache", 14, true, textPrimary));
+        TextView cacheDesc = label(
+            "RAM + SQLite stale-while-revalidate cache (" + cachedEntries + " saved lookup" + (cachedEntries == 1 ? "" : "s") + "). " +
+            "The JS engine only starts when needed and shuts down right after.",
+            12, false, textSecondary
+        );
+        cacheDesc.setPadding(0, dp(4), 0, dp(10));
+        cacheCard.addView(cacheDesc);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button refreshAllBtn = outlineButton("Refresh all");
+        refreshAllBtn.setEnabled(!nuvioPluginBusy && !repos.isEmpty());
+        refreshAllBtn.setOnClickListener(v -> runNuvioPluginTask("Refreshing all plugin repos…", () -> {
+            List<NuvioPluginStore.RepoOperationResult> results = store.refreshAllRepos();
+            int okCount = 0;
+            for (NuvioPluginStore.RepoOperationResult r : results) {
+                if (r.getOk()) okCount++;
+            }
+            if (okCount > 0) {
+                NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
+                client.expireCached();
+            }
+            return "Refreshed " + okCount + " of " + results.size() + " repo(s).";
+        }));
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        b1.setMargins(0, 0, dp(6), 0);
+        btnRow.addView(refreshAllBtn, b1);
+
+        Button clearCacheBtn = outlineButton("Clear cache");
+        clearCacheBtn.setEnabled(!nuvioPluginBusy);
+        clearCacheBtn.setOnClickListener(v -> runNuvioPluginTask("Clearing plugin cache…", () -> {
+            NuvioPluginBridge.clearAllCaches(StremioActivity.this);
+            client.expireCached();
+            return "Cleared Nuvio plugin stream & TMDB caches.";
+        }));
+        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        b2.setMargins(dp(6), 0, 0, 0);
+        btnRow.addView(clearCacheBtn, b2);
+
+        cacheCard.addView(btnRow);
+        bodyContainer.addView(cacheCard, cardSpacing());
     }
 
     private EditText cloudStreamField(String hint, String text) {
