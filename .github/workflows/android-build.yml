@@ -186,7 +186,7 @@ jobs:
           git clone --depth 1 https://github.com/aiskendi/pencarimovie-server.git "${SRC_DIR}"
           echo "pencarimovie-server commit: $(git -C "${SRC_DIR}" rev-parse HEAD)"
 
-          (cd "${SRC_DIR}" && cargo ndk -t arm64-v8a -p 26 build --release --locked)
+          (cd "${SRC_DIR}" && cargo ndk -t arm64-v8a --platform 26 build --release --locked)
 
           RELEASE_DIR="${SRC_DIR}/target/aarch64-linux-android/release"
           if [ ! -d "${RELEASE_DIR}" ]; then
