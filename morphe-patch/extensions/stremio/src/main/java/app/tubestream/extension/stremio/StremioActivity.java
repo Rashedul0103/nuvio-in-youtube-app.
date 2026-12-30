@@ -132,6 +132,12 @@ public final class StremioActivity extends Activity {
     private int onAccentColor = Color.WHITE;
     private LinearLayout sourceButton;
     private TextView sourceLabel;
+    /** Settings → Home: which tab of the row editor, the multi-select, and the open groups. */
+    private String rowTab = "all";
+    private Set<String> selectedRows; // null = not selecting
+    private final Set<String> openSources = new HashSet<>();
+    private LinearLayout rowEditorSlot;
+    private LinearLayout selectBar;
     private int accentContainerColor;
     private int onAccentContainerColor;
     private boolean darkMode;
@@ -562,6 +568,19 @@ public final class StremioActivity extends Activity {
             sourceLp.setMargins(0, 0, dp(12), dp(12));
             pullWrapper.addView(sourceButton, sourceLp);
 
+            // Actions for the rows picked in Settings → Home
+            selectBar = new LinearLayout(this);
+            selectBar.setOrientation(LinearLayout.VERTICAL);
+            selectBar.setPadding(dp(12), dp(6), dp(12), dp(10));
+            selectBar.setBackground(roundedBg(surface2Color, 16, dividerColor, 1));
+            selectBar.setElevation(dp(8));
+            selectBar.setClickable(true);
+            selectBar.setVisibility(View.GONE);
+            FrameLayout.LayoutParams selectLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+            selectLp.setMargins(dp(8), 0, dp(8), dp(8));
+            pullWrapper.addView(selectBar, selectLp);
+
             homeBack = new FrameLayout(this);
             GradientDrawable backCircle = new GradientDrawable();
             backCircle.setShape(GradientDrawable.OVAL);
@@ -710,6 +729,11 @@ public final class StremioActivity extends Activity {
         }
         if (activeRowPage != null) {
             activeRowPage = null;
+            renderActiveTab();
+            return;
+        }
+        if ("settings".equals(activeTab) && "home".equals(settingsPage) && selectedRows != null) {
+            selectedRows = null;
             renderActiveTab();
             return;
         }
@@ -1490,6 +1514,8 @@ public final class StremioActivity extends Activity {
         userTouchedScroll = false;
         bodyContainer.removeAllViews();
         if (sourceButton != null) sourceButton.setVisibility(View.GONE); // Home turns it back on
+        if (selectBar != null) selectBar.setVisibility(View.GONE); // the row editor turns it back on
+        if (!"settings".equals(activeTab) || !"home".equals(settingsPage)) selectedRows = null;
 
         boolean isDetails = activeDetails != null;
         // Details and collection pages run edge to edge with their own back button
@@ -1673,7 +1699,6 @@ public final class StremioActivity extends Activity {
         homeLoadMoreBtn = null;
 
         List<HomeRow> rows = homeRows();
-        rows.removeIf(r -> libraryStore.isCatalogHidden(r.key));
         boolean sourceShown = applyHomeSource(rows);
         HomeRow heroRow = null;
         for (HomeRow r : rows) {
@@ -1696,6 +1721,14 @@ public final class StremioActivity extends Activity {
             return;
         }
 
+        String chosenSource = libraryStore.getHomeSource();
+        if (sourceShown && !chosenSource.isEmpty()
+                && rows.size() == 1 && CONTINUE_ROW.equals(rows.get(0).key)
+                && hasSourceNamed(chosenSource)) {
+            bodyContainer.addView(label("All rows of " + sourceLabel.getText()
+                + " are turned off for its own view. Turn some on in Settings → Home.", 12, false, textSecondary));
+        }
+
         // Room to scroll the last row clear of the floating button
         if (sourceShown) bodyContainer.addView(spacer(56));
 
@@ -1707,9 +1740,27 @@ public final class StremioActivity extends Activity {
         }
     }
 
+    private boolean shownOnHome(HomeRow r) {
+        return !libraryStore.isCatalogHidden(r.key)
+            && !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_HOME, r.addonTag);
+    }
+
+    private boolean shownInSource(HomeRow r) {
+        return !libraryStore.isSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, r.key)
+            && !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, r.addonTag);
+    }
+
+    private boolean hasSourceNamed(String tag) {
+        for (LoadedAddon addon : addons) {
+            if (tag.equals(addonTag(addon.manifestUrl))) return true;
+        }
+        return false;
+    }
+
     /**
-     * Narrows Home to the chosen source and shows the button for it. Only addons and extensions
-     * that put at least one row on Home are offered. Continue watching always stays.
+     * Cuts the rows down to what Home should show now and shows the source button. Every addon and
+     * extension that has a catalog is offered, even with all its rows off on Home; only its own-view
+     * switch removes it. Continue watching follows the Home switch in every view.
      */
     private boolean applyHomeSource(List<HomeRow> rows) {
         Set<String> withRows = new HashSet<>();
@@ -1720,19 +1771,25 @@ public final class StremioActivity extends Activity {
         List<String> names = new ArrayList<>();
         for (LoadedAddon addon : addons) {
             String tag = addonTag(addon.manifestUrl);
-            if (withRows.contains(tag) && !tags.contains(tag)) {
+            if (withRows.contains(tag) && !tags.contains(tag)
+                    && !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, tag)) {
                 tags.add(tag);
                 names.add(addon.name);
             }
         }
-        if (tags.isEmpty() || sourceButton == null) return false;
 
         // A source that is gone, disabled or unreachable falls back to everything
-        final int chosen = tags.indexOf(libraryStore.getHomeSource());
+        final int chosen = sourceButton == null ? -1 : tags.indexOf(libraryStore.getHomeSource());
         if (chosen >= 0) {
             String tag = tags.get(chosen);
-            rows.removeIf(r -> !CONTINUE_ROW.equals(r.key) && !tag.equals(r.addonTag));
+            rows.removeIf(r -> CONTINUE_ROW.equals(r.key)
+                ? libraryStore.isCatalogHidden(r.key)
+                : !tag.equals(r.addonTag) || !shownInSource(r));
+        } else {
+            rows.removeIf(r -> !shownOnHome(r));
         }
+        if (tags.isEmpty() || sourceButton == null) return false;
+
         String current = chosen >= 0 ? names.get(chosen) : "All sources";
         sourceLabel.setText(current);
         sourceButton.setContentDescription("Choose what Home shows. Now: " + current);
@@ -3344,7 +3401,7 @@ public final class StremioActivity extends Activity {
         int totalCatalogs = allRows.size();
         int visibleCatalogs = 0;
         for (HomeRow r : allRows) {
-            if (!libraryStore.isCatalogHidden(r.key)) visibleCatalogs++;
+            if (shownOnHome(r)) visibleCatalogs++;
         }
 
         final TextView storageRowValue = label(cachedStorageSummary, 12, false, textSecondary);
@@ -3806,33 +3863,83 @@ public final class StremioActivity extends Activity {
         renderRowEditor();
     }
 
-    /** One list for collections and catalogs: on/off, drag, type a position, delete. */
+    /** Two ways into the same switches: one list of every row, or rows grouped by add-on. */
     private void renderRowEditor() {
+        rowEditorSlot = new LinearLayout(this);
+        rowEditorSlot.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.addView(rowEditorSlot);
+        fillRowSection();
+    }
+
+    private void fillRowSection() {
+        LinearLayout slot = rowEditorSlot;
+        if (slot == null) return;
+        slot.removeAllViews();
+        if (selectBar != null) selectBar.setVisibility(View.GONE);
         List<HomeRow> rows = homeRows();
+
+        slot.addView(sectionHeader("Rows"));
+        slot.addView(segmentedRow(
+            new String[][]{{"all", "All rows"}, {"source", "By add-on"}},
+            rowTab,
+            val -> {
+                rowTab = val;
+                selectedRows = null;
+                fillRowSection();
+            }
+        ));
+        slot.addView(spacer(8));
+        slot.addView(label("“Home” is the All sources view. “Own” is the add-on's own view, opened "
+            + "from the button above Settings.", 11, false, textSecondary));
+        slot.addView(spacer(4));
+
+        if ("source".equals(rowTab)) fillSourceGroups(slot, rows);
+        else fillAllRows(slot, rows);
+        fillRowTools(slot);
+        if (selectedRows != null) slot.addView(spacer(150)); // room to scroll clear of the panel
+    }
+
+    private void fillAllRows(LinearLayout slot, List<HomeRow> rows) {
+        boolean selecting = selectedRows != null;
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(0, dp(14), 0, dp(3));
-        head.addView(label("Rows on Home (" + rows.size() + ")", 14, true, textPrimary),
+        head.addView(label(rows.size() + (rows.size() == 1 ? " row" : " rows"), 14, true, textPrimary),
             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (!rows.isEmpty()) {
+        if (!rows.isEmpty() && !selecting) {
+            if (selectBar != null) {
+                Button select = flatButton("Select", accentColor);
+                select.setTextSize(11f);
+                select.setOnClickListener(v -> {
+                    selectedRows = new HashSet<>();
+                    fillRowSection();
+                });
+                head.addView(select);
+            }
             for (boolean show : new boolean[]{true, false}) {
                 Button all = flatButton(show ? "Show all" : "Hide all", show ? accentColor : textSecondary);
                 all.setTextSize(11f);
                 all.setOnClickListener(v -> {
                     List<String> keys = new ArrayList<>();
-                    for (HomeRow r : homeRows()) keys.add(r.key);
+                    List<String> tags = new ArrayList<>();
+                    for (HomeRow r : homeRows()) {
+                        keys.add(r.key);
+                        tags.add(r.addonTag);
+                    }
                     libraryStore.setManyCatalogsHidden(keys, !show);
+                    if (show) libraryStore.setSwitchedOff(LibraryStore.ADDONS_OFF_HOME, tags, false);
                     resetHero();
-                    renderActiveTab();
+                    fillRowSection();
                 });
                 head.addView(all);
             }
         }
-        bodyContainer.addView(head);
-        bodyContainer.addView(label("Drag ≡ to move a row, or tap its number to type a new position.",
-            11, false, textSecondary));
-        bodyContainer.addView(spacer(6));
+        slot.addView(head);
+        if (!selecting) {
+            slot.addView(label("Drag ≡ to move a row, or tap its number to type a new position.",
+                11, false, textSecondary));
+        }
+        slot.addView(columnTitles(selecting ? 0 : 30));
 
         LinearLayout card = settingsCard();
         card.setPadding(dp(6), dp(4), dp(6), dp(4));
@@ -3842,9 +3949,307 @@ public final class StremioActivity extends Activity {
         } else {
             fillRowEditor(card, rows);
         }
-        bodyContainer.addView(card);
+        slot.addView(card);
+        if (selecting) fillSelectBar(rows);
+    }
 
-        bodyContainer.addView(spacer(10));
+    private void fillRowEditor(LinearLayout card, List<HomeRow> rows) {
+        card.removeAllViews();
+        draggingRow = false;
+        boolean selecting = selectedRows != null;
+        for (int i = 0; i < rows.size(); i++) {
+            HomeRow item = rows.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(54));
+
+            if (selecting) {
+                boolean picked = selectedRows.contains(item.key);
+                TextView box = label(picked ? "☑" : "☐", 20, false, picked ? accentColor : textSecondary);
+                box.setGravity(Gravity.CENTER);
+                row.addView(box, new LinearLayout.LayoutParams(dp(34), dp(48)));
+                row.setContentDescription((picked ? "Selected: " : "Not selected: ") + item.title);
+                row.setOnClickListener(v -> {
+                    if (!selectedRows.remove(item.key)) selectedRows.add(item.key);
+                    fillRowSection();
+                });
+            } else {
+                TextView handle = label("≡", 20, false, textSecondary);
+                handle.setGravity(Gravity.CENTER);
+                handle.setContentDescription("Drag to move " + item.title);
+                attachRowDrag(handle, row, card, rows);
+                row.addView(handle, new LinearLayout.LayoutParams(dp(30), dp(48)));
+
+                TextView number = label(String.valueOf(i + 1), 12, true, textPrimary);
+                number.setGravity(Gravity.CENTER);
+                number.setBackground(roundedBg(darkMode ? surface2Color : bgColor, 8, dividerColor, 1));
+                number.setContentDescription("Change position of " + item.title);
+                number.setOnClickListener(v -> askRowPosition(card, rows, rows.indexOf(item)));
+                row.addView(number, new LinearLayout.LayoutParams(dp(30), dp(30)));
+            }
+
+            row.addView(rowTexts(item.title, item.subtitle),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addRowSwitches(row, item, !selecting);
+
+            if (!selecting) {
+                TextView delete = label("✕", 14, false, textSecondary);
+                delete.setGravity(Gravity.CENTER);
+                delete.setContentDescription("Delete " + item.title);
+                delete.setOnClickListener(v -> confirmDeleteRow(item));
+                if (CONTINUE_ROW.equals(item.key)) delete.setVisibility(View.INVISIBLE);
+                row.addView(delete, new LinearLayout.LayoutParams(dp(30), dp(48)));
+            }
+
+            card.addView(row);
+        }
+    }
+
+    private LinearLayout rowTexts(String titleText, String subText) {
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(8), dp(6), dp(4), dp(6));
+        TextView title = label(titleText, 13, false, textPrimary);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(title);
+        TextView sub = label(subText, 11, false, textSecondary);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(sub);
+        return texts;
+    }
+
+    /** "Home" and "Own" above the two switch columns. */
+    private View columnTitles(int trailingDp) {
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.HORIZONTAL);
+        titles.setPadding(dp(6), dp(6), dp(6), dp(3));
+        titles.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        for (String name : new String[]{"Home", "Own"}) {
+            TextView title = label(name, 11, true, textSecondary);
+            title.setGravity(Gravity.CENTER);
+            titles.addView(title, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        if (trailingDp > 0) titles.addView(new View(this), new LinearLayout.LayoutParams(dp(trailingDp), 1));
+        return titles;
+    }
+
+    /** The Home and Own switches of one row. A dimmed one is overruled by its add-on's switch. */
+    private void addRowSwitches(LinearLayout row, HomeRow item, boolean enabled) {
+        addSwitchCell(row, "Show " + item.title + " on Home", !libraryStore.isCatalogHidden(item.key),
+            libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_HOME, item.addonTag), enabled, on -> {
+                libraryStore.setCatalogHidden(item.key, !on);
+                resetHero();
+            });
+        // Only rows that belong to a loaded add-on have an own view
+        if (!hasSourceNamed(item.addonTag)) {
+            row.addView(new View(this), new LinearLayout.LayoutParams(dp(48), 1));
+            return;
+        }
+        addSwitchCell(row, "Show " + item.title + " in its own view",
+            !libraryStore.isSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, item.key),
+            libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, item.addonTag), enabled, on -> {
+                libraryStore.setSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, Collections.singletonList(item.key), !on);
+                resetHero();
+            });
+    }
+
+    private void addSwitchCell(LinearLayout row, String description, boolean checked, boolean overruled,
+                               boolean enabled, BoolCallback onChange) {
+        FrameLayout cell = new FrameLayout(this);
+        FrameLayout sw = buildSwitch(checked);
+        cell.addView(sw, new FrameLayout.LayoutParams(dp(44), dp(26), Gravity.CENTER));
+        if (overruled) sw.setAlpha(0.35f);
+        cell.setContentDescription(description + (checked ? ": on" : ": off"));
+        if (enabled) {
+            cell.setOnClickListener(v -> {
+                boolean next = !Boolean.TRUE.equals(sw.getTag());
+                setSwitchChecked(sw, next);
+                cell.setContentDescription(description + (next ? ": on" : ": off"));
+                onChange.onToggle(next);
+                if (overruled && next) {
+                    Toast.makeText(this, "Its add-on is turned off. Turn it on under By add-on.",
+                        Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        row.addView(cell, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    }
+
+    private void fillSourceGroups(LinearLayout slot, List<HomeRow> rows) {
+        slot.addView(columnTitles(0));
+        LinearLayout card = settingsCard();
+        card.setPadding(dp(6), dp(4), dp(6), dp(4));
+
+        List<HomeRow> left = new ArrayList<>(rows);
+        for (HomeRow r : rows) {
+            if (CONTINUE_ROW.equals(r.key)) {
+                left.remove(r);
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.addView(rowTexts(r.title, r.subtitle),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                addRowSwitches(row, r, true);
+                card.addView(row);
+            }
+        }
+        Set<String> done = new HashSet<>();
+        for (LoadedAddon addon : addons) {
+            String tag = addonTag(addon.manifestUrl);
+            if (!done.add(tag)) continue;
+            List<HomeRow> own = new ArrayList<>();
+            for (HomeRow r : left) if (tag.equals(r.addonTag)) own.add(r);
+            if (own.isEmpty()) continue;
+            left.removeAll(own);
+            addSourceGroup(card, tag, addon.name, own, true);
+        }
+        if (!left.isEmpty()) addSourceGroup(card, "", "Imported collections", left, false);
+        if (card.getChildCount() == 0) {
+            card.setPadding(dp(12), dp(12), dp(12), dp(12));
+            card.addView(label("No rows yet. Add an addon in Settings → CloudStream first.", 12, false, textSecondary));
+        }
+        slot.addView(card);
+    }
+
+    /** A collapsible add-on with its two whole-add-on switches and, when open, its rows. */
+    private void addSourceGroup(LinearLayout card, String tag, String name, List<HomeRow> own, boolean isAddon) {
+        boolean open = openSources.contains(tag);
+        int onHome = 0;
+        int inOwn = 0;
+        for (HomeRow r : own) {
+            if (shownOnHome(r)) onHome++;
+            if (shownInSource(r)) inOwn++;
+        }
+        if (card.getChildCount() > 0) card.addView(divider());
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(dp(58));
+        LinearLayout tap = new LinearLayout(this);
+        tap.setGravity(Gravity.CENTER_VERTICAL);
+        TextView arrow = label(open ? "▾" : "▸", 18, false, textSecondary);
+        arrow.setGravity(Gravity.CENTER);
+        tap.addView(arrow, new LinearLayout.LayoutParams(dp(28), dp(48)));
+        tap.addView(rowTexts(name, "Home " + onHome + "/" + own.size()
+                + (isAddon ? " · Own " + inOwn + "/" + own.size() : "")),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tap.setContentDescription((open ? "Collapse " : "Expand ") + name);
+        tap.setOnClickListener(v -> {
+            if (!openSources.remove(tag)) openSources.add(tag);
+            fillRowSection();
+        });
+        header.addView(tap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (isAddon) {
+            addSwitchCell(header, "Show all of " + name + " on Home",
+                !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_HOME, tag), false, true, on -> {
+                    libraryStore.setSwitchedOff(LibraryStore.ADDONS_OFF_HOME, Collections.singletonList(tag), !on);
+                    resetHero();
+                    fillRowSection();
+                });
+            addSwitchCell(header, "Show " + name + " in the source button",
+                !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, tag), false, true, on -> {
+                    libraryStore.setSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, Collections.singletonList(tag), !on);
+                    resetHero();
+                    fillRowSection();
+                });
+        }
+        card.addView(header);
+        if (!open) return;
+
+        for (HomeRow item : own) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(50));
+            row.setPadding(dp(24), 0, 0, 0);
+            row.addView(rowTexts(item.title, item.subtitle),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            addRowSwitches(row, item, true);
+            card.addView(row);
+        }
+    }
+
+    /** The floating panel that acts on every selected row at once. */
+    private void fillSelectBar(List<HomeRow> rows) {
+        if (selectBar == null) return;
+        selectBar.removeAllViews();
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(label(selectedRows.size() + " selected", 13, true, textPrimary),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        boolean everything = selectedRows.size() >= rows.size();
+        Button all = flatButton(everything ? "Select none" : "Select all", accentColor);
+        all.setOnClickListener(v -> {
+            selectedRows.clear();
+            if (!everything) for (HomeRow r : rows) selectedRows.add(r.key);
+            fillRowSection();
+        });
+        top.addView(all);
+        Button done = flatButton("Done", textSecondary);
+        done.setOnClickListener(v -> {
+            selectedRows = null;
+            fillRowSection();
+        });
+        top.addView(done);
+        selectBar.addView(top);
+
+        String[][] actions = {{"Home on", "Home off", "Move to top"}, {"Own on", "Own off", "Move to bottom"}};
+        for (String[] line : actions) {
+            LinearLayout buttons = new LinearLayout(this);
+            for (String action : line) {
+                Button b = outlineButton(action);
+                b.setTextSize(11f);
+                b.setOnClickListener(v -> applyToSelected(action));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+                lp.setMargins(dp(3), dp(6), dp(3), 0);
+                buttons.addView(b, lp);
+            }
+            selectBar.addView(buttons);
+        }
+        selectBar.setVisibility(View.VISIBLE);
+    }
+
+    private void applyToSelected(String action) {
+        if (selectedRows == null) return;
+        List<HomeRow> rows = homeRows();
+        List<HomeRow> picked = new ArrayList<>();
+        List<HomeRow> others = new ArrayList<>();
+        for (HomeRow r : rows) (selectedRows.contains(r.key) ? picked : others).add(r);
+        if (picked.isEmpty()) {
+            Toast.makeText(this, "Select some rows first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<String> keys = new ArrayList<>();
+        for (HomeRow r : picked) keys.add(r.key);
+
+        if (action.startsWith("Home") || action.startsWith("Own")) {
+            boolean on = action.endsWith(" on");
+            boolean home = action.startsWith("Home");
+            if (home) libraryStore.setManyCatalogsHidden(keys, !on);
+            else libraryStore.setSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, keys, !on);
+            String addonList = home ? LibraryStore.ADDONS_OFF_HOME : LibraryStore.ADDONS_OFF_SOURCE;
+            boolean overruled = false;
+            for (HomeRow r : picked) overruled |= libraryStore.isSwitchedOff(addonList, r.addonTag);
+            if (on && overruled) {
+                Toast.makeText(this, "Some stay hidden: their add-on is turned off under By add-on.",
+                    Toast.LENGTH_LONG).show();
+            }
+        } else {
+            // The picked rows keep their order among themselves
+            List<HomeRow> ordered = new ArrayList<>(action.endsWith("top") ? picked : others);
+            ordered.addAll(action.endsWith("top") ? others : picked);
+            List<String> order = new ArrayList<>();
+            for (HomeRow r : ordered) order.add(r.key);
+            libraryStore.setHomeOrder(HomeRowOrder.merge(libraryStore.getHomeOrder(), order));
+        }
+        resetHero();
+        fillRowSection();
+    }
+
+    private void fillRowTools(LinearLayout slot) {
+        slot.addView(spacer(10));
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         Button importBtn = primaryRoundedButton("+ Import collections");
@@ -3853,12 +4258,12 @@ public final class StremioActivity extends Activity {
         Button refresh = outlineButton("↻ Refresh");
         refresh.setOnClickListener(v -> forceRefresh());
         buttons.addView(refresh, marginRight(36, 0));
-        bodyContainer.addView(buttons);
+        slot.addView(buttons);
 
         int removedCount = libraryStore.getRemovedRowsCount();
         boolean hasCustomOrder = !libraryStore.getHomeOrder().isEmpty();
         if (removedCount > 0 || hasCustomOrder) {
-            bodyContainer.addView(spacer(8));
+            slot.addView(spacer(8));
             LinearLayout rowMaintenance = new LinearLayout(this);
             rowMaintenance.setOrientation(LinearLayout.HORIZONTAL);
             if (hasCustomOrder) {
@@ -3881,64 +4286,7 @@ public final class StremioActivity extends Activity {
                 });
                 rowMaintenance.addView(restoreBtn, marginRight(36, 0));
             }
-            bodyContainer.addView(rowMaintenance);
-        }
-    }
-
-    private void fillRowEditor(LinearLayout card, List<HomeRow> rows) {
-        card.removeAllViews();
-        draggingRow = false;
-        for (int i = 0; i < rows.size(); i++) {
-            HomeRow item = rows.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(54));
-
-            TextView handle = label("≡", 20, false, textSecondary);
-            handle.setGravity(Gravity.CENTER);
-            handle.setContentDescription("Drag to move " + item.title);
-            attachRowDrag(handle, row, card, rows);
-            row.addView(handle, new LinearLayout.LayoutParams(dp(34), dp(48)));
-
-            TextView number = label(String.valueOf(i + 1), 12, true, textPrimary);
-            number.setGravity(Gravity.CENTER);
-            number.setBackground(roundedBg(darkMode ? surface2Color : bgColor, 8, dividerColor, 1));
-            number.setContentDescription("Change position of " + item.title);
-            number.setOnClickListener(v -> askRowPosition(card, rows, rows.indexOf(item)));
-            row.addView(number, new LinearLayout.LayoutParams(dp(32), dp(30)));
-
-            LinearLayout texts = new LinearLayout(this);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            texts.setPadding(dp(10), 0, dp(6), 0);
-            TextView title = label(item.title, 13, false, textPrimary);
-            title.setSingleLine(true);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            texts.addView(title);
-            TextView sub = label(item.subtitle, 11, false, textSecondary);
-            sub.setSingleLine(true);
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            texts.addView(sub);
-            row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            FrameLayout sw = buildSwitch(!libraryStore.isCatalogHidden(item.key));
-            sw.setContentDescription("Show " + item.title + " on Home");
-            sw.setOnClickListener(v -> {
-                boolean next = !Boolean.TRUE.equals(sw.getTag());
-                setSwitchChecked(sw, next);
-                libraryStore.setCatalogHidden(item.key, !next);
-                resetHero();
-            });
-            row.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(26)));
-
-            TextView delete = label("✕", 14, false, textSecondary);
-            delete.setGravity(Gravity.CENTER);
-            delete.setContentDescription("Delete " + item.title);
-            delete.setOnClickListener(v -> confirmDeleteRow(item));
-            if (CONTINUE_ROW.equals(item.key)) delete.setVisibility(View.INVISIBLE);
-            row.addView(delete, new LinearLayout.LayoutParams(dp(36), dp(48)));
-
-            card.addView(row);
+            slot.addView(rowMaintenance);
         }
     }
 

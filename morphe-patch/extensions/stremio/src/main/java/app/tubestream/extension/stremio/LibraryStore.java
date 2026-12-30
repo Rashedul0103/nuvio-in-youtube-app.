@@ -1078,6 +1078,25 @@ public final class LibraryStore {
         prefs.edit().putStringSet("pref_hidden_catalogs", set).apply();
     }
 
+    // ---- Second set of switches: whole add-ons, and each add-on's own view ----
+
+    /** Row keys turned off in their add-on's own view. Home uses the hidden catalogs above. */
+    static final String ROWS_OFF_SOURCE = "pref_rows_off_source";
+    /** Add-on tags turned off as a whole, on Home (All sources) and in their own view. */
+    static final String ADDONS_OFF_HOME = "pref_addons_off_home";
+    static final String ADDONS_OFF_SOURCE = "pref_addons_off_source";
+
+    public synchronized boolean isSwitchedOff(String list, String key) {
+        return prefs.getStringSet(list, new HashSet<>()).contains(key);
+    }
+
+    public synchronized void setSwitchedOff(String list, java.util.Collection<String> keys, boolean off) {
+        Set<String> set = new HashSet<>(prefs.getStringSet(list, new HashSet<>()));
+        if (off) set.addAll(keys);
+        else set.removeAll(keys);
+        prefs.edit().putStringSet(list, set).apply();
+    }
+
     // ---- Rows on Home: order and deleted rows ----
 
     public synchronized List<String> getHomeOrder() {
@@ -1147,6 +1166,7 @@ public final class LibraryStore {
             .remove("pref_instant_play_languages").remove("pref_instant_play_require_lang")
             .remove("pref_hidden_catalogs").remove("pref_home_order")
             .remove("pref_removed_rows").remove("pref_skip_intro")
+            .remove(ROWS_OFF_SOURCE).remove(ADDONS_OFF_HOME).remove(ADDONS_OFF_SOURCE)
             .apply();
     }
 
@@ -1229,6 +1249,9 @@ public final class LibraryStore {
             settings.put("homeOrder", new JSONArray(getHomeOrder()));
             settings.put("removedRows",
                 new JSONArray(prefs.getStringSet("pref_removed_rows", new HashSet<>())));
+            for (String list : new String[]{ROWS_OFF_SOURCE, ADDONS_OFF_HOME, ADDONS_OFF_SOURCE}) {
+                settings.put(list, new JSONArray(prefs.getStringSet(list, new HashSet<>())));
+            }
             root.put("settings", settings);
             return root.toString(2);
         } catch (Throwable t) {
@@ -1416,6 +1439,13 @@ public final class LibraryStore {
                     Set<String> rows = new HashSet<>();
                     for (int i = 0; i < removed.length(); i++) rows.add(removed.optString(i, ""));
                     prefs.edit().putStringSet("pref_removed_rows", rows).apply();
+                }
+                for (String list : new String[]{ROWS_OFF_SOURCE, ADDONS_OFF_HOME, ADDONS_OFF_SOURCE}) {
+                    JSONArray off = settings.optJSONArray(list);
+                    if (off == null) continue;
+                    Set<String> keys = new HashSet<>();
+                    for (int i = 0; i < off.length(); i++) keys.add(off.optString(i, ""));
+                    prefs.edit().putStringSet(list, keys).apply();
                 }
                 JSONArray hidden = settings.optJSONArray("hiddenCatalogs");
                 if (hidden != null) {
