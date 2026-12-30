@@ -291,51 +291,59 @@ class TraktTracker(private val context: Context) : MediaTracker {
         var pushed = 0
 
         if (isHistorySyncEnabled()) {
+            val finished = mutableListOf<LibraryStore.SavedItem>()
+            var readAll = true
+
             // Pull watched movies
-            val wm = authorizedGet("/sync/watched/movies")
-            if (wm.code == 401) return failSync(401, "Trakt session expired. Please reconnect.")
-            if (wm.code == 200) {
-                runCatching {
-                    val arr = JSONArray(wm.body)
-                    for (i in 0 until arr.length()) {
-                        val entry = arr.optJSONObject(i) ?: continue
-                        val movie = entry.optJSONObject("movie") ?: continue
-                        val imdb = movie.optJSONObject("ids")?.optString("imdb").orEmpty()
-                        if (imdb.isBlank()) continue
-                        val updatedMs = TrackerSecurity.parseIsoMs(entry.optString("last_watched_at"))
-                        if (lib.applyRemoteWatched(imdb, true, updatedMs)) pulledWatched++
-                    }
-                }
+            val movies = allPages("/sync/watched/movies")
+            if (movies.code == 401) return failSync(401, "Trakt session expired. Please reconnect.")
+            if (movies.rows == null) readAll = false
+            movies.rows?.forEach { entry ->
+                val movie = entry.optJSONObject("movie") ?: return@forEach
+                val imdb = movie.optJSONObject("ids")?.optString("imdb").orEmpty()
+                if (imdb.isBlank()) return@forEach
+                val updatedMs = TrackerSecurity.parseIsoMs(entry.optString("last_watched_at"))
+                if (lib.applyRemoteWatched(imdb, true, updatedMs)) pulledWatched++
+                finished.add(finishedItem(imdb, "movie", movie, updatedMs))
             }
 
-            // Pull watched show episodes
-            val ws = authorizedGet("/sync/watched/shows")
-            if (ws.code == 200) {
-                runCatching {
-                    val arr = JSONArray(ws.body)
-                    for (i in 0 until arr.length()) {
-                        val entry = arr.optJSONObject(i) ?: continue
-                        val show = entry.optJSONObject("show") ?: continue
-                        val imdb = show.optJSONObject("ids")?.optString("imdb").orEmpty()
-                        if (imdb.isBlank()) continue
-                        val seasons = entry.optJSONArray("seasons") ?: continue
-                        for (sIdx in 0 until seasons.length()) {
-                            val sObj = seasons.optJSONObject(sIdx) ?: continue
-                            val sNum = sObj.optInt("number", -1)
-                            if (sNum < 0) continue
-                            val eps = sObj.optJSONArray("episodes") ?: continue
-                            for (eIdx in 0 until eps.length()) {
-                                val epObj = eps.optJSONObject(eIdx) ?: continue
-                                val eNum = epObj.optInt("number", -1)
-                                if (eNum <= 0) continue
-                                val epKey = "$imdb:$sNum:$eNum"
-                                val ts = TrackerSecurity.parseIsoMs(epObj.optString("last_watched_at"))
-                                if (lib.applyRemoteWatched(epKey, true, ts)) pulledWatched++
-                            }
-                        }
+            // Watched episodes come with extended=progress; the aired count comes without it
+            val shows = allPages("/sync/watched/shows")
+            val progress = allPages("/sync/watched/shows?extended=progress")
+            if (shows.rows == null || progress.rows == null) readAll = false
+            val aired = HashMap<String, Int>()
+            shows.rows?.forEach { entry ->
+                val show = entry.optJSONObject("show") ?: return@forEach
+                val imdb = show.optJSONObject("ids")?.optString("imdb").orEmpty()
+                if (imdb.isNotBlank()) aired[imdb] = show.optInt("aired_episodes", 0)
+            }
+            progress.rows?.forEach { entry ->
+                val show = entry.optJSONObject("show") ?: return@forEach
+                val imdb = show.optJSONObject("ids")?.optString("imdb").orEmpty()
+                if (imdb.isBlank()) return@forEach
+                val seasons = entry.optJSONArray("seasons") ?: return@forEach
+                var seen = 0
+                for (sIdx in 0 until seasons.length()) {
+                    val sObj = seasons.optJSONObject(sIdx) ?: continue
+                    val sNum = sObj.optInt("number", -1)
+                    if (sNum < 0) continue
+                    val eps = sObj.optJSONArray("episodes") ?: continue
+                    for (eIdx in 0 until eps.length()) {
+                        val epObj = eps.optJSONObject(eIdx) ?: continue
+                        val eNum = epObj.optInt("number", -1)
+                        if (eNum <= 0) continue
+                        if (sNum > 0) seen++ // specials don't count towards finishing
+                        val ts = TrackerSecurity.parseIsoMs(epObj.optString("last_watched_at"))
+                        if (lib.applyRemoteWatched("$imdb:$sNum:$eNum", true, ts)) pulledWatched++
                     }
                 }
+                val total = aired[imdb] ?: show.optInt("aired_episodes", 0)
+                if (total > 0 && seen >= total) {
+                    val updatedMs = TrackerSecurity.parseIsoMs(entry.optString("last_watched_at"))
+                    finished.add(finishedItem(imdb, "series", show, updatedMs))
+                }
             }
+            if (readAll) lib.replaceFinished("trakt", finished)
 
             // Pull watchlist
             val wl = authorizedGet("/sync/watchlist")
@@ -420,6 +428,7 @@ class TraktTracker(private val context: Context) : MediaTracker {
     }
 
     override fun disconnect(clearCursor: Boolean) {
+        LibraryStore.getInstance(context).replaceFinished("trakt", emptyList())
         SecureTokenStore.remove(K_ACCESS, K_REFRESH, K_EXPIRES, K_USER, K_LAST_ERROR, K_LAST_ERROR_CODE, context = context)
         if (clearCursor) SecureTokenStore.remove(K_LAST_SYNC, context = context)
     }
@@ -532,6 +541,31 @@ class TraktTracker(private val context: Context) : MediaTracker {
     }
 
     private data class RawResponse(val code: Int, val body: String, val retryAfterSec: Long)
+
+    /** rows is null when any page failed, so a partial list never replaces a full one. */
+    private class Pages(val code: Int, val rows: List<JSONObject>?)
+
+    private fun allPages(path: String): Pages {
+        val rows = mutableListOf<JSONObject>()
+        val join = if (path.contains('?')) "&" else "?"
+        for (page in 1..100) {
+            val res = authorizedGet("$path${join}page=$page&limit=100")
+            if (res.code != 200) return Pages(res.code, null)
+            val arr = runCatching { JSONArray(res.body) }.getOrNull() ?: return Pages(res.code, null)
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { rows.add(it) }
+            if (arr.length() < 100) return Pages(200, rows)
+        }
+        return Pages(200, rows)
+    }
+
+    private fun finishedItem(imdb: String, kind: String, media: JSONObject, at: Long) =
+        LibraryStore.SavedItem().apply {
+            this.id = imdb
+            this.type = kind
+            this.name = media.optString("title", "")
+            this.year = media.optInt("year", 0).takeIf { it > 0 }?.toString() ?: ""
+            this.savedAt = at
+        }
 
     private fun authorizedGet(path: String): RawResponse {
         val token = ensureValidAccessToken() ?: return RawResponse(401, "", 0L)

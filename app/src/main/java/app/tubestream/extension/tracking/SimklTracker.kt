@@ -36,7 +36,7 @@ class SimklTracker(private val context: Context) : MediaTracker {
         private const val K_CLIENT_ID = "simkl_custom_client_id"
         private const val K_LAST_SYNC = "simkl_last_sync_ms"
         private const val K_LAST_ACTIVITIES = "simkl_last_activities"
-        private const val K_POSTERS_FILLED = "simkl_ratings_filled"
+        private const val K_POSTERS_FILLED = "simkl_finished_filled"
         private const val K_SCROBBLE = "simkl_opt_scrobble"
         private const val K_HISTORY = "simkl_opt_history"
         private const val K_RATINGS = "simkl_opt_ratings"
@@ -277,10 +277,17 @@ class SimklTracker(private val context: Context) : MediaTracker {
         val actChanged = needsPosters || actRes.code != 200 || actRes.body != prevAct
 
         if (isHistorySyncEnabled() && actChanged) {
+            val finished = mutableListOf<LibraryStore.SavedItem>()
+            var readAll = true
             for (bucket in listOf("movies", "shows", "anime")) {
                 val res = authorizedGet("/sync/all-items/$bucket?extended=full")
                 if (res.code == 429) return failSync(429, "SIMKL rate limit reached. Try again later.")
-                if (res.code != 200) continue
+                if (res.code != 200) {
+                    readAll = false
+                    continue
+                }
+                // An empty list comes back as null or {}
+                if (res.body.isBlank() || res.body.trim() == "null") continue
                 runCatching {
                     val root = JSONObject(res.body)
                     val arr = root.optJSONArray(bucket) ?: return@runCatching
@@ -310,6 +317,14 @@ class SimklTracker(private val context: Context) : MediaTracker {
                             if (lib.applyRemoteRating(metaId, localType, title, year, score, ratedMs, false)) pulledRatings++
                         }
                         if (status == "completed") {
+                            finished.add(LibraryStore.SavedItem().apply {
+                                this.id = metaId
+                                this.type = localType
+                                this.name = title
+                                this.year = year
+                                this.poster = posterUrl(item.optString("poster", ""))
+                                this.savedAt = updatedMs
+                            })
                             if (lib.applyRemoteWatched(metaId, true, updatedMs)) pulledWatched++
                         } else if (status == "plantowatch" || status == "watching" || status == "hold") {
                             val si = LibraryStore.SavedItem().apply {
@@ -325,8 +340,9 @@ class SimklTracker(private val context: Context) : MediaTracker {
                             pulledWatchlist++
                         }
                     }
-                }
+                }.onFailure { readAll = false }
             }
+            if (readAll) lib.replaceFinished("simkl", finished)
         }
 
         if (isRatingsSyncEnabled() && actChanged) {
@@ -381,6 +397,7 @@ class SimklTracker(private val context: Context) : MediaTracker {
     }
 
     override fun disconnect(clearCursor: Boolean) {
+        LibraryStore.getInstance(context).replaceFinished("simkl", emptyList())
         SecureTokenStore.remove(K_ACCESS, K_REFRESH, K_EXPIRES, K_USER, K_LAST_ERROR, K_LAST_ERROR_CODE, context = context)
         if (clearCursor) {
             SecureTokenStore.remove(K_LAST_SYNC, K_LAST_ACTIVITIES, K_POSTERS_FILLED, context = context)

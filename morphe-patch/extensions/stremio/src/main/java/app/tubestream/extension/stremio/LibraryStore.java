@@ -191,6 +191,52 @@ public final class LibraryStore {
         }
     }
 
+    // ---- Titles each tracker reports as finished ----
+
+    /** Replaces one tracker's finished list with what it reports now. */
+    public synchronized void replaceFinished(String source, List<SavedItem> items) {
+        try {
+            JSONArray out = new JSONArray();
+            for (SavedItem s : items) {
+                JSONObject o = new JSONObject();
+                o.put("id", s.id);
+                o.put("type", s.type);
+                o.put("name", s.name);
+                o.put("poster", s.poster);
+                o.put("year", s.year);
+                o.put("savedAt", s.savedAt);
+                out.put(o);
+            }
+            prefs.edit().putString("pref_finished_" + source, out.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** Finished titles from every tracker, latest first, each listed once. */
+    public synchronized List<SavedItem> getFinished() {
+        Map<String, SavedItem> byKey = new HashMap<>();
+        for (String source : new String[]{"trakt", "simkl"}) {
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("pref_finished_" + source, "[]"));
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    SavedItem s = new SavedItem();
+                    s.id = o.optString("id", "");
+                    s.type = o.optString("type", "movie");
+                    s.name = o.optString("name", "");
+                    s.poster = o.optString("poster", "");
+                    s.year = o.optString("year", "");
+                    s.savedAt = o.optLong("savedAt", 0L);
+                    SavedItem other = byKey.get(savedKey(s.id, s.type));
+                    if (other == null || other.poster.isEmpty()) byKey.put(savedKey(s.id, s.type), s);
+                }
+            } catch (Throwable ignored) {}
+        }
+        List<SavedItem> list = new ArrayList<>(byKey.values());
+        list.sort((a, b) -> Long.compare(b.savedAt, a.savedAt));
+        return list;
+    }
+
     /** Moves a title that is already saved to another tracker list. Does nothing otherwise. */
     public synchronized void setSavedList(String metaId, String type, String list) {
         Map<String, SavedItem> map = getSavedMap();
@@ -1187,6 +1233,7 @@ public final class LibraryStore {
             .remove("pref_instant_play_languages").remove("pref_instant_play_require_lang")
             .remove("pref_hidden_catalogs").remove("pref_home_order")
             .remove("pref_removed_rows").remove("pref_skip_intro")
+            .remove("pref_finished_trakt").remove("pref_finished_simkl")
             .remove(ROWS_OFF_SOURCE).remove(ADDONS_OFF_HOME).remove(ADDONS_OFF_SOURCE)
             .apply();
     }

@@ -176,6 +176,7 @@ public final class StremioActivity extends Activity {
     private String libraryFilter = "all";
     private String libraryTab = "watching";
     private boolean librarySyncing;
+    private boolean finishedSynced; // one automatic sync per run when Finished is first opened
     private String lastSearchQuery = "";
     private LibraryStore.AddonCollectionFolder activeAddonCollection = null;
     private RowPage activeRowPage;
@@ -2989,8 +2990,9 @@ public final class StremioActivity extends Activity {
         List<LibraryStore.SavedItem> allSaved = new ArrayList<>(libraryStore.getSavedItems());
         boolean connected = app.tubestream.extension.tracking.TrackerSyncManager.hasAnyConnected();
 
+        boolean finishedView = "finished".equals(libraryFilter);
         List<LibraryStore.SavedItem> saved = new ArrayList<>();
-        for (LibraryStore.SavedItem si : allSaved) {
+        for (LibraryStore.SavedItem si : finishedView ? libraryStore.getFinished() : allSaved) {
             boolean isSeries = "series".equalsIgnoreCase(si.type) || "anime".equalsIgnoreCase(si.type);
             if ("movies".equals(libraryFilter) && isSeries) continue;
             if ("series".equals(libraryFilter) && !isSeries) continue;
@@ -3006,21 +3008,27 @@ public final class StremioActivity extends Activity {
         }
 
         if (!allSaved.isEmpty() || connected) {
+            // The chips share the width, so none of them is ever cut off
             LinearLayout typeRow = new LinearLayout(this);
             typeRow.setGravity(Gravity.CENTER_VERTICAL);
-            // Scrolls on narrow screens so sort and sync always stay in view
-            HorizontalScrollView scroll = new HorizontalScrollView(this);
-            scroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout chips = new LinearLayout(this);
-            String[][] types = {{"all", "All"}, {"movies", "Movies"}, {"series", "Series"}, {"plan", "Plan to watch"}};
-            for (String[] type : types) {
-                chips.addView(libraryChip(type[1], type[0].equals(libraryFilter), () -> {
+            String[][] types = {{"all", "All"}, {"movies", "Movies"}, {"series", "Series"},
+                {"plan", "Plan to watch"}, {"finished", "Finished"}};
+            for (int i = 0; i < types.length; i++) {
+                String[] type = types[i];
+                TextView chip = libraryChip(type[1], type[0].equals(libraryFilter), () -> {
                     libraryFilter = type[0];
                     renderActiveTab();
-                }), chipMargins());
+                    if ("finished".equals(type[0]) && connected && !finishedSynced) {
+                        finishedSynced = true;
+                        syncLibraryNow();
+                    }
+                });
+                chip.setSingleLine(true);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(32), 1f);
+                lp.setMargins(0, 0, i == types.length - 1 ? 0 : dp(5), 0);
+                typeRow.addView(chip, lp);
             }
-            scroll.addView(chips);
-            typeRow.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             bodyContainer.addView(typeRow);
             LinearLayout sortRow = new LinearLayout(this);
             sortRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -3055,7 +3063,20 @@ public final class StremioActivity extends Activity {
 
         bodyContainer.addView(spacer(10));
 
-        if (allSaved.isEmpty()) {
+        if (finishedView && saved.isEmpty()) {
+            if (connected) {
+                bodyContainer.addView(emptyState("bookmark", "Nothing finished yet",
+                    "Movies and series you finish show up here after a sync.", "Sync now", this::syncLibraryNow));
+            } else {
+                bodyContainer.addView(emptyState("bookmark", "Connect Simkl or Trakt",
+                    "Your finished movies and series come from your tracking service.", "Connect", () -> {
+                        switchTab("settings");
+                        openSettingsPage("tracking");
+                    }));
+            }
+            return;
+        }
+        if (!finishedView && allSaved.isEmpty()) {
             bodyContainer.addView(emptyState("bookmark", "Nothing saved yet",
                 "Tap Save on any movie or series to keep it here.", "Browse Home", () -> switchTab("home")));
             return;
@@ -3080,7 +3101,8 @@ public final class StremioActivity extends Activity {
             } catch (Throwable ignored) {}
             View card = posterCardFromMeta(o, si.type, true, 0);
             addRatingBadge(card, libraryStore.getUserRating(si.id));
-            card.setOnLongClickListener(v -> {
+            // A finished title may not be saved, so it keeps the plain long-press for details
+            if (!finishedView) card.setOnLongClickListener(v -> {
                 showSavedActions(si, o);
                 return true;
             });
@@ -3108,7 +3130,7 @@ public final class StremioActivity extends Activity {
     private TextView libraryChip(String text, boolean active, Runnable onClick) {
         TextView chip = label(text, 12, active, active ? onAccentColor : textPrimary);
         chip.setGravity(Gravity.CENTER);
-        chip.setPadding(dp(11), 0, dp(11), 0);
+        chip.setPadding(dp(7), 0, dp(7), 0);
         chip.setBackground(pressable(roundedBg(active ? accentColor : surfaceColor, 999,
             active ? 0 : dividerColor, active ? 0 : 1)));
         chip.setOnClickListener(v -> onClick.run());
