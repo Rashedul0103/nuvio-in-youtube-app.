@@ -388,7 +388,7 @@ public final class StremioActivity extends Activity {
             materialMode = "material".equals(themeMode);
             if ("light".equals(themeMode)) {
                 darkMode = false;
-            } else if ("dark".equals(themeMode) || "amoled".equals(themeMode) || "editorial".equals(themeMode)) {
+            } else if ("dark".equals(themeMode) || "amoled".equals(themeMode)) {
                 darkMode = true;
             } else if (CustomColors.MODE.equals(themeMode)) {
                 darkMode = CustomColors.isDark(CustomColors.parse(
@@ -426,16 +426,6 @@ public final class StremioActivity extends Activity {
                 }
             } else if (CustomColors.MODE.equals(themeMode)) {
                 applyCustomColors();
-            } else if ("editorial".equals(themeMode)) {
-                bgColor = Color.parseColor("#0A0A0C");
-                surfaceColor = Color.parseColor("#141418");
-                surface2Color = Color.parseColor("#1E1E26");
-                dividerColor = Color.parseColor("#26262F");
-                textPrimary = Color.parseColor("#F5F5F7");
-                textSecondary = Color.parseColor("#A1A1AA");
-                accentColor = Color.parseColor("#E50914");
-                accentContainerColor = Color.argb(46, 229, 9, 20);
-                onAccentContainerColor = Color.parseColor("#FF6B73");
             } else if ("amoled".equals(themeMode)) {
                 bgColor = Color.parseColor("#000000");
                 surfaceColor = Color.parseColor("#111113");
@@ -581,6 +571,11 @@ public final class StremioActivity extends Activity {
             }
             // Posters wait for their views to be attached and laid out
             root.post(PosterLoader::scheduleVisibilityCheck);
+            if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_REOPEN_APPEARANCE, false)) {
+                getIntent().removeExtra(EXTRA_REOPEN_APPEARANCE);
+                switchTab("settings");
+                openSettingsPage("appearance");
+            }
             handleOAuthRedirectIntent(getIntent());
             maybeRunSilentUpdateCheck();
         } catch (Throwable t) {
@@ -1052,6 +1047,12 @@ public final class StremioActivity extends Activity {
             + "|" + (res != null ? res.length() : 0) + "|" + colSig + ";";
     }
 
+    private static String metaIds(List<JSONObject> metas) {
+        StringBuilder ids = new StringBuilder();
+        for (JSONObject meta : metas) ids.append(meta.optString("id", "")).append('|');
+        return ids.toString();
+    }
+
     private String metasSignature(JSONArray metas) {
         int len = metas.length();
         if (len == 0) return "0";
@@ -1082,8 +1083,7 @@ public final class StremioActivity extends Activity {
             || activeRowPage != null)) return;
         searchGeneration++;
         discoverGeneration++;
-        heroItems.clear();
-        heroIndex = 0;
+        // The old hero stays up until its row delivers new titles, so a refresh never blanks it
         renderActiveTab();
     }
 
@@ -1655,6 +1655,12 @@ public final class StremioActivity extends Activity {
             if (r.ref != null && !isCollectionType(r.ref.type)) { heroRow = r; break; }
         }
         homeHeroRowKey = heroRow != null ? heroRow.key : "";
+        if (heroRow == null) {
+            // Nothing left that could feed a hero, so don't keep an old one up
+            heroItems.clear();
+            heroSlot.removeAllViews();
+            setHomeFullBleed(false);
+        }
         if (rows.isEmpty()) {
             heroItems.clear();
             heroSlot.removeAllViews();
@@ -1837,9 +1843,13 @@ public final class StremioActivity extends Activity {
         sectionSlot.removeAllViews();
         if (items.isEmpty()) return;
         if (seedHero && heroSlot != null && heroSlot.getParent() != null) {
-            heroItems.clear();
-            heroItems.addAll(items.subList(0, Math.min(items.size(), 5)));
-            renderHeroCard();
+            List<JSONObject> next = items.subList(0, Math.min(items.size(), 5));
+            // Redrawing the same titles would only make the artwork blink
+            if (heroSlot.getChildCount() == 0 || !metaIds(next).equals(metaIds(heroItems))) {
+                heroItems.clear();
+                heroItems.addAll(next);
+                renderHeroCard();
+            }
         }
         // Auto-promote catalogs whose returned metas are Nuvio/Xperience collection folders
         List<LibraryStore.AddonCollectionFolder> detectedFolders = new ArrayList<>();
@@ -3187,7 +3197,6 @@ public final class StremioActivity extends Activity {
     }
 
     private String themeDisplayName(String mode) {
-        if ("editorial".equals(mode)) return "Editorial";
         if ("dark".equals(mode)) return "Dark";
         if ("amoled".equals(mode)) return "AMOLED";
         if ("light".equals(mode)) return "Light";
@@ -3630,7 +3639,7 @@ public final class StremioActivity extends Activity {
         appCard.addView(spacer(6));
         appCard.addView(segmentedRow(
             new String[][]{
-                {"auto", "Auto"}, {"editorial", "Editorial"}, {"dark", "Dark"},
+                {"auto", "Auto"}, {"dark", "Dark"},
                 {"amoled", "AMOLED"}, {"light", "Light"}, {"material", "Material"},
                 {"custom", "Custom"}
             },
@@ -3638,7 +3647,7 @@ public final class StremioActivity extends Activity {
             val -> {
                 if (!val.equals(libraryStore.getThemeMode())) {
                     libraryStore.setThemeMode(val);
-                    recreate();
+                    applyTheme();
                 }
             }
         ));
@@ -5059,6 +5068,13 @@ public final class StremioActivity extends Activity {
     }
 
     @android.annotation.TargetApi(31)
+    private static final String EXTRA_REOPEN_APPEARANCE = "reopen_appearance";
+
+    private void applyTheme() {
+        getIntent().putExtra(EXTRA_REOPEN_APPEARANCE, true);
+        recreate();
+    }
+
     private void applyCustomColors() {
         bgColor = CustomColors.parse(libraryStore.getCustomBackground(), CustomColors.DEFAULT_BACKGROUND);
         accentColor = CustomColors.parse(libraryStore.getCustomAccent(), CustomColors.DEFAULT_ACCENT);
@@ -5077,6 +5093,7 @@ public final class StremioActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(10), 0, 0);
+        box.addView(label("Tap a color circle to pick, or type its code.", 11, false, textSecondary));
         EditText accent = hexRow(box, "Accent", libraryStore.getCustomAccent());
         EditText background = hexRow(box, "Background", libraryStore.getCustomBackground());
         Button apply = primaryRoundedButton("Apply colors");
@@ -5089,7 +5106,7 @@ public final class StremioActivity extends Activity {
             }
             libraryStore.setCustomAccent(a);
             libraryStore.setCustomBackground(b);
-            recreate();
+            applyTheme();
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
         lp.topMargin = dp(10);
@@ -5105,9 +5122,10 @@ public final class StremioActivity extends Activity {
         row.addView(label(name, 12, false, textPrimary),
             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         View swatch = new View(this);
-        swatch.setBackground(roundedBg(Color.parseColor(value), 14, dividerColor, 1));
+        swatch.setBackground(roundedBg(Color.parseColor(value), 18, dividerColor, 1));
         LinearLayout.LayoutParams swatchLp = new LinearLayout.LayoutParams(dp(28), dp(28));
         swatchLp.setMarginEnd(dp(8));
+        swatch.setContentDescription("Pick " + name.toLowerCase(java.util.Locale.US) + " color");
         row.addView(swatch, swatchLp);
         EditText field = cloudStreamField("#RRGGBB", value);
         field.setContentDescription(name + " color code");
@@ -5118,12 +5136,69 @@ public final class StremioActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(android.text.Editable text) {
                 String hex = CustomColors.normalize(text.toString());
-                if (hex != null) swatch.setBackground(roundedBg(Color.parseColor(hex), 14, dividerColor, 1));
+                if (hex != null) swatch.setBackground(roundedBg(Color.parseColor(hex), 18, dividerColor, 1));
             }
         });
         row.addView(field, new LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT));
+        swatchLp.width = dp(36);
+        swatchLp.height = dp(36);
+        swatch.setOnClickListener(v -> showColorPicker(name, field));
         parent.addView(row);
         return field;
+    }
+
+    private static final String[] COLOR_PRESETS = {
+        "#7C4DFF", "#E50914", "#0A84FF", "#00C2A8", "#FFB300", "#101014", "#000000", "#F5F5F7"
+    };
+
+    private void showColorPicker(String name, EditText target) {
+        String start = CustomColors.normalize(target.getText().toString());
+        final String[] chosen = {start != null ? start : CustomColors.DEFAULT_ACCENT};
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(8), dp(14), 0);
+        TextView preview = label(chosen[0], 14, true, Color.WHITE);
+        preview.setGravity(Gravity.CENTER);
+        Runnable showPreview = () -> {
+            int color = Color.parseColor(chosen[0]);
+            preview.setText(chosen[0]);
+            preview.setTextColor(CustomColors.textOn(color));
+            preview.setBackground(roundedBg(color, 12, dividerColor, 1));
+        };
+        showPreview.run();
+        box.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        ColorPickerView picker = new ColorPickerView(this, Color.parseColor(chosen[0]), color -> {
+            chosen[0] = String.format(java.util.Locale.US, "#%06X", color & 0xFFFFFF);
+            showPreview.run();
+        });
+        box.addView(picker, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+
+        LinearLayout presets = new LinearLayout(this);
+        for (String hex : COLOR_PRESETS) {
+            View dot = new View(this);
+            dot.setBackground(roundedBg(Color.parseColor(hex), 16, textSecondary, 1));
+            dot.setContentDescription("Use " + hex);
+            dot.setOnClickListener(v -> {
+                chosen[0] = hex;
+                picker.setColor(Color.parseColor(hex));
+                showPreview.run();
+            });
+            FrameLayout cell = new FrameLayout(this);
+            cell.addView(dot, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
+            presets.addView(cell, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        }
+        box.addView(presets);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this)
+            .setTitle(name + " color")
+            .setView(scroll)
+            .setPositiveButton("Use", (d, w) -> target.setText(chosen[0]))
+            .setNegativeButton("Cancel", null)
+            .show();
     }
 
     private void applyMaterialYouColors() {

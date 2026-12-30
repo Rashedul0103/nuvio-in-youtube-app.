@@ -781,7 +781,11 @@ public final class LibraryStore {
     public synchronized void setAutoExternalOnError(boolean v) { prefs.edit().putBoolean("pref_auto_external_error", v).apply(); }
     public synchronized boolean getWifiOnlyDownloads() { return prefs.getBoolean("pref_wifi_only_downloads", true); }
     public synchronized void setWifiOnlyDownloads(boolean v) { prefs.edit().putBoolean("pref_wifi_only_downloads", v).apply(); }
-    public synchronized String getThemeMode() { return prefs.getString("pref_theme_mode", "editorial"); }
+    public synchronized String getThemeMode() {
+        String mode = prefs.getString("pref_theme_mode", "dark");
+        // "Editorial" was all but identical to Dark and has been removed
+        return "editorial".equals(mode) ? "dark" : mode;
+    }
     public synchronized void setThemeMode(String v) { prefs.edit().putString("pref_theme_mode", v != null ? v : "auto").apply(); }
 
     public synchronized String getCustomAccent() { return prefs.getString("pref_custom_accent", CustomColors.DEFAULT_ACCENT); }
