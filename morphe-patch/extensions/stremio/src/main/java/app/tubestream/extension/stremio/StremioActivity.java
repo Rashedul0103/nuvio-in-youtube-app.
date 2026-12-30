@@ -3904,16 +3904,12 @@ public final class StremioActivity extends Activity {
             }
         ));
         slot.addView(spacer(8));
-        LinearLayout legend = rowCard();
-        legend.addView(label("Home — shows the row on the Home screen (All sources)", 12, false, textPrimary));
-        if ("source".equals(rowTab)) {
-            legend.addView(label("Catalog — shows it in that add-on's catalog, opened from the button above Settings",
-                12, false, textPrimary));
-        }
-        TextView tip = label("Tip: long-press a row title on Home to change it there.", 11, false, textSecondary);
-        tip.setPadding(0, dp(5), 0, 0);
-        legend.addView(tip);
-        slot.addView(legend, rowCardParams());
+        TextView legend = label("source".equals(rowTab)
+            ? "Home shows a row on the Home screen. Catalog shows it in the add-on's own catalog."
+            : "The switch shows a row on Home. Long-press a row title there for quick options.",
+            11, false, textSecondary);
+        legend.setPadding(dp(2), 0, dp(2), dp(10));
+        slot.addView(legend);
 
         if ("source".equals(rowTab)) fillSourceGroups(slot, rows);
         else fillAllRows(slot, rows);
@@ -4162,10 +4158,7 @@ public final class StremioActivity extends Activity {
         for (HomeRow r : rows) {
             if (CONTINUE_ROW.equals(r.key)) {
                 left.remove(r);
-                LinearLayout card = rowCard();
-                card.addView(rowTexts(r.title, r.subtitle));
-                addRowChips(card, r, true, null);
-                slot.addView(card, rowCardParams());
+                addGroupedRow(slot, r, r.subtitle, 0);
             }
         }
         Set<String> done = new HashSet<>();
@@ -4181,57 +4174,115 @@ public final class StremioActivity extends Activity {
         if (!left.isEmpty()) addSourceGroup(slot, "", "Imported collections", left, false);
     }
 
-    /** A collapsible add-on with its two whole-add-on chips and, when open, its rows. */
+    /** A collapsible add-on header with its two switches and, when open, one card per row. */
     private void addSourceGroup(LinearLayout slot, String tag, String name, List<HomeRow> own, boolean isAddon) {
         boolean open = openSources.contains(tag);
         int onHome = 0;
-        int inView = 0;
+        int inCatalog = 0;
         for (HomeRow r : own) {
             if (shownOnHome(r)) onHome++;
-            if (shownInSource(r)) inView++;
+            if (shownInSource(r)) inCatalog++;
         }
         LinearLayout card = rowCard();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout tap = new LinearLayout(this);
         tap.setGravity(Gravity.CENTER_VERTICAL);
-        tap.addView(rowTexts(name, onHome + " of " + own.size() + " on Home"
-                + (isAddon ? " · " + inView + " in catalog" : "")),
-            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView arrow = label(open ? "▾" : "▸", 18, false, textSecondary);
+        TextView arrow = label("›", 22, false, textSecondary);
         arrow.setGravity(Gravity.CENTER);
-        tap.addView(arrow, new LinearLayout.LayoutParams(dp(36), dp(44)));
+        arrow.setIncludeFontPadding(false);
+        arrow.setRotation(open ? 90f : 0f);
+        tap.addView(arrow, new LinearLayout.LayoutParams(dp(24), dp(44)));
+        tap.addView(rowTexts(name, onHome + "/" + own.size() + " Home"
+                + (isAddon ? " · " + inCatalog + "/" + own.size() + " Catalog" : "")),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tap.setContentDescription((open ? "Collapse " : "Expand ") + name);
         tap.setOnClickListener(v -> {
             if (!openSources.remove(tag)) openSources.add(tag);
             fillRowSection();
         });
-        card.addView(tap);
+        card.addView(tap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (isAddon) {
-            LinearLayout line = chipLine();
-            addChip(line, "Home", "All of " + name,
-                !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_HOME, tag), false, true, on -> {
+            addCaptionedSwitch(card, "Home", "All of " + name,
+                !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_HOME, tag), false, on -> {
                     libraryStore.setSwitchedOff(LibraryStore.ADDONS_OFF_HOME, Collections.singletonList(tag), !on);
                     resetHero();
                     fillRowSection();
                 });
-            addChip(line, "Catalog", "All of " + name,
-                !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, tag), false, true, on -> {
+            addCaptionedSwitch(card, "Catalog", "All of " + name,
+                !libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, tag), false, on -> {
                     libraryStore.setSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, Collections.singletonList(tag), !on);
                     resetHero();
                     fillRowSection();
                 });
-            card.addView(line);
-        }
-        if (open) {
-            for (HomeRow item : own) {
-                View line = divider();
-                card.addView(line);
-                card.addView(rowTexts(item.title, item.subtitle));
-                addRowChips(card, item, true, this::fillRowSection);
-            }
         }
         slot.addView(card, rowCardParams());
+        if (!open) return;
+
+        for (HomeRow item : own) {
+            // The add-on's name is already in the header, so only say what else the row is
+            String kind = item.subtitle.startsWith("Collection") ? item.subtitle : "";
+            addGroupedRow(slot, item, kind, 16);
+        }
+    }
+
+    /** A row card in the By add-on tab: the same card as All rows, with both switches. */
+    private void addGroupedRow(LinearLayout slot, HomeRow item, String subtitle, int indentDp) {
+        LinearLayout card = rowCard();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout texts = rowTexts(item.title, subtitle);
+        if (subtitle.isEmpty()) texts.getChildAt(1).setVisibility(View.GONE);
+        card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        addCaptionedSwitch(card, "Home", item.title, !libraryStore.isCatalogHidden(item.key),
+            libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_HOME, item.addonTag), on -> {
+                libraryStore.setCatalogHidden(item.key, !on);
+                resetHero();
+                fillRowSection();
+            });
+        if (hasSourceNamed(item.addonTag)) {
+            addCaptionedSwitch(card, "Catalog", item.title,
+                !libraryStore.isSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, item.key),
+                libraryStore.isSwitchedOff(LibraryStore.ADDONS_OFF_SOURCE, item.addonTag), on -> {
+                    libraryStore.setSwitchedOff(LibraryStore.ROWS_OFF_SOURCE, Collections.singletonList(item.key), !on);
+                    resetHero();
+                    fillRowSection();
+                });
+        } else {
+            card.addView(new View(this), new LinearLayout.LayoutParams(dp(56), 1));
+        }
+        LinearLayout.LayoutParams lp = rowCardParams();
+        lp.setMargins(dp(indentDp), 0, 0, dp(8));
+        slot.addView(card, lp);
+    }
+
+    /** A switch with its name underneath, faded while the whole add-on overrules it. */
+    private void addCaptionedSwitch(LinearLayout row, String name, String of, boolean checked,
+                                    boolean overruled, BoolCallback onChange) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(0, dp(4), 0, dp(2));
+        FrameLayout sw = buildSwitch(checked);
+        cell.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(26)));
+        TextView caption = label(name, 10, false, textSecondary);
+        caption.setPadding(0, dp(3), 0, 0);
+        cell.addView(caption);
+        if (overruled) cell.setAlpha(0.4f);
+        cell.setContentDescription(of + ", " + name + (checked ? ": on" : ": off"));
+        cell.setOnClickListener(v -> {
+            boolean next = !Boolean.TRUE.equals(sw.getTag());
+            setSwitchChecked(sw, next);
+            onChange.onToggle(next);
+            if (overruled && next) {
+                Toast.makeText(this, "Its add-on is turned off. Turn on the add-on's switch first.",
+                    Toast.LENGTH_SHORT).show();
+            }
+        });
+        row.addView(cell, new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     /** Opened by long-pressing a row title on Home. */
