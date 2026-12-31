@@ -458,7 +458,11 @@ class NuvioJsEngine private constructor(context: Context) {
 
             out.add(
                 NuvioCachedStream(
-                    addonName = name,
+                    addonName = if (store.isGroupByRepo()) {
+                        store.getRepos().firstOrNull { it.manifestUrl == scraper.repoUrl }?.name ?: name
+                    } else {
+                        name
+                    },
                     title = if (title.isNotEmpty()) title else listOf(scraper.name, quality).filter { it.isNotBlank() }.joinToString(" · "),
                     url = url,
                     quality = quality,

@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
 object NuvioPluginBridge {
     const val VIRTUAL_MANIFEST_URL: String = NuvioPluginStore.VIRTUAL_MANIFEST_URL
     private const val VIRTUAL_ADDON_ID = "app.tubestream.nuvio.localplugins"
-    private const val VIRTUAL_ADDON_NAME = "Nuvio Local Plugins"
+    private const val VIRTUAL_ADDON_NAME = "Plugins"
     private const val VIRTUAL_ADDON_VERSION = "1.0.0"
 
     private val forceRefreshEpoch = AtomicLong(0L)
@@ -29,6 +29,25 @@ object NuvioPluginBridge {
      * Marks all cached Nuvio plugin lookups to bypass the cache once on their next fetch
      * (triggered by Retry / Reload / pull-to-refresh in the stream picker).
      */
+    /**
+     * "Test Provider": runs one source against a known movie (The Matrix) or first episode,
+     * skipping the cache. Returns "title" + newline + "url" per result. Blocks; call off the UI thread.
+     */
+    @JvmStatic
+    fun testProvider(context: Context, repoUrl: String, scraperId: String): List<String> {
+        val store = NuvioPluginStore.getInstance(context)
+        val scraper = store.getRepos().firstOrNull { it.manifestUrl == repoUrl }
+            ?.scrapers?.firstOrNull { it.id == scraperId }
+            ?: throw IllegalStateException("Provider not found.")
+        val movie = scraper.supportsType("movie")
+        val streams = kotlinx.coroutines.runBlocking {
+            NuvioJsEngine.getInstance(context).runScraper(
+                scraper, "603", if (movie) "movie" else "tv", 1, 1, 20_000L
+            )
+        }
+        return streams.map { "${it.title.ifBlank { it.addonName }}\n${it.url}" }
+    }
+
     @JvmStatic
     fun requestForceRefresh() {
         forceRefreshEpoch.incrementAndGet()

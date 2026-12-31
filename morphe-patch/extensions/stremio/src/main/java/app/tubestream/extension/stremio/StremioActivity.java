@@ -3584,7 +3584,7 @@ public final class StremioActivity extends Activity {
             case "home": return "Home & Layout";
             case "addons": return "Addons & Sources";
             case "cloudstream": return "CloudStream";
-            case "nuvio_plugins": return "Nuvio Local Plugins";
+            case "nuvio_plugins": return "Plugins";
             case "pencarimovie": return "Built-in PencariMovie";
             case "account": return "Account & Backup";
             case "tracking": return "Tracking";
@@ -3728,7 +3728,7 @@ public final class StremioActivity extends Activity {
             nuvioBadge = "Add plugin";
         }
         generalCard.addView(settingsNavRow(
-            "layers", "Nuvio Local Plugins", "On-demand JS scrapers and fast cache",
+            "puzzle", "Plugins", "Find streams with plugin repositories",
             nuvioBadge,
             null, () -> openSettingsPage("nuvio_plugins")
         ));
@@ -6271,9 +6271,9 @@ public final class StremioActivity extends Activity {
         final NuvioPluginStore store = NuvioPluginStore.getInstance(this);
         if (!store.hasUserConsent()) {
             LinearLayout card = settingsCard();
-            card.addView(label("Before you enable local plugins", 15, true, textPrimary));
+            card.addView(label("Before you enable plugins", 15, true, textPrimary));
             TextView warning = label(
-                "Nuvio Local Plugins are third-party JavaScript scrapers that run inside an isolated on-demand sandbox within TubeStream. " +
+                "Plugins are third-party JavaScript scrapers that run inside an isolated on-demand sandbox within TubeStream. " +
                 "Only HTTPS requests to public servers are allowed (local network access is blocked), and the engine closes immediately after fetching streams. " +
                 "Only add manifest.json links you trust.",
                 12, false, textSecondary
@@ -6309,277 +6309,315 @@ public final class StremioActivity extends Activity {
             bodyContainer.addView(status, cardSpacing());
         }
 
-        // Add manifest card + one-tap MovieBox preset
-        LinearLayout addCard = settingsCard();
-        addCard.addView(label("Add a Nuvio plugin manifest", 14, true, textPrimary));
-        TextView hintText = label(
-            "Paste a direct manifest.json URL (no Termux, PC, or external server needed).",
-            12, false, textSecondary
-        );
-        hintText.setPadding(0, dp(2), 0, dp(8));
-        addCard.addView(hintText);
+        renderPluginOverview(store);
+        renderPluginAddRepo(store);
+        renderPluginRepos(store);
+        renderPluginProviders(store);
+    }
 
-        final EditText input = cloudStreamField("https://raw.githubusercontent.com/.../manifest.json", nuvioPluginDraftUrl);
+    private String testingProviderKey;
+    private final Map<String, List<String>> providerTestResults = new HashMap<>();
+
+    private void renderPluginOverview(NuvioPluginStore store) {
+        int repoCount = store.getRepos().size();
+        int providerCount = 0;
+        for (NuvioRepo r : store.getRepos()) providerCount += r.getScrapers().size();
+
+        bodyContainer.addView(sectionHeader("Overview"));
+        LinearLayout card = settingsCard();
+        card.addView(pluginBadges(
+            repoCount + (repoCount == 1 ? " repo" : " repos"),
+            providerCount + (providerCount == 1 ? " provider" : " providers"),
+            store.isPluginsEnabled() ? "Plugins enabled" : "Plugins disabled"));
+        card.addView(pluginSwitchRow("Enable plugin providers", "Use them when searching for streams.",
+            store.isPluginsEnabled(), on -> {
+                store.setPluginsEnabled(on);
+                client.expireCached();
+                renderActiveTab();
+            }));
+        card.addView(insetDivider(0));
+        card.addView(pluginSwitchRow("Group providers by repository", "In streams, show the repository name instead of each source.",
+            store.isGroupByRepo(), on -> {
+                store.setGroupByRepo(on);
+                NuvioPluginBridge.clearAllCaches(this);
+                client.expireCached();
+            }));
+        card.addView(insetDivider(0));
+        card.addView(pluginSwitchRow("Update plugins daily", "Runs new code from the author without asking. New providers stay off.",
+            store.isAutoUpdateEnabled(), store::setAutoUpdateEnabled));
+        Button clear = flatButton("Clear saved results", textSecondary);
+        clear.setOnClickListener(v -> {
+            NuvioPluginBridge.clearAllCaches(this);
+            client.expireCached();
+            providerTestResults.clear();
+            Toast.makeText(this, "Cleared.", Toast.LENGTH_SHORT).show();
+        });
+        card.addView(clear, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        bodyContainer.addView(card, cardSpacing());
+    }
+
+    private void renderPluginAddRepo(NuvioPluginStore store) {
+        bodyContainer.addView(sectionHeader("Add repository"));
+        LinearLayout card = settingsCard();
+        final EditText input = cloudStreamField("Plugin manifest URL", nuvioPluginDraftUrl);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        LinearLayout.LayoutParams inputLp = cardSpacing();
-        inputLp.setMargins(0, 0, 0, dp(10));
-        addCard.addView(input, inputLp);
+        card.addView(input, cardSpacing());
 
-        Button addBtn = primaryRoundedButton("Add manifest");
-        addBtn.setEnabled(!nuvioPluginBusy);
-        addBtn.setOnClickListener(v -> {
+        Button install = primaryRoundedButton(nuvioPluginBusy ? "Installing…" : "Install Plugin Repository");
+        install.setEnabled(!nuvioPluginBusy);
+        install.setOnClickListener(v -> {
             String url = input.getText().toString().trim();
             if (url.isEmpty()) {
-                Toast.makeText(this, "Paste a manifest.json link first.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Enter a plugin repository URL.", Toast.LENGTH_SHORT).show();
                 return;
             }
             nuvioPluginDraftUrl = url;
             hideKeyboard(input);
-            runNuvioPluginTask("Downloading manifest & caching scripts…", () -> {
-                NuvioPluginStore.RepoOperationResult res = store.fetchAndInstallRepo(url);
+            installPluginRepo(store, url);
+        });
+        card.addView(install, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        boolean hasMoviebox = false;
+        for (NuvioRepo r : store.getRepos()) {
+            if (NuvioPluginStore.MOVIEBOX_MANIFEST_URL.equalsIgnoreCase(r.getManifestUrl())) hasMoviebox = true;
+        }
+        if (!hasMoviebox) {
+            Button preset = flatButton("Or add MovieBox (beta)", accentColor);
+            preset.setEnabled(!nuvioPluginBusy);
+            preset.setOnClickListener(v -> {
+                hideKeyboard(input);
+                installPluginRepo(store, NuvioPluginStore.MOVIEBOX_MANIFEST_URL);
+            });
+            card.addView(preset, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+        }
+        bodyContainer.addView(card, cardSpacing());
+    }
+
+    private void installPluginRepo(NuvioPluginStore store, String url) {
+        runNuvioPluginTask("Installing plugin repository…", () -> {
+            NuvioPluginStore.RepoOperationResult res = store.fetchAndInstallRepo(url);
+            if (res.getOk()) {
+                nuvioPluginDraftUrl = "";
+                NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
+                client.expireCached();
+            }
+            return res.getMessage();
+        });
+    }
+
+    private List<NuvioRepo> sortedPluginRepos(NuvioPluginStore store) {
+        List<NuvioRepo> repos = new ArrayList<>(store.getRepos());
+        Collections.sort(repos, (x, y) -> x.getName().compareToIgnoreCase(y.getName()));
+        return repos;
+    }
+
+    private void renderPluginRepos(NuvioPluginStore store) {
+        bodyContainer.addView(sectionHeader("Installed repositories"));
+        List<NuvioRepo> repos = sortedPluginRepos(store);
+        if (repos.isEmpty()) {
+            LinearLayout empty = settingsCard();
+            empty.addView(label("No plugin repositories installed yet.", 14, true, textPrimary));
+            empty.addView(label("Add a repository URL to find streams with its providers.", 12, false, textSecondary));
+            bodyContainer.addView(empty, cardSpacing());
+            return;
+        }
+        for (final NuvioRepo repo : repos) {
+            LinearLayout card = settingsCard();
+            card.addView(label(repo.getName(), 17, true, textPrimary));
+            if (!repo.getVersion().isEmpty()) {
+                card.addView(label("Version " + repo.getVersion(), 12, false, textSecondary));
+            }
+            TextView url = label(AddonStore.redactForDisplay(repo.getManifestUrl()), 11, false, textSecondary);
+            url.setMaxLines(2);
+            url.setEllipsize(TextUtils.TruncateAt.END);
+            url.setPadding(0, dp(4), 0, dp(8));
+            card.addView(url);
+            int n = repo.getScrapers().size();
+            card.addView(pluginBadges(n + (n == 1 ? " provider" : " providers")));
+            if (!repo.getLastError().isEmpty()) {
+                card.addView(label(repo.getLastError(), 11, false, accentColor));
+            }
+
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END);
+            Button refresh = flatButton("Refresh", accentColor);
+            refresh.setEnabled(!nuvioPluginBusy);
+            refresh.setOnClickListener(v -> runNuvioPluginTask("Refreshing " + repo.getName() + "…", () -> {
+                NuvioPluginStore.RepoOperationResult res = store.refreshRepo(repo.getManifestUrl());
                 if (res.getOk()) {
-                    nuvioPluginDraftUrl = "";
                     NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
                     client.expireCached();
                 }
                 return res.getMessage();
-            });
-        });
-        addCard.addView(addBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-
-        boolean hasMoviebox = false;
-        for (NuvioRepo r : store.getRepos()) {
-            if (NuvioPluginStore.MOVIEBOX_MANIFEST_URL.equalsIgnoreCase(r.getManifestUrl())) {
-                hasMoviebox = true;
-                break;
-            }
-        }
-        if (!hasMoviebox) {
-            Button presetBtn = outlineButton("Add MovieBox (MIT Beta)");
-            presetBtn.setEnabled(!nuvioPluginBusy);
-            presetBtn.setOnClickListener(v -> {
-                nuvioPluginDraftUrl = NuvioPluginStore.MOVIEBOX_MANIFEST_URL;
-                hideKeyboard(input);
-                runNuvioPluginTask("Installing MovieBox plugin…", () -> {
-                    NuvioPluginStore.RepoOperationResult res = store.fetchAndInstallRepo(NuvioPluginStore.MOVIEBOX_MANIFEST_URL);
-                    if (res.getOk()) {
-                        nuvioPluginDraftUrl = "";
-                        NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
-                        client.expireCached();
+            }));
+            actions.addView(refresh, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+            Button delete = flatButton("Delete", textSecondary);
+            delete.setEnabled(!nuvioPluginBusy);
+            delete.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Delete repository?")
+                .setMessage("Delete \"" + repo.getName() + "\" and its downloaded scripts from this device?")
+                .setPositiveButton("Delete", (d, w) -> runNuvioPluginTask("Deleting repository…", () -> {
+                    store.removeRepo(repo.getManifestUrl());
+                    if (store.getRepos().isEmpty()) {
+                        addonStore.removeManifestUrl(NuvioPluginBridge.VIRTUAL_MANIFEST_URL);
                     }
-                    return res.getMessage();
-                });
-            });
-            LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
-            );
-            presetLp.setMargins(0, dp(8), 0, 0);
-            addCard.addView(presetBtn, presetLp);
-        }
-        bodyContainer.addView(addCard, cardSpacing());
-
-        List<NuvioRepo> repos = store.getRepos();
-        if (repos.isEmpty()) {
-            LinearLayout empty = settingsCard();
-            empty.addView(label("No plugin repos yet", 14, true, textPrimary));
-            TextView body = label(
-                "Add a manifest.json URL above or tap MovieBox to get started. Streams will appear automatically alongside your regular Stremio addons.",
-                12, false, textSecondary
-            );
-            body.setPadding(0, dp(4), 0, 0);
-            empty.addView(body);
-            bodyContainer.addView(empty, cardSpacing());
-        } else {
-            bodyContainer.addView(sectionHeader("Installed repositories"));
-            for (final NuvioRepo repo : repos) {
-                LinearLayout card = settingsCard();
-
-                LinearLayout headerRow = new LinearLayout(this);
-                headerRow.setOrientation(LinearLayout.HORIZONTAL);
-                headerRow.setGravity(Gravity.CENTER_VERTICAL);
-
-                LinearLayout titleCol = new LinearLayout(this);
-                titleCol.setOrientation(LinearLayout.VERTICAL);
-                String repoTitle = repo.getName() + (repo.getVersion().isEmpty() ? "" : "  v" + repo.getVersion());
-                titleCol.addView(label(repoTitle, 14, true, textPrimary));
-                titleCol.addView(label(AddonStore.redactForDisplay(repo.getManifestUrl()), 11, false, textSecondary));
-                headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                final boolean[] repoEnabled = { repo.getEnabled() };
-                final FrameLayout repoSw = buildSwitch(repoEnabled[0]);
-                repoSw.setOnClickListener(v -> {
-                    repoEnabled[0] = !repoEnabled[0];
-                    setSwitchChecked(repoSw, repoEnabled[0]);
-                    store.setRepoEnabled(repo.getManifestUrl(), repoEnabled[0]);
+                    NuvioPluginBridge.clearAllCaches(StremioActivity.this);
                     client.expireCached();
-                });
-                headerRow.addView(repoSw);
-                card.addView(headerRow);
+                    return "Deleted " + repo.getName() + ".";
+                }))
+                .setNegativeButton("Cancel", null)
+                .show());
+            actions.addView(delete, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+            card.addView(actions);
+            bodyContainer.addView(card, cardSpacing());
+        }
+    }
 
-                if (!repo.getLastError().isEmpty()) {
-                    TextView errLabel = label(repo.getLastError(), 11, false, accentColor);
-                    errLabel.setPadding(0, dp(6), 0, 0);
-                    card.addView(errLabel);
-                }
-
-                List<NuvioScraper> scrapers = repo.getScrapers();
-                if (!scrapers.isEmpty()) {
-                    View topDiv = insetDivider(0);
-                    LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
-                    );
-                    divLp.setMargins(0, dp(10), 0, dp(6));
-                    card.addView(topDiv, divLp);
-
-                    for (int i = 0; i < scrapers.size(); i++) {
-                        final NuvioScraper scraper = scrapers.get(i);
-                        LinearLayout sRow = new LinearLayout(this);
-                        sRow.setOrientation(LinearLayout.HORIZONTAL);
-                        sRow.setGravity(Gravity.CENTER_VERTICAL);
-                        sRow.setPadding(0, dp(6), 0, dp(6));
-
-                        LinearLayout sInfo = new LinearLayout(this);
-                        sInfo.setOrientation(LinearLayout.VERTICAL);
-                        sInfo.addView(label(scraper.getName(), 13, true, textPrimary));
-
-                        StringBuilder metaSb = new StringBuilder();
-                        if (!scraper.getSupportedTypes().isEmpty()) {
-                            metaSb.append(TextUtils.join(" · ", scraper.getSupportedTypes()));
-                        }
-                        if (metaSb.length() > 0) metaSb.append(" · ");
-                        metaSb.append(scraper.getHasCachedScript() ? "Cached" : "Not cached");
-                        sInfo.addView(label(metaSb.toString(), 11, false, textSecondary));
-
-                        if (!scraper.getLastError().isEmpty()) {
-                            sInfo.addView(label(scraper.getLastError(), 10, false, accentColor));
-                        }
-                        sRow.addView(sInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                        final boolean[] sEnabled = { scraper.getEnabled() };
-                        final FrameLayout sSw = buildSwitch(sEnabled[0]);
-                        sSw.setOnClickListener(v -> {
-                            sEnabled[0] = !sEnabled[0];
-                            setSwitchChecked(sSw, sEnabled[0]);
-                            store.setScraperEnabled(repo.getManifestUrl(), scraper.getId(), sEnabled[0]);
-                            client.expireCached();
-                        });
-                        sRow.addView(sSw);
-                        card.addView(sRow);
-
-                        if (i < scrapers.size() - 1) {
-                            card.addView(insetDivider(0));
-                        }
-                    }
-                }
-
-                LinearLayout actionsRow = new LinearLayout(this);
-                actionsRow.setOrientation(LinearLayout.HORIZONTAL);
-                actionsRow.setPadding(0, dp(8), 0, 0);
-
-                Button refreshRepoBtn = flatButton("Refresh", textPrimary);
-                refreshRepoBtn.setEnabled(!nuvioPluginBusy);
-                refreshRepoBtn.setOnClickListener(v -> runNuvioPluginTask(
-                    "Refreshing " + repo.getName() + "…",
-                    () -> {
-                        NuvioPluginStore.RepoOperationResult res = store.refreshRepo(repo.getManifestUrl());
-                        if (res.getOk()) {
-                            NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
-                            client.expireCached();
-                        }
-                        return res.getMessage();
-                    }
-                ));
-                actionsRow.addView(refreshRepoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
-
-                Button removeRepoBtn = flatButton("Remove", accentColor);
-                removeRepoBtn.setEnabled(!nuvioPluginBusy);
-                removeRepoBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
-                    .setTitle("Remove repository?")
-                    .setMessage("Remove \"" + repo.getName() + "\" and delete its cached JS scripts from this device?")
-                    .setPositiveButton("Remove", (d, w) -> runNuvioPluginTask("Removing repository…", () -> {
-                        store.removeRepo(repo.getManifestUrl());
-                        if (store.getRepos().isEmpty()) {
-                            addonStore.removeManifestUrl(NuvioPluginBridge.VIRTUAL_MANIFEST_URL);
-                        }
-                        NuvioPluginBridge.clearAllCaches(StremioActivity.this);
-                        client.expireCached();
-                        return "Removed " + repo.getName() + ".";
-                    }))
-                    .setNegativeButton("Cancel", null)
-                    .show());
-                actionsRow.addView(removeRepoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
-
-                card.addView(actionsRow);
-                bodyContainer.addView(card, cardSpacing());
+    private void renderPluginProviders(NuvioPluginStore store) {
+        bodyContainer.addView(sectionHeader("Providers"));
+        boolean any = false;
+        for (final NuvioRepo repo : sortedPluginRepos(store)) {
+            List<NuvioScraper> scrapers = new ArrayList<>(repo.getScrapers());
+            Collections.sort(scrapers, (x, y) -> x.getName().compareToIgnoreCase(y.getName()));
+            for (final NuvioScraper scraper : scrapers) {
+                any = true;
+                bodyContainer.addView(pluginProviderCard(store, repo, scraper), cardSpacing());
             }
         }
+        if (!any) {
+            LinearLayout empty = settingsCard();
+            empty.addView(label("No providers available yet.", 13, false, textSecondary));
+            bodyContainer.addView(empty, cardSpacing());
+        }
+    }
 
-        LinearLayout updateCard = settingsCard();
-        updateCard.setOrientation(LinearLayout.HORIZONTAL);
-        updateCard.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout updateText = new LinearLayout(this);
-        updateText.setOrientation(LinearLayout.VERTICAL);
-        updateText.addView(label("Update plugins daily", 14, true, textPrimary));
-        updateText.addView(label("Downloads new code from each repo's author without asking. New scrapers stay off.",
-            12, false, textSecondary));
-        updateCard.addView(updateText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final boolean[] autoOn = { store.isAutoUpdateEnabled() };
-        final FrameLayout autoSwitch = buildSwitch(autoOn[0]);
-        autoSwitch.setOnClickListener(v -> {
-            autoOn[0] = !autoOn[0];
-            setSwitchChecked(autoSwitch, autoOn[0]);
-            store.setAutoUpdateEnabled(autoOn[0]);
-        });
-        updateCard.addView(autoSwitch);
-        bodyContainer.addView(updateCard, cardSpacing());
+    private LinearLayout pluginProviderCard(NuvioPluginStore store, NuvioRepo repo, NuvioScraper scraper) {
+        LinearLayout card = settingsCard();
+        final String key = repo.getManifestUrl() + "|" + scraper.getId();
 
-        // Fast stream cache controls card
-        bodyContainer.addView(sectionHeader("Speed & Cache"));
-        LinearLayout cacheCard = settingsCard();
-        int cachedEntries = NuvioStreamCache.getInstance(this).diskEntryCount();
-        cacheCard.addView(label("Two-tier stream cache", 14, true, textPrimary));
-        TextView cacheDesc = label(
-            "RAM + SQLite stale-while-revalidate cache (" + cachedEntries + " saved lookup" + (cachedEntries == 1 ? "" : "s") + "). " +
-            "The JS engine only starts when needed and shuts down right after.",
-            12, false, textSecondary
-        );
-        cacheDesc.setPadding(0, dp(4), 0, dp(10));
-        cacheCard.addView(cacheDesc);
-
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        Button refreshAllBtn = outlineButton("Refresh all");
-        refreshAllBtn.setEnabled(!nuvioPluginBusy && !repos.isEmpty());
-        refreshAllBtn.setOnClickListener(v -> runNuvioPluginTask("Refreshing all plugin repos…", () -> {
-            List<NuvioPluginStore.RepoOperationResult> results = store.refreshAllRepos();
-            int okCount = 0;
-            for (NuvioPluginStore.RepoOperationResult r : results) {
-                if (r.getOk()) okCount++;
-            }
-            if (okCount > 0) {
-                NuvioPluginBridge.ensureRegisteredInAddonStore(StremioActivity.this);
-                client.expireCached();
-            }
-            return "Refreshed " + okCount + " of " + results.size() + " repo(s).";
-        }));
-        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        b1.setMargins(0, 0, dp(6), 0);
-        btnRow.addView(refreshAllBtn, b1);
-
-        Button clearCacheBtn = outlineButton("Clear cache");
-        clearCacheBtn.setEnabled(!nuvioPluginBusy);
-        clearCacheBtn.setOnClickListener(v -> runNuvioPluginTask("Clearing plugin cache…", () -> {
-            NuvioPluginBridge.clearAllCaches(StremioActivity.this);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.addView(label(repo.getName(), 11, true, accentColor));
+        text.addView(label(scraper.getName(), 15, true, textPrimary));
+        TextView desc = label(scraper.getDescription().isEmpty() ? "No description" : scraper.getDescription(),
+            12, false, textSecondary);
+        desc.setMaxLines(2);
+        desc.setEllipsize(TextUtils.TruncateAt.END);
+        text.addView(desc);
+        head.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final boolean[] on = { repo.getEnabled() && scraper.getEnabled() };
+        final FrameLayout sw = buildSwitch(on[0]);
+        sw.setOnClickListener(v -> {
+            on[0] = !on[0];
+            store.setProviderEnabled(repo.getManifestUrl(), scraper.getId(), on[0]);
             client.expireCached();
-            return "Cleared Nuvio plugin stream & TMDB caches.";
-        }));
-        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        b2.setMargins(dp(6), 0, 0, 0);
-        btnRow.addView(clearCacheBtn, b2);
+            renderActiveTab();
+        });
+        head.addView(sw);
+        card.addView(head);
 
-        cacheCard.addView(btnRow);
-        bodyContainer.addView(cacheCard, cardSpacing());
+        List<String> badges = new ArrayList<>();
+        if (!scraper.getSupportedTypes().isEmpty()) badges.add(TextUtils.join(" | ", scraper.getSupportedTypes()));
+        if (!scraper.getVersion().isEmpty()) badges.add("v" + scraper.getVersion());
+        if (!scraper.getHasCachedScript()) badges.add("Not downloaded");
+        card.addView(pluginBadges(badges.toArray(new String[0])));
+        if (!scraper.getLastError().isEmpty()) {
+            card.addView(label(scraper.getLastError(), 11, false, accentColor));
+        }
+
+        boolean testing = key.equals(testingProviderKey);
+        Button test = primaryRoundedButton(testing ? "Testing…" : "Test Provider");
+        test.setEnabled(testingProviderKey == null && scraper.getHasCachedScript());
+        test.setOnClickListener(v -> {
+            testingProviderKey = key;
+            providerTestResults.remove(key);
+            renderActiveTab();
+            safeExec(() -> {
+                List<String> found;
+                try {
+                    found = NuvioPluginBridge.testProvider(this, repo.getManifestUrl(), scraper.getId());
+                    if (found.isEmpty()) found = Collections.singletonList("No results\nThe provider ran but returned no streams.");
+                } catch (Throwable t) {
+                    String why = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                    found = Collections.singletonList("Error\n" + why);
+                }
+                final List<String> results = found;
+                main.post(() -> {
+                    testingProviderKey = null;
+                    providerTestResults.put(key, results);
+                    if (!isFinishing() && "nuvio_plugins".equals(settingsPage)) renderActiveTab();
+                });
+            });
+        });
+        LinearLayout.LayoutParams testLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        testLp.topMargin = dp(10);
+        card.addView(test, testLp);
+
+        List<String> results = providerTestResults.get(key);
+        if (results != null) {
+            boolean failed = results.size() == 1 && (results.get(0).startsWith("Error\n") || results.get(0).startsWith("No results\n"));
+            TextView count = label(failed ? "Test failed" : "Test results (" + results.size() + ")", 13, true, textPrimary);
+            count.setPadding(0, dp(10), 0, dp(4));
+            card.addView(count);
+            for (int i = 0; i < Math.min(results.size(), 8); i++) {
+                String[] parts = results.get(i).split("\n", 2);
+                card.addView(label(parts[0], 12, false, textPrimary));
+                if (parts.length > 1) {
+                    TextView link = label(parts[1], 11, false, textSecondary);
+                    link.setMaxLines(failed ? 4 : 1);
+                    link.setEllipsize(TextUtils.TruncateAt.END);
+                    link.setPadding(0, 0, 0, dp(6));
+                    card.addView(link);
+                }
+            }
+        }
+        return card;
+    }
+
+    private View pluginBadges(String... texts) {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(8), 0, dp(4));
+        for (String text : texts) {
+            TextView badge = label(text, 11, true, textSecondary);
+            badge.setPadding(dp(9), dp(4), dp(9), dp(4));
+            badge.setBackground(roundedBg(surfaceColor, 999, dividerColor, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(6);
+            row.addView(badge, lp);
+        }
+        scroll.addView(row);
+        return scroll;
+    }
+
+    private View pluginSwitchRow(String title, String note, boolean checked,
+                                 java.util.function.Consumer<Boolean> onChange) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(10));
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setPadding(0, 0, dp(10), 0);
+        text.addView(label(title, 14, true, textPrimary));
+        text.addView(label(note, 12, false, textSecondary));
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final boolean[] on = { checked };
+        final FrameLayout sw = buildSwitch(checked);
+        sw.setOnClickListener(v -> {
+            on[0] = !on[0];
+            setSwitchChecked(sw, on[0]);
+            onChange.accept(on[0]);
+        });
+        row.addView(sw);
+        return row;
     }
 
     // ==================== OPTIONAL PENCARIMOVIE REFLECTION HOOK ====================

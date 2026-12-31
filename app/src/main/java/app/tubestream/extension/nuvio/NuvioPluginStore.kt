@@ -66,6 +66,7 @@ class NuvioPluginStore private constructor(context: Context) {
 
     @JvmOverloads
     fun getEnabledScrapers(mediaType: String? = null): List<NuvioScraper> {
+        if (!isPluginsEnabled()) return emptyList()
         val repos = getRepos()
         val out = ArrayList<NuvioScraper>()
         for (repo in repos) {
@@ -296,6 +297,31 @@ class NuvioPluginStore private constructor(context: Context) {
     }
 
     fun refreshRepo(manifestUrl: String): RepoOperationResult = fetchAndInstallRepo(manifestUrl)
+
+    fun isPluginsEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, true)
+
+    fun setPluginsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    fun isGroupByRepo(): Boolean = prefs.getBoolean(KEY_GROUP_BY_REPO, false)
+
+    fun setGroupByRepo(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GROUP_BY_REPO, enabled).apply()
+    }
+
+    /**
+     * The switch on a provider row. Turning one on inside a switched-off repo turns the repo
+     * on with only that provider, so its siblings don't come back unasked.
+     */
+    fun setProviderEnabled(manifestUrl: String, scraperId: String, enabled: Boolean) {
+        val repo = getRepos().firstOrNull { it.manifestUrl == manifestUrl } ?: return
+        if (enabled && !repo.enabled) {
+            repo.scrapers.filter { it.id != scraperId }.forEach { setScraperEnabled(manifestUrl, it.id, false) }
+            setRepoEnabled(manifestUrl, true)
+        }
+        setScraperEnabled(manifestUrl, scraperId, enabled)
+    }
 
     fun isAutoUpdateEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_UPDATE, true)
 
@@ -580,6 +606,8 @@ class NuvioPluginStore private constructor(context: Context) {
         private const val PREFS_NAME = "tubestream_nuvio_plugins_v1"
         private const val KEY_REPOS = "nuvio_repos_v1"
         private const val KEY_CONSENT = "nuvio_third_party_consent_v1"
+        private const val KEY_ENABLED = "nuvio_plugins_enabled"
+        private const val KEY_GROUP_BY_REPO = "nuvio_group_by_repo"
         private const val KEY_AUTO_UPDATE = "nuvio_auto_update"
         private const val KEY_AUTO_ATTEMPT = "nuvio_auto_update_attempt_ms"
         private const val AUTO_UPDATE_AGE_MS = 24L * 60L * 60L * 1000L
