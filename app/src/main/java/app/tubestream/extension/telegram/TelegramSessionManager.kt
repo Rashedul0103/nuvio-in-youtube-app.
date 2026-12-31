@@ -61,6 +61,21 @@ class TelegramSessionManager private constructor(private val appContext: Context
             instance ?: synchronized(this) {
                 instance ?: TelegramSessionManager(context.applicationContext).also { instance = it }
             }
+
+        /** Restores the previously signed-in mode silently once per process start. */
+        @JvmStatic
+        fun ensureStartedIfConfigured(context: Context) {
+            val mgr = getInstance(context)
+            if (!mgr.autoStartAttempted.compareAndSet(false, true)) return
+            val savedMode = mgr.getActiveMode()
+            if (savedMode == TelegramMode.NONE || !mgr.hasCredentials()) return
+            if (savedMode == TelegramMode.BOT) {
+                val savedToken = SecureTokenStore.getEncrypted(KEY_BOT_TOKEN, context)
+                if (savedToken.isBlank()) return
+                mgr.pendingBotToken = savedToken
+            }
+            mgr.startMode(savedMode)
+        }
     }
 
     fun interface StateListener {
@@ -166,21 +181,6 @@ class TelegramSessionManager private constructor(private val appContext: Context
 
     fun removeFileUpdateListener(listener: FileUpdateListener) {
         fileListeners.remove(listener)
-    }
-
-    /** Restores the previously signed-in mode silently once per process start. */
-    @JvmStatic
-    fun ensureStartedIfConfigured(context: Context) {
-        val mgr = getInstance(context)
-        if (!mgr.autoStartAttempted.compareAndSet(false, true)) return
-        val savedMode = mgr.getActiveMode()
-        if (savedMode == TelegramMode.NONE || !mgr.hasCredentials()) return
-        if (savedMode == TelegramMode.BOT) {
-            val savedToken = SecureTokenStore.getEncrypted(KEY_BOT_TOKEN, context)
-            if (savedToken.isBlank()) return
-            mgr.pendingBotToken = savedToken
-        }
-        mgr.startMode(savedMode)
     }
 
     /** Starts either Account Login or Bot Token mode after cleanly closing any active client. */
