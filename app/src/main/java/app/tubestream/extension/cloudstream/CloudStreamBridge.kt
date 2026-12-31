@@ -4,6 +4,7 @@ package app.tubestream.extension.cloudstream
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.res.AssetManager
 import android.content.res.Resources
 import android.util.Log
@@ -298,24 +299,64 @@ object CloudStreamBridge {
         removed.forEach { entry ->
             val file = extensionFile(internalName)
             runCatching { file.setWritable(true); file.delete() }
-            val path = file.absolutePath
-            loadedExtensions.remove(internalName)
-            val plugin = pluginInstances.remove(internalName)
-            runCatching { plugin?.beforeUnload() }
-            loadedApis.entries.removeIf { it.key.startsWith("$internalName::") }
-            classLoaders.remove(internalName)
-            runCatching {
-                synchronized(APIHolder.allProviders) {
-                    val matching = APIHolder.allProviders.filter { it.sourcePlugin == path }
-                    matching.forEach { APIHolder.removePluginMapping(it) }
-                    APIHolder.allProviders.removeAll { it.sourcePlugin == path }
-                }
-                synchronized(extractorApis) {
-                    extractorApis.removeAll { it.sourcePlugin == path }
-                }
-            }
+            unload(internalName, file.absolutePath)
         }
         writeJsonArray(KEY_INSTALLED, entries.filterNot { it.optString("internalName") == internalName })
+    }
+
+    @Synchronized
+    private fun unload(internalName: String, path: String) {
+        loadedExtensions.remove(internalName)
+        val plugin = pluginInstances.remove(internalName)
+        runCatching { plugin?.beforeUnload() }
+        loadedApis.entries.removeIf { it.key.startsWith("$internalName::") }
+        classLoaders.remove(internalName)
+        runCatching {
+            synchronized(APIHolder.allProviders) {
+                val matching = APIHolder.allProviders.filter { it.sourcePlugin == path }
+                matching.forEach { APIHolder.removePluginMapping(it) }
+                APIHolder.allProviders.removeAll { it.sourcePlugin == path }
+            }
+            synchronized(extractorApis) {
+                extractorApis.removeAll { it.sourcePlugin == path }
+            }
+        }
+    }
+
+    /**
+     * Loads the enabled extensions and returns those that offer a settings screen.
+     * Runs extension code, so call it off the main thread.
+     */
+    @JvmStatic
+    fun extensionsWithSettings(): java.util.HashSet<String> {
+        ensureInitialized()
+        val result = java.util.HashSet<String>()
+        installedEntries().filter { it.optBoolean("enabled", true) }.forEach { entry ->
+            val name = entry.optString("internalName")
+            if (name.isBlank()) return@forEach
+            loadExtension(name)
+            if (settingsHook(name) != null) result.add(name)
+        }
+        return result
+    }
+
+    internal fun settingsHook(internalName: String): ((Context) -> Unit)? =
+        (pluginInstances[internalName] as? Plugin)?.openSettings
+
+    @JvmStatic
+    fun openExtensionSettings(activity: Activity, internalName: String) {
+        activity.startActivity(
+            Intent(activity, CloudStreamSettingsActivity::class.java)
+                .putExtra(CloudStreamSettingsActivity.EXTRA_EXTENSION, internalName)
+        )
+    }
+
+    /** Loads the extension again so that changed settings take effect. Call off the main thread. */
+    @JvmStatic
+    fun reloadExtension(internalName: String) {
+        ensureInitialized()
+        unload(internalName, extensionFile(internalName).absolutePath)
+        loadExtension(internalName)
     }
 
     /**

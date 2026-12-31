@@ -164,6 +164,8 @@ dependencies {
     // Extensions reference AppCompat classes that the full CloudStream app ships.
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.preference:preference-ktx:1.2.1")
+    // Extension settings screens are mostly Material bottom sheets and dialogs.
+    implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     // Sandboxed ES2023 JavaScript engine for on-demand Nuvio local plugins.

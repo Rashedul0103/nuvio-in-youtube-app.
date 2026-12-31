@@ -62,6 +62,12 @@
             android:supportsPictureInPicture="true"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <activity
+            android:name="app.tubestream.extension.cloudstream.CloudStreamSettingsActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false"
+            android:theme="@style/ExtensionSettingsTheme" />
+
         <service
             android:name="app.tubestream.extension.pencari.PencariKeepAliveService"
             android:exported="false"

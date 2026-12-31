@@ -212,6 +212,10 @@ public final class StremioActivity extends Activity {
     private String cloudStreamType = "";
     private String cloudStreamLanguage = "";
     private String cloudStreamQuery = "";
+    // Installed extensions that offer their own settings screen
+    private java.util.Set<String> cloudStreamWithSettings = new java.util.HashSet<>();
+    private boolean cloudStreamSettingsLookup = false;
+    private String cloudStreamSettingsOpened = null;
     private String nuvioPluginDraftUrl = "";
     private String nuvioPluginStatusMessage = "";
     private boolean nuvioPluginBusy = false;
@@ -699,6 +703,7 @@ public final class StremioActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyCloudStreamExtensionSettings();
         if (bodyContainer == null || headerTitle == null || addonStore == null) return;
         try {
             String tm = libraryStore.getThemeMode();
@@ -6164,6 +6169,38 @@ public final class StremioActivity extends Activity {
         });
     }
 
+    /** Extensions only reveal a settings screen once loaded, so ask in the background. */
+    private void findCloudStreamSettings() {
+        if (cloudStreamSettingsLookup) return;
+        cloudStreamSettingsLookup = true;
+        safeExec(() -> {
+            java.util.Set<String> found = null;
+            try {
+                found = app.tubestream.extension.cloudstream.CloudStreamBridge.extensionsWithSettings();
+            } catch (Throwable ignored) {
+            }
+            final java.util.Set<String> result = found;
+            main.post(() -> {
+                cloudStreamSettingsLookup = false;
+                if (result == null || result.equals(cloudStreamWithSettings)) return;
+                cloudStreamWithSettings = result;
+                if (isFinishing() || isDestroyed()) return;
+                if ("settings".equals(activeTab) && "cloudstream".equals(settingsPage)) renderActiveTab();
+            });
+        });
+    }
+
+    private void applyCloudStreamExtensionSettings() {
+        final String name = cloudStreamSettingsOpened;
+        if (name == null) return;
+        cloudStreamSettingsOpened = null;
+        app.tubestream.extension.cloudstream.CloudStreamBridge.setActivity(this);
+        runCloudStreamTask("Applying settings…", null, () -> {
+            app.tubestream.extension.cloudstream.CloudStreamBridge.reloadExtension(name);
+            return "";
+        });
+    }
+
     private void openCloudStreamRepo(String url) {
         cloudStreamRepo = url;
         cloudStreamQuery = "";
@@ -6299,6 +6336,7 @@ public final class StremioActivity extends Activity {
     /** One repository's extensions, or everything downloaded. */
     private void renderCloudStreamExtensions() {
         final boolean downloadedView = cloudStreamRepo.isEmpty();
+        findCloudStreamSettings();
         List<CloudStreamExtension> available =
             app.tubestream.extension.cloudstream.CloudStreamBridge.availableExtensions();
         final List<CloudStreamExtension> all = new ArrayList<>();
@@ -6965,6 +7003,15 @@ public final class StremioActivity extends Activity {
                 reloadAddonsAndRender();
             });
             actions.addView(sw);
+            if (extension.getEnabled() && cloudStreamWithSettings.contains(extension.getInternalName())) {
+                Button settings = flatButton("Settings", textPrimary);
+                settings.setOnClickListener(v -> {
+                    if (cloudStreamBusy) return;
+                    cloudStreamSettingsOpened = extension.getInternalName();
+                    app.tubestream.extension.cloudstream.CloudStreamBridge.openExtensionSettings(this, cloudStreamSettingsOpened);
+                });
+                actions.addView(settings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+            }
             if (update) {
                 Button upgrade = flatButton("Update", accentColor);
                 upgrade.setOnClickListener(v -> confirmCloudStreamDownload(Collections.singletonList(extension), true));
