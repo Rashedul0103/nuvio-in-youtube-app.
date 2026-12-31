@@ -147,6 +147,19 @@
   letter-spacing: 0.005em;
 }
 
+/* Custom user hex theme — inline variables override these dynamically */
+[data-yt-theme="custom"] {
+  --yt-bg: #101014;
+  --yt-surface: #1A1A22;
+  --yt-surface-2: #24242E;
+  --yt-border: rgba(255, 255, 255, 0.11);
+  --yt-text: #F2F2F6;
+  --yt-muted: #A6A6B4;
+  --yt-accent: #7C4DFF;
+  --yt-accent-container: rgba(124, 77, 255, 0.22);
+  --yt-on-accent-container: #C4AEFF;
+}
+
 /* Zero-bloat Material 3 scoped geometry (leaves Cinema Contrast modes untouched) */
 [data-yt-theme="material"] .m3-card,
 [data-yt-theme="material"] .m3-overview {
@@ -232,8 +245,39 @@
   animation: sheetSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes heroFadeZoom {
+  from {
+    opacity: 0.42;
+    transform: scale(1.045);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-hero-slide {
+  animation: heroFadeZoom 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes heroProgressFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-hero-progress {
+  transform-origin: left center;
+  animation: heroProgressFill 6500ms linear forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-sheet-up {
+  .animate-sheet-up,
+  .animate-hero-slide,
+  .animate-hero-progress {
     animation: none;
   }
   html {

@@ -1,6 +1,7 @@
 import type { CloudstreamIdMapping, CloudstreamRepo } from '../types/cloudstream';
 import type {
   CollectionFolder,
+  HeroActionId,
   InstalledAddon,
   InstantPlayQualityKey,
   LibraryEntry,
@@ -81,6 +82,8 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   showPosterTitles: true,
   showPosterYear: true,
   themeMode: 'auto',
+  customAccent: '#7C4DFF',
+  customBackground: '#101014',
   folderView: 'auto',
   bufferMode: 1,
   skipIntro: true,
@@ -111,6 +114,18 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   navHideTelegram: false,
   navHideLibrary: false,
   navHideSearch: false,
+  heroStyle: 'immersive',
+  heroBlendToRow: true,
+  heroTapToWatch: true,
+  heroShowEyebrow: true,
+  heroShowLogo: true,
+  heroShowMeta: true,
+  heroShowSynopsis: true,
+  heroShowIndicators: true,
+  heroShowWatch: false,
+  heroShowSave: true,
+  heroShowDetails: true,
+  heroButtonOrder: ['watch', 'save', 'details'],
 };
 
 export const DEFAULT_PATCH_CONFIG: PatchConfig = {
@@ -265,9 +280,19 @@ export function sanitizeNuvioLayout(
       saved.themeMode === 'dark' ||
       saved.themeMode === 'amoled' ||
       saved.themeMode === 'light' ||
-      saved.themeMode === 'material'
+      saved.themeMode === 'material' ||
+      saved.themeMode === 'custom'
         ? saved.themeMode
         : base.themeMode,
+    customAccent:
+      typeof saved.customAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(saved.customAccent.trim())
+        ? saved.customAccent.trim().toUpperCase()
+        : base.customAccent,
+    customBackground:
+      typeof saved.customBackground === 'string' &&
+      /^#[0-9a-fA-F]{6}$/.test(saved.customBackground.trim())
+        ? saved.customBackground.trim().toUpperCase()
+        : base.customBackground,
     navPillStyle:
       saved.navPillStyle === 'glass' || saved.navPillStyle === 'accent'
         ? saved.navPillStyle
@@ -302,6 +327,49 @@ export function sanitizeNuvioLayout(
       typeof saved.navHideLibrary === 'boolean' ? saved.navHideLibrary : base.navHideLibrary,
     navHideSearch:
       typeof saved.navHideSearch === 'boolean' ? saved.navHideSearch : base.navHideSearch,
+    heroStyle:
+      saved.heroStyle === 'immersive' ||
+      saved.heroStyle === 'spotlight' ||
+      saved.heroStyle === 'compact'
+        ? saved.heroStyle
+        : base.heroStyle,
+    heroBlendToRow:
+      typeof saved.heroBlendToRow === 'boolean' ? saved.heroBlendToRow : base.heroBlendToRow,
+    heroTapToWatch:
+      typeof saved.heroTapToWatch === 'boolean' ? saved.heroTapToWatch : base.heroTapToWatch,
+    heroShowEyebrow:
+      typeof saved.heroShowEyebrow === 'boolean' ? saved.heroShowEyebrow : base.heroShowEyebrow,
+    heroShowLogo:
+      typeof saved.heroShowLogo === 'boolean' ? saved.heroShowLogo : base.heroShowLogo,
+    heroShowMeta:
+      typeof saved.heroShowMeta === 'boolean' ? saved.heroShowMeta : base.heroShowMeta,
+    heroShowSynopsis:
+      typeof saved.heroShowSynopsis === 'boolean' ? saved.heroShowSynopsis : base.heroShowSynopsis,
+    heroShowIndicators:
+      typeof saved.heroShowIndicators === 'boolean'
+        ? saved.heroShowIndicators
+        : base.heroShowIndicators,
+    heroShowWatch:
+      typeof saved.heroShowWatch === 'boolean' ? saved.heroShowWatch : base.heroShowWatch,
+    heroShowSave:
+      typeof saved.heroShowSave === 'boolean' ? saved.heroShowSave : base.heroShowSave,
+    heroShowDetails:
+      typeof saved.heroShowDetails === 'boolean' ? saved.heroShowDetails : base.heroShowDetails,
+    heroButtonOrder: (() => {
+      const allowed: HeroActionId[] = ['watch', 'save', 'details'];
+      const out: HeroActionId[] = [];
+      if (Array.isArray(saved.heroButtonOrder)) {
+        for (const item of saved.heroButtonOrder) {
+          if (allowed.includes(item as HeroActionId) && !out.includes(item as HeroActionId)) {
+            out.push(item as HeroActionId);
+          }
+        }
+      }
+      for (const fallback of allowed) {
+        if (!out.includes(fallback)) out.push(fallback);
+      }
+      return out;
+    })(),
     folderView:
       saved.folderView === 'auto' || saved.folderView === 'tabs' || saved.folderView === 'rows'
         ? saved.folderView

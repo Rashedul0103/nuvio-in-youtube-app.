@@ -297,6 +297,11 @@ public final class UiIcons {
                 c.drawPath(poly(false, 9.5f, 7f, 9.5f, 4.5f, 14.5f, 4.5f, 14.5f, 7f), p);
                 c.drawPath(poly(false, 7f, 7f, 8f, 20f, 16f, 20f, 17f, 7f), p);
                 break;
+            case "info":
+                c.drawCircle(12f, 12f, 8.8f, p);
+                c.drawLine(12f, 11f, 12f, 16.5f, p);
+                dot(c, p, 12f, 7.6f, 1.1f);
+                break;
             default: // "movie"
                 c.drawRoundRect(new RectF(3.5f, 5f, 20.5f, 19f), 2.5f, 2.5f, p);
                 fill(c, p, poly(true, 10f, 9f, 15f, 12f, 10f, 15f));

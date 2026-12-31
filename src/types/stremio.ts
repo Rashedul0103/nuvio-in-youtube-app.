@@ -179,17 +179,21 @@ export type InstantPlayQualityKey = '4k' | '1080p' | '720p' | '480p' | 'auto' | 
 export type InstantPlayMaxSizeGb = number;
 export type FolderViewMode = 'auto' | 'tabs' | 'rows';
 export type BufferMode = 0 | 1 | 2;
-export type AppThemeMode = 'auto' | 'dark' | 'amoled' | 'light' | 'material';
+export type AppThemeMode = 'auto' | 'dark' | 'amoled' | 'light' | 'material' | 'custom';
 export type NavPillStyle = 'glass' | 'accent';
 export type NavTintMode = 'auto' | 'dark';
 export type NavOpacityMode = 'subtle' | 'balanced' | 'solid';
 export type NavLabelMode = 'show' | 'active' | 'hide';
+export type HeroStyleMode = 'immersive' | 'spotlight' | 'compact';
+export type HeroActionId = 'watch' | 'save' | 'details';
 
 export interface NuvioLayoutPrefs {
   shelfRows: 1 | 2 | 3 | 4;
   autoRotateHero: boolean;
   hostTheme: HostYouTubeTheme;
   themeMode?: AppThemeMode;
+  customAccent?: string;
+  customBackground?: string;
   posterSize: 'compact' | 'normal';
   hideWatched: boolean;
   autoplayNext: boolean;
@@ -232,6 +236,18 @@ export interface NuvioLayoutPrefs {
   navHideTelegram?: boolean;
   navHideLibrary?: boolean;
   navHideSearch?: boolean;
+  heroStyle?: HeroStyleMode;
+  heroBlendToRow?: boolean;
+  heroTapToWatch?: boolean;
+  heroShowEyebrow?: boolean;
+  heroShowLogo?: boolean;
+  heroShowMeta?: boolean;
+  heroShowSynopsis?: boolean;
+  heroShowIndicators?: boolean;
+  heroShowWatch?: boolean;
+  heroShowSave?: boolean;
+  heroShowDetails?: boolean;
+  heroButtonOrder?: HeroActionId[];
 }
 
 export interface PatchConfig {
