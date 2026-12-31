@@ -180,6 +180,10 @@ export type InstantPlayMaxSizeGb = number;
 export type FolderViewMode = 'auto' | 'tabs' | 'rows';
 export type BufferMode = 0 | 1 | 2;
 export type AppThemeMode = 'auto' | 'dark' | 'amoled' | 'light' | 'material';
+export type NavPillStyle = 'glass' | 'accent';
+export type NavTintMode = 'auto' | 'dark';
+export type NavOpacityMode = 'subtle' | 'balanced' | 'solid';
+export type NavLabelMode = 'show' | 'active' | 'hide';
 
 export interface NuvioLayoutPrefs {
   shelfRows: 1 | 2 | 3 | 4;
@@ -217,6 +221,17 @@ export interface NuvioLayoutPrefs {
   instantPlayLanguages?: string[];
   instantPlayRequireLang?: boolean;
   instantPlayWifiOnly?: boolean;
+  navPillStyle?: NavPillStyle;
+  navTintMode?: NavTintMode;
+  navOpacity?: NavOpacityMode;
+  navTranslucent?: boolean;
+  navBlur?: boolean;
+  navLabelMode?: NavLabelMode;
+  navNarrow?: boolean;
+  navAutoHideScroll?: boolean;
+  navHideTelegram?: boolean;
+  navHideLibrary?: boolean;
+  navHideSearch?: boolean;
 }
 
 export interface PatchConfig {

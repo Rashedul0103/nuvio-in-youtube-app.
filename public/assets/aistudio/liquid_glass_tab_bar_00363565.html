@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Liquid Glass Tab Bar</title>
+  <style>
+    :root {
+      --glass-fill: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.06) 100%);
+      --glass-pill-fill: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.11) 100%);
+      --text-muted: rgba(226, 230, 242, 0.68);
+      --shadow-dock: 0 20px 44px rgba(0, 0, 0, 0.52), 0 4px 12px rgba(0, 0, 0, 0.35);
+      --spring: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+      background: #0e1017;
+      color: #ffffff;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 24px 12px max(24px, env(safe-area-inset-bottom, 24px));
+    }
+
+    .dock-container {
+      position: relative;
+      width: min(100%, 460px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .search-sheet {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.08) 100%);
+      backdrop-filter: blur(26px) saturate(165%);
+      -webkit-backdrop-filter: blur(26px) saturate(165%);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: var(--shadow-dock), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      opacity: 0;
+      transform: translateY(10px) scale(0.97);
+      pointer-events: none;
+      transition: opacity 0.24s var(--spring), transform 0.3s var(--spring);
+    }
+
+    .search-sheet.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+
+    .search-sheet input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #fff;
+      font-size: 14px;
+    }
+
+    .search-sheet input::placeholder {
+      color: rgba(235, 238, 250, 0.56);
+    }
+
+    .search-close {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      line-height: 1;
+      transition: background 0.2s ease;
+    }
+
+    .search-close:hover {
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    .dock-wrapper {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .glass-surface {
+      background: var(--glass-fill);
+      backdrop-filter: blur(24px) saturate(165%);
+      -webkit-backdrop-filter: blur(24px) saturate(165%);
+      box-shadow:
+        var(--shadow-dock),
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+      position: relative;
+    }
+
+    .glass-surface::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.58) 0%,
+        rgba(255, 255, 255, 0.14) 36%,
+        rgba(255, 255, 255, 0.06) 66%,
+        rgba(255, 255, 255, 0.32) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+    }
+
+    .tab-pill {
+      flex: 1;
+      min-width: 0;
+      height: 64px;
+      padding: 6px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .tab-btn {
+      position: relative;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      height: 52px;
+      flex: 1;
+      min-width: 0;
+      border-radius: 999px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 0 8px;
+      transition:
+        flex 0.36s var(--spring),
+        background 0.28s ease,
+        color 0.22s ease,
+        box-shadow 0.28s ease,
+        transform 0.16s ease;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover:not(.active) {
+      color: rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .tab-btn:active {
+      transform: scale(0.95);
+    }
+
+    .tab-btn svg {
+      width: 21px;
+      height: 21px;
+      flex-shrink: 0;
+    }
+
+    .tab-btn .icon-filled {
+      display: none;
+    }
+
+    .tab-btn .tab-label {
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      line-height: 1;
+      transition: font-size 0.24s var(--spring), font-weight 0.24s ease;
+    }
+
+    .tab-btn.active {
+      flex: 1.55;
+      flex-direction: row;
+      gap: 7px;
+      padding: 0 14px;
+      color: #ffffff;
+      background: var(--glass-pill-fill);
+      box-shadow:
+        0 6px 18px rgba(0, 0, 0, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.55),
+        inset 0 0 16px rgba(255, 255, 255, 0.08);
+    }
+
+    .tab-btn.active .icon-outline {
+      display: none;
+    }
+
+    .tab-btn.active .icon-filled {
+      display: block;
+    }
+
+    .tab-btn.active .tab-label {
+      font-size: 13.5px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .search-fab {
+      width: 64px;
+      height: 64px;
+      flex-shrink: 0;
+      border: none;
+      border-radius: 50%;
+      color: #ffffff;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: transform 0.22s var(--spring), box-shadow 0.28s ease, background 0.25s ease;
+    }
+
+    .search-fab svg {
+      width: 24px;
+      height: 24px;
+    }
+
+    .search-fab:hover {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.1) 100%);
+    }
+
+    .search-fab:active {
+      transform: scale(0.92);
+    }
+
+    .search-fab.open {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 100%);
+      box-shadow:
+        0 0 26px rgba(255, 255, 255, 0.22),
+        var(--shadow-dock),
+        inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    }
+
+    @media (max-width: 400px) {
+      .dock-wrapper {
+        gap: 8px;
+      }
+      .tab-pill {
+        height: 58px;
+        padding: 5px;
+      }
+      .tab-btn {
+        height: 48px;
+        padding: 0 5px;
+      }
+      .tab-btn.active {
+        flex: 1.45;
+        padding: 0 10px;
+      }
+      .tab-btn .tab-label {
+        font-size: 9.5px;
+      }
+      .tab-btn.active .tab-label {
+        font-size: 12.5px;
+      }
+      .search-fab {
+        width: 58px;
+        height: 58px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="dock-container">
+    <div class="search-sheet" id="searchSheet" role="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.85;flex-shrink:0"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="text" id="searchInput" placeholder="Search..." autocomplete="off" />
+      <button type="button" class="search-close" id="searchClose" aria-label="Close search">&times;</button>
+    </div>
+
+    <nav class="dock-wrapper" aria-label="Bottom Navigation">
+      <div class="tab-pill glass-surface" role="tablist">
+        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="home">
+          <svg class="icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/>
+          </svg>
+          <svg class="icon-filled" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2.4 2.7 10.1a1 1 0 0 0 .64 1.77H4v8.13A1.5 1.5 0 0 0 5.5 21.5h4.25v-5.75a.75.75 0 0 1 .75-.75h3a.75.75 0 0 1 .75.75v5.75h4.25a1.5 1.5 0 0 0 1.5-1.5v-8.13h.66a1 1 0 0 0 .64-1.77L12 2.4z"/>
+          </svg>
+          <span class="tab-label">Home</span>
+        </button>
+
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="telegram">
+          <svg class="icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.5 19H7a4.5 4.5 0 0 1-.8-8.93A5.5 5.5 0 0 1 16.9 9a4 4 0 0 1 .6 10z"/>
+          </svg>
+          <svg class="icon-filled" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M17.5 20H7a5.5 5.5 0 0 1-1.36-10.83A6.5 6.5 0 0 1 17.8 8.05 5 5 0 0 1 17.5 20z"/>
+          </svg>
+          <span class="tab-label">Telegram</span>
+        </button>
+
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="library">
+          <svg class="icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5z"/>
+          </svg>
+          <svg class="icon-filled" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M7.5 2h9A2.5 2.5 0 0 1 19 4.5V21a.8.8 0 0 1-1.24.67L12 17.83l-5.76 3.84A.8.8 0 0 1 5 21V4.5A2.5 2.5 0 0 1 7.5 2z"/>
+          </svg>
+          <span class="tab-label">Library</span>
+        </button>
+
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="settings">
+          <svg class="icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <svg class="icon-filled" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z"/>
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M10.1 2.5a1.5 1.5 0 0 1 1.5-1.5h.8a1.5 1.5 0 0 1 1.5 1.5v.82c0 .67.44 1.26 1.09 1.45.65.19 1.35-.03 1.77-.56l.5-.62a1.5 1.5 0 0 1 2.1-.22l.62.5a1.5 1.5 0 0 1 .22 2.1l-.5.62c-.42.52-.45 1.25-.07 1.81.38.55 1.08.81 1.72.64l.78-.21a1.5 1.5 0 0 1 1.84 1.06l.21.77a1.5 1.5 0 0 1-1.06 1.84l-.78.21c-.64.17-1.12.71-1.2 1.37-.08.66.24 1.31.82 1.66l.68.42a1.5 1.5 0 0 1 .5 2.06l-.42.68a1.5 1.5 0 0 1-2.06.5l-.68-.42a1.54 1.54 0 0 0-1.85.17 1.54 1.54 0 0 0-.42 1.81l.32.74a1.5 1.5 0 0 1-.79 1.97l-.73.32a1.5 1.5 0 0 1-1.97-.79l-.32-.74a1.54 1.54 0 0 0-1.41-.92c-.62 0-1.18.37-1.41.92l-.32.74a1.5 1.5 0 0 1-1.97.79l-.73-.32a1.5 1.5 0 0 1-.79-1.97l.32-.74c.26-.6.08-1.31-.42-1.81a1.54 1.54 0 0 0-1.85-.17l-.68.42a1.5 1.5 0 0 1-2.06-.5l-.42-.68a1.5 1.5 0 0 1 .5-2.06l.68-.42c.58-.35.9-1 .82-1.66-.08-.66-.56-1.2-1.2-1.37l-.78-.21a1.5 1.5 0 0 1-1.06-1.84l.21-.77a1.5 1.5 0 0 1 1.84-1.06l.78.21c.64.17 1.34-.09 1.72-.64.38-.56.35-1.29-.07-1.81l-.5-.62a1.5 1.5 0 0 1 .22-2.1l.62-.5a1.5 1.5 0 0 1 2.1.22l.5.62c.42.53 1.12.75 1.77.56.65-.19 1.09-.78 1.09-1.45V2.5zM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/>
+          </svg>
+          <span class="tab-label">Settings</span>
+        </button>
+      </div>
+
+      <button type="button" class="search-fab glass-surface" id="searchFab" aria-label="Search" aria-expanded="false" aria-controls="searchSheet">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-3.5-3.5"/>
+        </svg>
+      </button>
+    </nav>
+  </div>
+
+  <script>
+    const tabBtns = document.querySelectorAll(".tab-btn");
+    const searchFab = document.getElementById("searchFab");
+    const searchSheet = document.getElementById("searchSheet");
+    const searchInput = document.getElementById("searchInput");
+    const searchClose = document.getElementById("searchClose");
+
+    function closeSearch() {
+      searchSheet.classList.remove("open");
+      searchFab.classList.remove("open");
+      searchFab.setAttribute("aria-expanded", "false");
+    }
+
+    tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabBtns.forEach((b) => {
+          const isActive = b === btn;
+          b.classList.toggle("active", isActive);
+          b.setAttribute("aria-selected", String(isActive));
+        });
+        closeSearch();
+      });
+    });
+
+    searchFab.addEventListener("click", () => {
+      const opening = !searchSheet.classList.contains("open");
+      searchSheet.classList.toggle("open", opening);
+      searchFab.classList.toggle("open", opening);
+      searchFab.setAttribute("aria-expanded", String(opening));
+      if (opening) setTimeout(() => searchInput.focus(), 140);
+    });
+
+    searchClose.addEventListener("click", closeSearch);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeSearch();
+    });
+  </script>
+</body>
+</html>

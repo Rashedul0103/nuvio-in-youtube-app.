@@ -123,6 +123,24 @@ public final class UiIcons {
                         12f + (float) Math.cos(a) * 9.4f, 12f + (float) Math.sin(a) * 9.4f, p);
                 }
                 break;
+            case "settings_fill": {
+                Path gear = new Path();
+                gear.setFillType(Path.FillType.EVEN_ODD);
+                gear.addCircle(12f, 12f, 7.2f, Path.Direction.CW);
+                gear.addCircle(12f, 12f, 3.1f, Path.Direction.CW);
+                p.setStyle(Paint.Style.FILL);
+                c.drawPath(gear, p);
+                p.setStyle(Paint.Style.STROKE);
+                float oldW = p.getStrokeWidth();
+                p.setStrokeWidth(3.0f);
+                for (int i = 0; i < 8; i++) {
+                    double a = i * Math.PI / 4.0;
+                    c.drawLine(12f + (float) Math.cos(a) * 6.5f, 12f + (float) Math.sin(a) * 6.5f,
+                        12f + (float) Math.cos(a) * 9.4f, 12f + (float) Math.sin(a) * 9.4f, p);
+                }
+                p.setStrokeWidth(oldW);
+                break;
+            }
             case "palette":
                 c.drawCircle(12f, 12f, 8.5f, p);
                 dot(c, p, 8.3f, 10f, 1.4f);
@@ -145,6 +163,16 @@ public final class UiIcons {
                 cloud.cubicTo(22.5f, 10f, 22.5f, 18.5f, 17f, 18.5f);
                 cloud.close();
                 c.drawPath(cloud, p);
+                break;
+            }
+            case "cloud_fill": {
+                Path cloud = new Path();
+                cloud.moveTo(7f, 18.5f);
+                cloud.cubicTo(2f, 18.5f, 2f, 11f, 6.8f, 10.8f);
+                cloud.cubicTo(7.5f, 4.5f, 16f, 4.5f, 17.2f, 10.3f);
+                cloud.cubicTo(22.5f, 10f, 22.5f, 18.5f, 17f, 18.5f);
+                cloud.close();
+                fill(c, p, cloud);
                 break;
             }
             case "play_circle":

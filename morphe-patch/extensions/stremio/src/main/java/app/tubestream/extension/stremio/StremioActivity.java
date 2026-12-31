@@ -12,15 +12,18 @@ import android.database.Cursor;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.view.animation.PathInterpolator;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -247,6 +250,19 @@ public final class StremioActivity extends Activity {
     private LinearLayout bodyContainer;
     private TextView headerTitle;
     private LinearLayout bottomNav;
+    private LinearLayout navDockContainer;
+    private LinearLayout navSearchPill;
+    private EditText navSearchInput;
+    private ImageView navSearchIcon;
+    private TextView navSearchClose;
+    private LinearLayout navTabPill;
+    private FrameLayout navSearchFab;
+    private ImageView navSearchFabIcon;
+    private boolean navSearchOpen = false;
+    private boolean navHiddenByScroll = false;
+    private int lastNavScrollY = 0;
+    private boolean navSearchSuppressWatcher = false;
+    private Runnable navSearchDebounceRunnable = null;
     private FrameLayout ptrIndicator;
     private ImageView ptrArrow;
     private ProgressBar ptrSpinner;
@@ -528,12 +544,13 @@ public final class StremioActivity extends Activity {
                 maybeAppendMoreHomeCatalogs();
                 maybeLoadMoreRowPage();
                 updateHomeChrome();
+                updateNavDockOnScroll(sy);
             });
             scroll.setFillViewport(true);
             bodyContainer = new LinearLayout(this);
             bodyContainer.setOrientation(LinearLayout.VERTICAL);
             int sidePad = dp(isExpandedTablet() ? 28 : (isTabletWidth() ? 20 : 12));
-            bodyContainer.setPadding(sidePad, dp(10), sidePad, dp(22));
+            bodyContainer.setPadding(sidePad, dp(10), sidePad, navBodyBottomPadPx(false));
             bodyContainer.setClipToPadding(false);
             scroll.addView(bodyContainer);
             pullWrapper.addView(scroll, new FrameLayout.LayoutParams(
@@ -612,14 +629,10 @@ public final class StremioActivity extends Activity {
             ), new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
             homeBack.setVisibility(View.GONE);
             pullWrapper.addView(homeBack, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.START));
+            pullWrapper.setClipChildren(false);
+            pullWrapper.setClipToPadding(false);
+            buildFloatingNavDock(pullWrapper);
             root.addView(pullWrapper, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-            root.addView(divider());
-            bottomNav = new LinearLayout(this);
-            bottomNav.setOrientation(LinearLayout.HORIZONTAL);
-            bottomNav.setBackgroundColor(bgColor);
-            bottomNav.setPadding(dp(4), dp(2), dp(4), dp(4));
-            root.addView(bottomNav);
 
             setContentView(root);
             renderBottomNav();
@@ -658,7 +671,7 @@ public final class StremioActivity extends Activity {
         super.onConfigurationChanged(newConfig);
         if (bodyContainer != null) {
             int sidePad = dp(isExpandedTablet() ? 28 : (isTabletWidth() ? 20 : 12));
-            bodyContainer.setPadding(sidePad, dp(10), sidePad, dp(22));
+            bodyContainer.setPadding(sidePad, dp(10), sidePad, navBodyBottomPadPx(activeDetails != null));
         }
         if (!isFinishing() && !isDestroyed()) {
             View focused = getCurrentFocus();
@@ -736,6 +749,10 @@ public final class StremioActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (navSearchOpen) {
+            setNavSearchOpen(false);
+            return;
+        }
         if (instantPlayOverlay != null) {
             cancelInstantPlay();
             return;
@@ -1170,12 +1187,16 @@ public final class StremioActivity extends Activity {
                 pendingSearchRunnable = null;
             }
         }
+        if (!"search".equals(tab) && navSearchOpen) {
+            setNavSearchOpen(false, false);
+        }
         activeTab = tab;
         cancelActiveDetailsRequests();
         activeDetails = null;
         activeAddonCollection = null;
         activeRowPage = null;
         settingsPage = null;
+        setNavDockHidden(false);
         if (!"library".equals(tab)) {
             main.removeCallbacks(downloadsPollRunnable);
         }
@@ -1185,66 +1206,584 @@ public final class StremioActivity extends Activity {
         renderActiveTab();
     }
 
-    // Bottom bar: Home · Search · Library · Settings
-    private void renderBottomNav() {
-        bottomNav.removeAllViews();
-        bottomNav.setBackgroundColor(bgColor);
-        String[][] tabs = {
-            {"home", "Home", "home", "home_fill"},
-            {"search", "Search", "search", "search"},
-            {"telegram", "Telegram", "cloud", "cloud"},
-            {"library", "Library", "bookmark", "bookmark_fill"},
-            {"settings", "Settings", "settings", "settings"}
+    private int navDockHeightPx() {
+        return dp(libraryStore.getNavNarrow() ? 52 : 62);
+    }
+
+    private int navDockBottomMarginPx() {
+        return dp(libraryStore.getNavNarrow() ? 10 : 12);
+    }
+
+    private int navBodyBottomPadPx(boolean isDetails) {
+        return navDockHeightPx() + navDockBottomMarginPx() + dp(isDetails ? 22 : 20);
+    }
+
+    private void updateNavOverlayInsets() {
+        int dockClearance = navDockHeightPx() + navDockBottomMarginPx();
+        if (sourceButton != null && sourceButton.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sourceButton.getLayoutParams();
+            int target = dockClearance + dp(10);
+            if (lp.bottomMargin != target) {
+                lp.bottomMargin = target;
+                sourceButton.setLayoutParams(lp);
+            }
+        }
+        if (selectBar != null && selectBar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) selectBar.getLayoutParams();
+            int target = dockClearance + dp(8);
+            if (lp.bottomMargin != target) {
+                lp.bottomMargin = target;
+                selectBar.setLayoutParams(lp);
+            }
+        }
+        if (bodyContainer != null) {
+            bodyContainer.setPadding(
+                bodyContainer.getPaddingLeft(),
+                bodyContainer.getPaddingTop(),
+                bodyContainer.getPaddingRight(),
+                navBodyBottomPadPx(activeDetails != null)
+            );
+        }
+    }
+
+    private void setNavDockHidden(boolean hidden) {
+        if (navDockContainer == null) return;
+        if (hidden && navSearchOpen) return;
+        if (navHiddenByScroll == hidden) return;
+        navHiddenByScroll = hidden;
+        int shift = hidden ? (navDockHeightPx() + navDockBottomMarginPx() + dp(28)) : 0;
+        navDockContainer.animate().cancel();
+        navDockContainer.animate()
+            .translationY(shift)
+            .alpha(hidden ? 0f : 1f)
+            .setDuration(hidden ? 220L : 260L)
+            .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+            .start();
+    }
+
+    private void updateNavDockOnScroll(int scrollY) {
+        if (!libraryStore.getNavAutoHideScroll() || navSearchOpen) {
+            lastNavScrollY = scrollY;
+            if (navHiddenByScroll) setNavDockHidden(false);
+            return;
+        }
+        int delta = scrollY - lastNavScrollY;
+        if (scrollY <= dp(16)) {
+            setNavDockHidden(false);
+            lastNavScrollY = scrollY;
+            return;
+        }
+        if (delta > dp(10)) {
+            setNavDockHidden(true);
+            lastNavScrollY = scrollY;
+        } else if (delta < -dp(8)) {
+            setNavDockHidden(false);
+            lastNavScrollY = scrollY;
+        }
+    }
+
+    private void buildFloatingNavDock(FrameLayout parent) {
+        navDockContainer = new LinearLayout(this);
+        navDockContainer.setOrientation(LinearLayout.VERTICAL);
+        navDockContainer.setGravity(Gravity.CENTER_HORIZONTAL);
+        navDockContainer.setClipChildren(false);
+        navDockContainer.setClipToPadding(false);
+
+        // Floating liquid-glass search pill directly above the dock (matches HTML mockup)
+        navSearchPill = new LinearLayout(this);
+        navSearchPill.setOrientation(LinearLayout.HORIZONTAL);
+        navSearchPill.setGravity(Gravity.CENTER_VERTICAL);
+        navSearchPill.setPadding(dp(14), dp(4), dp(8), dp(4));
+        navSearchPill.setVisibility(View.GONE);
+        navSearchPill.setAlpha(0f);
+        navSearchPill.setTranslationY(dp(10));
+        navSearchPill.setElevation(dp(12));
+
+        navSearchIcon = new ImageView(this);
+        navSearchIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        navSearchPill.addView(navSearchIcon, new LinearLayout.LayoutParams(dp(18), dp(18)));
+
+        navSearchInput = new EditText(this);
+        navSearchInput.setHint("Search movies, series...");
+        navSearchInput.setSingleLine(true);
+        navSearchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        navSearchInput.setTextSize(14f);
+        navSearchInput.setBackgroundColor(Color.TRANSPARENT);
+        navSearchInput.setPadding(dp(10), 0, dp(8), 0);
+        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        navSearchPill.addView(navSearchInput, inLp);
+
+        navSearchClose = new TextView(this);
+        navSearchClose.setText("×");
+        navSearchClose.setTextSize(17f);
+        navSearchClose.setGravity(Gravity.CENTER);
+        navSearchClose.setIncludeFontPadding(false);
+        navSearchClose.setContentDescription("Close search");
+        navSearchClose.setOnClickListener(v -> setNavSearchOpen(false));
+        navSearchPill.addView(navSearchClose, new LinearLayout.LayoutParams(dp(28), dp(28)));
+
+        navSearchInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                triggerNavSearch(navSearchInput.getText().toString().trim(), true);
+                return true;
+            }
+            return false;
+        });
+
+        navSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (navSearchSuppressWatcher || !navSearchOpen) return;
+                if (navSearchDebounceRunnable != null) {
+                    main.removeCallbacks(navSearchDebounceRunnable);
+                    navSearchDebounceRunnable = null;
+                }
+                final String q = s.toString().trim();
+                navSearchDebounceRunnable = () -> {
+                    if (!navSearchOpen) return;
+                    triggerNavSearch(q, false);
+                };
+                main.postDelayed(navSearchDebounceRunnable, 380L);
+            }
+        });
+
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        spLp.bottomMargin = dp(10);
+        navDockContainer.addView(navSearchPill, spLp);
+
+        // Main dock row: floating glass tab pill + detached circular Search FAB
+        bottomNav = new LinearLayout(this);
+        bottomNav.setOrientation(LinearLayout.HORIZONTAL);
+        bottomNav.setGravity(Gravity.CENTER_VERTICAL);
+        bottomNav.setClipChildren(false);
+        bottomNav.setClipToPadding(false);
+
+        navTabPill = new LinearLayout(this);
+        navTabPill.setOrientation(LinearLayout.HORIZONTAL);
+        navTabPill.setGravity(Gravity.CENTER_VERTICAL);
+        navTabPill.setElevation(dp(12));
+        navTabPill.setClipChildren(false);
+        bottomNav.addView(navTabPill, new LinearLayout.LayoutParams(0, navDockHeightPx(), 1f));
+
+        navSearchFab = new FrameLayout(this);
+        navSearchFab.setElevation(dp(12));
+        navSearchFab.setContentDescription("Search");
+        navSearchFab.setOnClickListener(v -> setNavSearchOpen(!navSearchOpen));
+        navSearchFabIcon = new ImageView(this);
+        navSearchFabIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        navSearchFab.addView(navSearchFabIcon, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        LinearLayout.LayoutParams fabLp = new LinearLayout.LayoutParams(navDockHeightPx(), navDockHeightPx());
+        fabLp.setMarginStart(dp(10));
+        bottomNav.addView(navSearchFab, fabLp);
+
+        navDockContainer.addView(bottomNav, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        int hMargin = dp(isTabletWidth() ? 24 : 12);
+        dockLp.setMargins(hMargin, 0, hMargin, navDockBottomMarginPx());
+        parent.addView(navDockContainer, dockLp);
+    }
+
+    private void triggerNavSearch(String q, boolean hideIme) {
+        if (navSearchDebounceRunnable != null) {
+            main.removeCallbacks(navSearchDebounceRunnable);
+            navSearchDebounceRunnable = null;
+        }
+        if (hideIme && navSearchInput != null) hideKeyboard(navSearchInput);
+        if (!q.isEmpty()) libraryStore.addRecentSearch(q);
+        boolean wasSearch = "search".equals(activeTab) && activeDetails == null
+            && activeAddonCollection == null && activeRowPage == null;
+        lastSearchQuery = q;
+        if (!wasSearch) {
+            activeTab = "search";
+            cancelActiveDetailsRequests();
+            activeDetails = null;
+            activeAddonCollection = null;
+            activeRowPage = null;
+            settingsPage = null;
+            renderBottomNav();
+        }
+        renderActiveTab();
+    }
+
+    private void setNavSearchOpen(boolean open) {
+        setNavSearchOpen(open, true);
+    }
+
+    private void setNavSearchOpen(boolean open, boolean refreshSearchView) {
+        if (navSearchPill == null || navSearchFab == null) return;
+        if (open && libraryStore.getNavHideSearch()) return;
+        if (navSearchOpen == open) return;
+        navSearchOpen = open;
+        if (navSearchDebounceRunnable != null) {
+            main.removeCallbacks(navSearchDebounceRunnable);
+            navSearchDebounceRunnable = null;
+        }
+        if (open) {
+            setNavDockHidden(false);
+            navSearchSuppressWatcher = true;
+            if (navSearchInput != null) {
+                navSearchInput.setText(lastSearchQuery);
+                navSearchInput.setSelection(lastSearchQuery.length());
+            }
+            navSearchSuppressWatcher = false;
+            navSearchPill.setVisibility(View.VISIBLE);
+            navSearchPill.animate().cancel();
+            navSearchPill.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(240L)
+                .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                .start();
+            renderBottomNav();
+            main.postDelayed(() -> {
+                if (navSearchOpen && navSearchInput != null) {
+                    navSearchInput.requestFocus();
+                    try {
+                        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                        if (imm != null) imm.showSoftInput(navSearchInput, InputMethodManager.SHOW_IMPLICIT);
+                    } catch (Throwable ignored) {}
+                }
+            }, 130L);
+        } else {
+            if (navSearchInput != null) hideKeyboard(navSearchInput);
+            navSearchPill.animate().cancel();
+            navSearchPill.animate()
+                .alpha(0f)
+                .translationY(dp(10))
+                .setDuration(180L)
+                .withEndAction(() -> {
+                    if (!navSearchOpen && navSearchPill != null) {
+                        navSearchPill.setVisibility(View.GONE);
+                    }
+                })
+                .start();
+            renderBottomNav();
+            if (refreshSearchView && "search".equals(activeTab)) {
+                renderActiveTab();
+            }
+        }
+    }
+
+    private Drawable createLiquidGlassBg(float radiusPx, boolean isActivePill, boolean isSearchOpen) {
+        boolean translucent = libraryStore.getNavTranslucent();
+        boolean blurOn = libraryStore.getNavBlur();
+        String tintMode = libraryStore.getNavTintMode();
+        String opacity = libraryStore.getNavOpacity();
+        String pillStyle = libraryStore.getNavPillStyle();
+
+        boolean useDarkGlass = "dark".equals(tintMode) || darkMode;
+        int alphaBase;
+        if (!translucent) {
+            alphaBase = 255;
+        } else if ("subtle".equals(opacity)) {
+            alphaBase = useDarkGlass ? (blurOn ? 118 : 96) : (blurOn ? 168 : 142);
+        } else if ("solid".equals(opacity)) {
+            alphaBase = useDarkGlass ? (blurOn ? 228 : 212) : (blurOn ? 236 : 222);
+        } else {
+            // balanced (default)
+            alphaBase = useDarkGlass ? (blurOn ? 182 : 162) : (blurOn ? 210 : 188);
+        }
+
+        final int topColor;
+        final int botColor;
+        final int rimStart;
+        final int rimMid;
+        final int rimEnd;
+        final int topHighlight;
+
+        if (isActivePill) {
+            if ("accent".equals(pillStyle)) {
+                int r = Color.red(accentColor);
+                int g = Color.green(accentColor);
+                int b = Color.blue(accentColor);
+                int aTop = translucent ? 232 : 255;
+                int aBot = translucent ? 196 : 255;
+                topColor = Color.argb(aTop, Math.min(255, r + 24), Math.min(255, g + 24), Math.min(255, b + 24));
+                botColor = Color.argb(aBot, Math.max(0, r - 12), Math.max(0, g - 12), Math.max(0, b - 12));
+                rimStart = Color.argb(170, 255, 255, 255);
+                rimMid = Color.argb(46, 255, 255, 255);
+                rimEnd = Color.argb(105, 255, 255, 255);
+                topHighlight = Color.argb(135, 255, 255, 255);
+            } else if (useDarkGlass) {
+                topColor = Color.argb(translucent ? 76 : 255, translucent ? 255 : 46, translucent ? 255 : 49, translucent ? 255 : 60);
+                botColor = Color.argb(translucent ? 36 : 255, translucent ? 255 : 36, translucent ? 255 : 38, translucent ? 255 : 48);
+                rimStart = Color.argb(145, 255, 255, 255);
+                rimMid = Color.argb(38, 255, 255, 255);
+                rimEnd = Color.argb(85, 255, 255, 255);
+                topHighlight = Color.argb(145, 255, 255, 255);
+            } else {
+                topColor = Color.argb(translucent ? 232 : 255, 255, 255, 255);
+                botColor = Color.argb(translucent ? 185 : 255, 240, 243, 250);
+                rimStart = Color.argb(210, 255, 255, 255);
+                rimMid = Color.argb(60, 0, 0, 0);
+                rimEnd = Color.argb(130, 255, 255, 255);
+                topHighlight = Color.argb(215, 255, 255, 255);
+            }
+        } else {
+            if (!translucent) {
+                int base = useDarkGlass ? (darkMode ? surfaceColor : Color.parseColor("#181A22")) : surfaceColor;
+                topColor = base;
+                botColor = base;
+                rimStart = useDarkGlass ? Color.argb(56, 255, 255, 255) : dividerColor;
+                rimMid = useDarkGlass ? Color.argb(30, 255, 255, 255) : dividerColor;
+                rimEnd = useDarkGlass ? Color.argb(46, 255, 255, 255) : dividerColor;
+                topHighlight = Color.TRANSPARENT;
+            } else if (useDarkGlass) {
+                int boost = isSearchOpen ? 26 : 0;
+                int topA = Math.min(242, alphaBase + (isSearchOpen ? 24 : 0));
+                int botA = Math.max(60, alphaBase - 28 + (isSearchOpen ? 18 : 0));
+                topColor = Color.argb(topA, 32 + boost, 35 + boost, 46 + boost);
+                botColor = Color.argb(botA, 16 + boost / 2, 18 + boost / 2, 26 + boost / 2);
+                rimStart = Color.argb(isSearchOpen ? 180 : 148, 255, 255, 255);
+                rimMid = Color.argb(36, 255, 255, 255);
+                rimEnd = Color.argb(92, 255, 255, 255);
+                topHighlight = Color.argb(blurOn ? 115 : 78, 255, 255, 255);
+            } else {
+                int topA = Math.min(245, alphaBase + (isSearchOpen ? 18 : 0));
+                int botA = Math.max(90, alphaBase - 22 + (isSearchOpen ? 14 : 0));
+                topColor = Color.argb(topA, 255, 255, 255);
+                botColor = Color.argb(botA, 236, 240, 248);
+                rimStart = Color.argb(210, 255, 255, 255);
+                rimMid = Color.argb(42, 15, 23, 42);
+                rimEnd = Color.argb(140, 255, 255, 255);
+                topHighlight = Color.argb(185, 255, 255, 255);
+            }
+        }
+
+        final float strokeW = dp(1);
+        return new Drawable() {
+            private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint specPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF rect = new RectF();
+
+            @Override
+            public void draw(Canvas canvas) {
+                android.graphics.Rect b = getBounds();
+                if (b.isEmpty()) return;
+                float inset = strokeW * 0.5f;
+                rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
+                float r = Math.min(radiusPx, Math.min(rect.width(), rect.height()) * 0.5f);
+
+                fillPaint.setShader(new LinearGradient(
+                    rect.left, rect.top, rect.left, rect.bottom,
+                    topColor, botColor, Shader.TileMode.CLAMP
+                ));
+                canvas.drawRoundRect(rect, r, r, fillPaint);
+
+                if (Color.alpha(topHighlight) > 0 && rect.width() > r * 1.4f) {
+                    specPaint.setStyle(Paint.Style.STROKE);
+                    specPaint.setStrokeWidth(Math.max(1f, strokeW * 0.9f));
+                    float insetH = Math.max(r * 0.55f, dp(12));
+                    specPaint.setShader(new LinearGradient(
+                        rect.left + insetH, rect.top + strokeW,
+                        rect.right - insetH, rect.top + strokeW,
+                        new int[]{Color.TRANSPARENT, topHighlight, Color.TRANSPARENT},
+                        new float[]{0f, 0.5f, 1f},
+                        Shader.TileMode.CLAMP
+                    ));
+                    canvas.drawLine(
+                        rect.left + insetH, rect.top + strokeW,
+                        rect.right - insetH, rect.top + strokeW,
+                        specPaint
+                    );
+                }
+
+                strokePaint.setStyle(Paint.Style.STROKE);
+                strokePaint.setStrokeWidth(strokeW);
+                strokePaint.setShader(new LinearGradient(
+                    rect.left, rect.top, rect.right, rect.bottom,
+                    new int[]{rimStart, rimMid, rimEnd},
+                    new float[]{0f, 0.52f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                canvas.drawRoundRect(rect, r, r, strokePaint);
+            }
+
+            @Override public void setAlpha(int alpha) {}
+            @Override public void setColorFilter(ColorFilter colorFilter) {}
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
+    }
+
+    // Floating liquid glass dock: Home · Telegram · Library · Settings + detached Search FAB
+    private void renderBottomNav() {
+        if (bottomNav == null || navTabPill == null) return;
+        boolean hideTelegram = libraryStore.getNavHideTelegram();
+        boolean hideLibrary = libraryStore.getNavHideLibrary();
+        boolean hideSearch = libraryStore.getNavHideSearch();
+        boolean narrow = libraryStore.getNavNarrow();
+        String labelMode = libraryStore.getNavLabelMode();
+        String pillStyle = libraryStore.getNavPillStyle();
+        boolean useDarkGlass = "dark".equals(libraryStore.getNavTintMode()) || darkMode;
+
+        // Redirect safely if the currently active tab gets hidden
+        if (("telegram".equals(activeTab) && hideTelegram)
+                || ("library".equals(activeTab) && hideLibrary)) {
+            activeTab = "home";
+            settingsPage = null;
+            main.post(this::renderActiveTab);
+        }
+        if (hideSearch && navSearchOpen) {
+            navSearchOpen = false;
+            if (navSearchPill != null) navSearchPill.setVisibility(View.GONE);
+        }
+
+        int dockH = navDockHeightPx();
+        int padDock = dp(narrow ? 4 : 6);
+        int innerH = dockH - padDock * 2;
+        int hMargin = dp(isTabletWidth() ? 24 : (narrow ? 10 : 12));
+        if (navDockContainer != null && navDockContainer.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams dockLp = (FrameLayout.LayoutParams) navDockContainer.getLayoutParams();
+            dockLp.setMargins(hMargin, 0, hMargin, navDockBottomMarginPx());
+            navDockContainer.setLayoutParams(dockLp);
+        }
+
+        // Restyle main tab pill
+        if (navTabPill.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams tplp = (LinearLayout.LayoutParams) navTabPill.getLayoutParams();
+            tplp.height = dockH;
+            navTabPill.setLayoutParams(tplp);
+        }
+        navTabPill.setPadding(padDock, padDock, padDock, padDock);
+        navTabPill.setBackground(createLiquidGlassBg(dockH * 0.5f, false, false));
+
+        int fgPrimary = useDarkGlass ? Color.WHITE : Color.parseColor("#11131A");
+        int fgMuted = useDarkGlass ? Color.argb(182, 226, 230, 242) : Color.argb(168, 30, 36, 52);
+        int fgActive = "accent".equals(pillStyle) ? onAccentColor : fgPrimary;
+
+        // Restyle detached Search FAB
+        if (navSearchFab != null) {
+            navSearchFab.setVisibility(hideSearch ? View.GONE : View.VISIBLE);
+            if (navSearchFab.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams fabLp = (LinearLayout.LayoutParams) navSearchFab.getLayoutParams();
+                fabLp.width = dockH;
+                fabLp.height = dockH;
+                fabLp.setMarginStart(dp(narrow ? 7 : 10));
+                navSearchFab.setLayoutParams(fabLp);
+            }
+            navSearchFab.setBackground(createLiquidGlassBg(dockH * 0.5f, false, navSearchOpen));
+            if (navSearchFabIcon != null) {
+                navSearchFabIcon.setImageDrawable(UiIcons.get("search", fgPrimary));
+            }
+        }
+
+        // Restyle floating search pill
+        if (navSearchPill != null) {
+            navSearchPill.setBackground(createLiquidGlassBg(dp(24), false, true));
+            if (navSearchIcon != null) {
+                navSearchIcon.setImageDrawable(UiIcons.get("search", useDarkGlass ? Color.argb(220, 255, 255, 255) : fgPrimary));
+            }
+            if (navSearchInput != null) {
+                navSearchInput.setTextColor(fgPrimary);
+                navSearchInput.setHintTextColor(useDarkGlass ? Color.argb(145, 235, 238, 250) : Color.argb(135, 30, 36, 52));
+            }
+            if (navSearchClose != null) {
+                navSearchClose.setTextColor(fgPrimary);
+                navSearchClose.setBackground(roundedBg(
+                    useDarkGlass ? Color.argb(38, 255, 255, 255) : Color.argb(24, 0, 0, 0),
+                    14, 0, 0
+                ));
+            }
+        }
+
+        // Build tab list (Home & Settings pinned visible)
+        List<String[]> tabs = new ArrayList<>();
+        tabs.add(new String[]{"home", "Home", "home", "home_fill"});
+        if (!hideTelegram) tabs.add(new String[]{"telegram", "Telegram", "cloud", "cloud_fill"});
+        if (!hideLibrary) tabs.add(new String[]{"library", "Library", "bookmark", "bookmark_fill"});
+        tabs.add(new String[]{"settings", "Settings", "settings", "settings_fill"});
+
         boolean changed = lastNavTab != null && !lastNavTab.equals(activeTab);
         lastNavTab = activeTab;
-        for (String[] tab : tabs) {
-            boolean active = tab[0].equals(activeTab);
+        navTabPill.removeAllViews();
 
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER);
-            cell.setContentDescription(tab[1]);
-            HostUiBridge.applyHostRipple(cell);
+        for (int i = 0; i < tabs.size(); i++) {
+            final String[] tab = tabs.get(i);
+            final String target = tab[0];
+            boolean active = target.equals(activeTab);
+            boolean showLabel = "show".equals(labelMode) || ("active".equals(labelMode) && active);
 
-            FrameLayout iconBox = new FrameLayout(this);
-            View pill = new View(this);
-            pill.setBackground(roundedBg(active ? accentContainerColor : Color.TRANSPARENT, 16, 0, 0));
-            iconBox.addView(pill, new FrameLayout.LayoutParams(dp(60), dp(30), Gravity.CENTER));
-            if (active && changed) {
-                pill.setScaleX(0.4f);
-                pill.animate().scaleX(1f).setDuration(220).start();
+            FrameLayout wrapper = new FrameLayout(this);
+            wrapper.setContentDescription(tab[1]);
+            wrapper.setClickable(true);
+            wrapper.setFocusable(true);
+            if (active) {
+                wrapper.setBackground(createLiquidGlassBg(innerH * 0.5f, true, false));
+                if (changed) {
+                    wrapper.setScaleX(0.9f);
+                    wrapper.setScaleY(0.94f);
+                    wrapper.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(240L)
+                        .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                        .start();
+                }
+            } else {
+                HostUiBridge.applyBoundedRipple(wrapper);
             }
+
+            LinearLayout content = new LinearLayout(this);
+            content.setGravity(Gravity.CENTER);
+            content.setOrientation(active && showLabel ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            content.setPadding(dp(active ? (narrow ? 8 : 11) : (narrow ? 3 : 5)), 0,
+                dp(active ? (narrow ? 8 : 11) : (narrow ? 3 : 5)), 0);
+
+            int iconSize = dp(narrow ? 19 : 21);
             ImageView icon = new ImageView(this);
-            icon.setImageDrawable(UiIcons.get(active ? tab[3] : tab[2], active ? onAccentContainerColor : textSecondary));
-            iconBox.addView(icon, new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
-            if ("settings".equals(tab[0]) && pendingUpdateInfo != null) {
+            icon.setImageDrawable(UiIcons.get(active ? tab[3] : tab[2], active ? fgActive : fgMuted));
+            content.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+
+            if (showLabel) {
+                TextView text = label(tab[1], active ? (narrow ? 11.5f : 12.5f) : (narrow ? 9f : 10f), active, active ? fgActive : fgMuted);
+                text.setIncludeFontPadding(false);
+                text.setSingleLine(true);
+                text.setEllipsize(TextUtils.TruncateAt.END);
+                if (active) {
+                    text.setPadding(dp(narrow ? 5 : 6), 0, 0, 0);
+                } else {
+                    text.setPadding(0, dp(2), 0, 0);
+                }
+                content.addView(text);
+            }
+
+            wrapper.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+
+            if ("settings".equals(target) && pendingUpdateInfo != null) {
                 View dot = new View(this);
                 dot.setBackground(roundedBg(accentColor, 4, 0, 0));
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP | Gravity.END);
-                dlp.setMargins(0, dp(3), dp(14), 0);
-                iconBox.addView(dot, dlp);
+                dlp.setMargins(0, dp(narrow ? 5 : 7), dp(narrow ? 8 : 11), 0);
+                wrapper.addView(dot, dlp);
             }
-            cell.addView(iconBox, new LinearLayout.LayoutParams(dp(60), dp(30)));
 
-            TextView text = label(tab[1], 11, active, active ? textPrimary : textSecondary);
-            text.setIncludeFontPadding(false);
-            text.setGravity(Gravity.CENTER_HORIZONTAL);
-            text.setSingleLine(true);
-            text.setPadding(0, dp(4), 0, 0);
-            cell.addView(text);
-
-            final String target = tab[0];
-            cell.setOnClickListener(v -> {
-                if (target.equals(activeTab) && activeDetails == null && activeAddonCollection == null && activeRowPage == null
-                        && settingsPage == null) {
-                    mainScroll.smoothScrollTo(0, 0);
+            wrapper.setOnClickListener(v -> {
+                if (target.equals(activeTab) && activeDetails == null && activeAddonCollection == null
+                        && activeRowPage == null && settingsPage == null) {
+                    if (mainScroll != null) mainScroll.smoothScrollTo(0, 0);
+                    setNavDockHidden(false);
                 } else {
                     switchTab(target);
                 }
             });
-            bottomNav.addView(cell, new LinearLayout.LayoutParams(0, dp(60), 1f));
+
+            float weight = (active && showLabel) ? (tabs.size() >= 4 ? 1.5f : 1.38f) : 1f;
+            LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, innerH, weight);
+            if (i > 0) cellLp.setMarginStart(dp(narrow ? 2 : 3));
+            navTabPill.addView(wrapper, cellLp);
         }
+
+        updateNavOverlayInsets();
     }
 
     private boolean isPullToRefreshEnabled() {
@@ -1566,7 +2105,7 @@ public final class StremioActivity extends Activity {
             immersive ? 0 : dp(12),
             immersive ? 0 : dp(10),
             immersive ? 0 : dp(12),
-            isDetails ? dp(24) : dp(22)
+            navBodyBottomPadPx(isDetails)
         );
 
         main.post(() -> {
@@ -2215,7 +2754,7 @@ public final class StremioActivity extends Activity {
         if (on) {
             topBar.setVisibility(View.GONE);
             topDivider.setVisibility(View.GONE);
-            bodyContainer.setPadding(dp(12), 0, dp(12), dp(22));
+            bodyContainer.setPadding(dp(12), 0, dp(12), navBodyBottomPadPx(false));
             getWindow().setStatusBarColor(Color.TRANSPARENT);
             decor.setSystemUiVisibility(decor.getSystemUiVisibility() | layoutFlags);
         } else {
@@ -2469,6 +3008,7 @@ public final class StremioActivity extends Activity {
         goBtn.setPadding(dp(14), 0, dp(14), 0);
         searchBar.addView(goBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
 
+        searchBar.setVisibility(navSearchOpen ? View.GONE : View.VISIBLE);
         bodyContainer.addView(searchBar);
 
         LinearLayout recentSlot = new LinearLayout(this);
@@ -4147,6 +4687,109 @@ public final class StremioActivity extends Activity {
         appCard.addView(toggleRow("Show poster year", "Display release year under each poster",
             libraryStore.getShowPosterYear(), v -> libraryStore.setShowPosterYear(v)));
         bodyContainer.addView(appCard);
+
+        bodyContainer.addView(sectionHeader("Navigation Bar"));
+        LinearLayout navCard = settingsCard();
+        navCard.addView(label("Active pill style", 13, true, textPrimary));
+        navCard.addView(spacer(6));
+        navCard.addView(segmentedRow(
+            new String[][]{{"glass", "Glass"}, {"accent", "Accent"}},
+            libraryStore.getNavPillStyle(),
+            val -> {
+                libraryStore.setNavPillStyle(val);
+                renderBottomNav();
+            }
+        ));
+        navCard.addView(spacer(10));
+        navCard.addView(divider());
+        navCard.addView(spacer(10));
+        navCard.addView(label("Glass tint", 13, true, textPrimary));
+        navCard.addView(spacer(6));
+        navCard.addView(segmentedRow(
+            new String[][]{{"auto", "Auto"}, {"dark", "Dark"}},
+            libraryStore.getNavTintMode(),
+            val -> {
+                libraryStore.setNavTintMode(val);
+                renderBottomNav();
+            }
+        ));
+        navCard.addView(spacer(10));
+        navCard.addView(divider());
+        navCard.addView(spacer(10));
+        navCard.addView(label("Frost opacity", 13, true, textPrimary));
+        navCard.addView(spacer(6));
+        navCard.addView(segmentedRow(
+            new String[][]{{"subtle", "Subtle"}, {"balanced", "Balanced"}, {"solid", "Solid"}},
+            libraryStore.getNavOpacity(),
+            val -> {
+                libraryStore.setNavOpacity(val);
+                renderBottomNav();
+            }
+        ));
+        navCard.addView(spacer(10));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Translucent navigation bar", "Floating frosted glass dock; turn off for a solid opaque bar",
+            libraryStore.getNavTranslucent(), v -> {
+                libraryStore.setNavTranslucent(v);
+                renderBottomNav();
+            }));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Backdrop blur", "Soften frost layering behind the navigation bar",
+            libraryStore.getNavBlur(), v -> {
+                libraryStore.setNavBlur(v);
+                renderBottomNav();
+            }));
+        navCard.addView(divider());
+        navCard.addView(spacer(10));
+        navCard.addView(label("Navigation bar labels", 13, true, textPrimary));
+        navCard.addView(spacer(6));
+        navCard.addView(segmentedRow(
+            new String[][]{{"show", "All"}, {"active", "Active only"}, {"hide", "Hidden"}},
+            libraryStore.getNavLabelMode(),
+            val -> {
+                libraryStore.setNavLabelMode(val);
+                renderBottomNav();
+            }
+        ));
+        navCard.addView(spacer(10));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Narrow navigation bar", "Compact dock height, spacing, and button padding",
+            libraryStore.getNavNarrow(), v -> {
+                libraryStore.setNavNarrow(v);
+                renderBottomNav();
+            }));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Auto-hide on scroll", "Slide the dock away while scrolling down and bring it back when scrolling up",
+            libraryStore.getNavAutoHideScroll(), v -> {
+                libraryStore.setNavAutoHideScroll(v);
+                if (!v) setNavDockHidden(false);
+            }));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Hide Telegram button", "Remove Telegram from the navigation bar (Home & Settings stay visible)",
+            libraryStore.getNavHideTelegram(), v -> {
+                libraryStore.setNavHideTelegram(v);
+                renderBottomNav();
+            }));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Hide Library button", "Remove Library from the navigation bar",
+            libraryStore.getNavHideLibrary(), v -> {
+                libraryStore.setNavHideLibrary(v);
+                renderBottomNav();
+            }));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Hide Search button", "Hide the detached floating Search circle",
+            libraryStore.getNavHideSearch(), v -> {
+                libraryStore.setNavHideSearch(v);
+                renderBottomNav();
+            }));
+        navCard.addView(divider());
+        navCard.addView(actionRow("Reset navigation bar", "Restore default liquid glass style and visible tabs", () -> {
+            libraryStore.resetNavBarPrefs();
+            setNavDockHidden(false);
+            renderBottomNav();
+            renderActiveTab();
+        }));
+        bodyContainer.addView(navCard);
     }
 
     private void renderHomePage() {

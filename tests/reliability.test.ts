@@ -536,6 +536,46 @@ test('all user-facing settings are exposed on Android and Web', () => {
   assert.match(preview, /Add at least 1 language above for this rule to take effect/);
   assert.match(preview, /defaultAspectMode=/);
   assert.match(preview, /onAspectModeChange=/);
+
+  // Navigation Bar liquid glass + Morphe tweaks parity
+  assert.equal(sanitizeNuvioLayout({ navPillStyle: 'accent' }, DEFAULT_NUVIO_LAYOUT).navPillStyle, 'accent');
+  assert.equal(sanitizeNuvioLayout({ navPillStyle: 'bad' as 'glass' }, DEFAULT_NUVIO_LAYOUT).navPillStyle, 'glass');
+  assert.equal(sanitizeNuvioLayout({ navTintMode: 'dark' }, DEFAULT_NUVIO_LAYOUT).navTintMode, 'dark');
+  assert.equal(sanitizeNuvioLayout({ navOpacity: 'subtle' }, DEFAULT_NUVIO_LAYOUT).navOpacity, 'subtle');
+  assert.equal(sanitizeNuvioLayout({ navLabelMode: 'active' }, DEFAULT_NUVIO_LAYOUT).navLabelMode, 'active');
+  assert.equal(sanitizeNuvioLayout({ navTranslucent: false }, DEFAULT_NUVIO_LAYOUT).navTranslucent, false);
+  assert.equal(sanitizeNuvioLayout({ navBlur: false }, DEFAULT_NUVIO_LAYOUT).navBlur, false);
+  assert.equal(sanitizeNuvioLayout({ navNarrow: true }, DEFAULT_NUVIO_LAYOUT).navNarrow, true);
+  assert.equal(sanitizeNuvioLayout({ navAutoHideScroll: true }, DEFAULT_NUVIO_LAYOUT).navAutoHideScroll, true);
+  assert.equal(sanitizeNuvioLayout({ navHideTelegram: true }, DEFAULT_NUVIO_LAYOUT).navHideTelegram, true);
+  assert.equal(sanitizeNuvioLayout({ navHideLibrary: true }, DEFAULT_NUVIO_LAYOUT).navHideLibrary, true);
+  assert.equal(sanitizeNuvioLayout({ navHideSearch: true }, DEFAULT_NUVIO_LAYOUT).navHideSearch, true);
+
+  for (const fn of [
+    'getNavPillStyle', 'getNavTintMode', 'getNavOpacity', 'getNavTranslucent',
+    'getNavBlur', 'getNavLabelMode', 'getNavNarrow', 'getNavAutoHideScroll',
+    'getNavHideTelegram', 'getNavHideLibrary', 'getNavHideSearch', 'resetNavBarPrefs',
+  ]) {
+    assert.ok(store.includes(`${fn}(`), `LibraryStore.java should define ${fn}`);
+  }
+
+  for (const label of [
+    'Active pill style',
+    'Glass tint',
+    'Frost opacity',
+    'Translucent navigation bar',
+    'Backdrop blur',
+    'Navigation bar labels',
+    'Narrow navigation bar',
+    'Auto-hide on scroll',
+    'Hide Telegram button',
+    'Hide Library button',
+    'Hide Search button',
+    'Reset navigation bar',
+  ]) {
+    assert.ok(activity.includes(label), `StremioActivity.java should expose "${label}"`);
+    assert.ok(preview.includes(label), `MobilePreview.tsx should expose "${label}"`);
+  }
 });
 
 test('dynamic TubeStream long-press shortcut uses a safe trampoline and adaptive icon', () => {

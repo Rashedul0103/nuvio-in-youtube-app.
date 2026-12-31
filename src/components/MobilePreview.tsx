@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Cloud,
   Copy,
   Download,
   Film,
@@ -111,7 +112,7 @@ interface MobilePreviewProps {
 }
 
 type HostView = 'youtube-home' | 'youtube-you' | 'stremio';
-type StremioTab = 'home' | 'search' | 'library' | 'settings';
+type StremioTab = 'home' | 'search' | 'telegram' | 'library' | 'settings';
 
 const PREVIEW_SHOWCASE_ITEMS: (StremioMetaPreview & { progressPct?: number; epLabel?: string })[] = [
   {
@@ -543,6 +544,10 @@ export function MobilePreview({
   const [showRefineMatch, setShowRefineMatch] = useState(false);
   const [hostView, setHostView] = useState<HostView>('stremio');
   const [stremioTab, setStremioTab] = useState<StremioTab>('home');
+  const [navSearchOpen, setNavSearchOpen] = useState(false);
+  const [navHiddenByScroll, setNavHiddenByScroll] = useState(false);
+  const lastNavScrollTopRef = useRef(0);
+  const floatingSearchInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Nuvio Collections state
@@ -1015,6 +1020,68 @@ export function MobilePreview({
     return copy.slice(0, 36);
   }, [addons.length, typeFilter, genreFilter, visibleCatalogRows, discoverSource, discoverSort]);
 
+  const navPillStyle = layoutPrefs.navPillStyle ?? 'glass';
+  const navTintMode = layoutPrefs.navTintMode ?? 'auto';
+  const navOpacity = layoutPrefs.navOpacity ?? 'balanced';
+  const navTranslucent = layoutPrefs.navTranslucent ?? true;
+  const navBlur = layoutPrefs.navBlur ?? true;
+  const navLabelMode = layoutPrefs.navLabelMode ?? 'show';
+  const navNarrow = layoutPrefs.navNarrow ?? false;
+  const navAutoHideScroll = layoutPrefs.navAutoHideScroll ?? false;
+  const navHideTelegram = layoutPrefs.navHideTelegram ?? false;
+  const navHideLibrary = layoutPrefs.navHideLibrary ?? false;
+  const navHideSearch = layoutPrefs.navHideSearch ?? false;
+
+  useEffect(() => {
+    if (!navSearchOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNavSearchOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navSearchOpen]);
+
+  useEffect(() => {
+    if (
+      (stremioTab === 'telegram' && navHideTelegram) ||
+      (stremioTab === 'library' && navHideLibrary)
+    ) {
+      setStremioTab('home');
+      setSettingsPage(null);
+    }
+    if (navHideSearch && navSearchOpen) {
+      setNavSearchOpen(false);
+    }
+  }, [stremioTab, navHideTelegram, navHideLibrary, navHideSearch, navSearchOpen]);
+
+  useEffect(() => {
+    if (!navAutoHideScroll || navSearchOpen) {
+      setNavHiddenByScroll(false);
+    }
+  }, [navAutoHideScroll, navSearchOpen]);
+
+  const handleBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (hostView !== 'stremio' || !navAutoHideScroll || navSearchOpen) {
+      lastNavScrollTopRef.current = e.currentTarget.scrollTop;
+      if (navHiddenByScroll) setNavHiddenByScroll(false);
+      return;
+    }
+    const y = e.currentTarget.scrollTop;
+    const delta = y - lastNavScrollTopRef.current;
+    if (y <= 16) {
+      setNavHiddenByScroll(false);
+      lastNavScrollTopRef.current = y;
+      return;
+    }
+    if (delta > 10) {
+      setNavHiddenByScroll(true);
+      lastNavScrollTopRef.current = y;
+    } else if (delta < -8) {
+      setNavHiddenByScroll(false);
+      lastNavScrollTopRef.current = y;
+    }
+  };
+
   const openSearchTab = () => {
     setHostView('stremio');
     setStremioTab('search');
@@ -1024,7 +1091,10 @@ export function MobilePreview({
     setLanguagePicker(null);
     setSelectedPreview(null);
     setStreamSheetTarget(null);
-    window.setTimeout(() => searchInputRef.current?.focus(), 60);
+    window.setTimeout(() => {
+      if (navSearchOpen) floatingSearchInputRef.current?.focus();
+      else searchInputRef.current?.focus();
+    }, 60);
   };
 
   const executeSearch = async (rawQuery: string, saveRecent = true) => {
@@ -2148,7 +2218,6 @@ export function MobilePreview({
       ? 'material'
       : layoutPrefs.hostTheme || 'youtube';
 
-  const isMaterial = effectiveTheme === 'material';
   const isDarkPreview =
     effectiveTheme === 'material'
       ? typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
@@ -2384,6 +2453,8 @@ export function MobilePreview({
                   ? 'TubeStream'
                   : stremioTab === 'search'
                   ? 'Search'
+                  : stremioTab === 'telegram'
+                  ? 'Telegram'
                   : stremioTab === 'library'
                   ? activeCollection
                     ? activeCollection.name
@@ -2424,7 +2495,10 @@ export function MobilePreview({
           onTouchMove={handlePtrTouchMove}
           onTouchEnd={handlePtrTouchEnd}
           onTouchCancel={handlePtrTouchEnd}
-          className="flex-1 overflow-y-auto thin-scrollbar min-h-0"
+          onScroll={handleBodyScroll}
+          className={`flex-1 overflow-y-auto thin-scrollbar min-h-0 ${
+            hostView === 'stremio' ? (navNarrow ? 'pb-20' : 'pb-24') : ''
+          }`}
         >
           {/* YOUTUBE HOME (Shows where the Nuvio button lives before tapping it) */}
           {hostView === 'youtube-home' && (
@@ -2830,6 +2904,7 @@ export function MobilePreview({
               {/* SEARCH & ENHANCED DISCOVER TAB */}
               {stremioTab === 'search' && (
                 <div className="p-3.5 space-y-3.5">
+                  {!navSearchOpen && (
                   <form onSubmit={runSearch} className="flex gap-2">
                     <div className="relative flex-1">
                       <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--yt-muted)]" />
@@ -2875,6 +2950,7 @@ export function MobilePreview({
                       {searchLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Go'}
                     </button>
                   </form>
+                  )}
 
                   {/* Recent searches chips */}
                   {!searchSubmitted && recentSearches.length > 0 && (
@@ -3114,6 +3190,47 @@ export function MobilePreview({
                       )}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* TELEGRAM TAB */}
+              {stremioTab === 'telegram' && (
+                <div className="p-3.5 space-y-3.5">
+                  <div className="rounded-2xl bg-[var(--yt-surface)] p-5 text-center space-y-3">
+                    <div className="mx-auto h-12 w-12 rounded-2xl bg-[var(--yt-accent-container)] text-[var(--yt-on-accent-container)] flex items-center justify-center">
+                      <Cloud className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-[15px] font-bold tracking-tight">Telegram Cloud</h3>
+                      <p className="text-xs text-[var(--yt-muted)] leading-relaxed">
+                        Connect your Telegram account or bot token inside the Android app to browse saved videos and stream them straight into TubeStream with no server.
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[var(--yt-surface-2)] px-3 py-2.5 text-left space-y-1.5 text-[11px] text-[var(--yt-muted)]">
+                      <p className="font-semibold text-[var(--yt-text)]">In-app streaming modes</p>
+                      <p>Account login scans channels retroactively and matches movies &amp; episodes automatically.</p>
+                      <p>Bot mode listens for new messages while connected (bots cannot read older channel history).</p>
+                    </div>
+                    <div className="flex items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStremioTab('settings');
+                          openSettingsPage('appearance');
+                        }}
+                        className="h-9 px-3.5 rounded-full bg-[var(--yt-accent)] text-white text-xs font-semibold hover:opacity-90 transition-opacity"
+                      >
+                        Appearance
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStremioTab('home')}
+                        className="h-9 px-3.5 rounded-full bg-[var(--yt-surface-2)] text-[var(--yt-text)] text-xs font-medium hover:opacity-90 transition-opacity"
+                      >
+                        Back to Home
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -3866,6 +3983,148 @@ export function MobilePreview({
                               setLayoutPrefs((p) => ({ ...p, showPosterYear: v }))
                             }
                           />
+                        </div>
+                      </SettingsCard>
+
+                      <SettingsSectionHeader title="Navigation Bar" />
+                      <SettingsCard className="p-3 space-y-2.5">
+                        <div className="space-y-1.5">
+                          <p className="text-[13px] font-bold">Active pill style</p>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 'glass', label: 'Glass' },
+                              { id: 'accent', label: 'Accent' },
+                            ] as const}
+                            value={navPillStyle}
+                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, navPillStyle: val }))}
+                          />
+                        </div>
+
+                        <div className="h-px bg-[var(--yt-border)]" />
+
+                        <div className="space-y-1.5">
+                          <p className="text-[13px] font-bold">Glass tint</p>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 'auto', label: 'Auto' },
+                              { id: 'dark', label: 'Dark' },
+                            ] as const}
+                            value={navTintMode}
+                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, navTintMode: val }))}
+                          />
+                        </div>
+
+                        <div className="h-px bg-[var(--yt-border)]" />
+
+                        <div className="space-y-1.5">
+                          <p className="text-[13px] font-bold">Frost opacity</p>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 'subtle', label: 'Subtle' },
+                              { id: 'balanced', label: 'Balanced' },
+                              { id: 'solid', label: 'Solid' },
+                            ] as const}
+                            value={navOpacity}
+                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, navOpacity: val }))}
+                          />
+                        </div>
+
+                        <div className="h-px bg-[var(--yt-border)]" />
+
+                        <div>
+                          <SettingsToggleRow
+                            title="Translucent navigation bar"
+                            subtitle="Floating frosted glass dock; turn off for a solid opaque bar"
+                            checked={navTranslucent}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navTranslucent: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Backdrop blur"
+                            subtitle="Soften frost layering behind the navigation bar"
+                            checked={navBlur}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navBlur: v }))}
+                          />
+                        </div>
+
+                        <div className="h-px bg-[var(--yt-border)]" />
+
+                        <div className="space-y-1.5">
+                          <p className="text-[13px] font-bold">Navigation bar labels</p>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 'show', label: 'All' },
+                              { id: 'active', label: 'Active only' },
+                              { id: 'hide', label: 'Hidden' },
+                            ] as const}
+                            value={navLabelMode}
+                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, navLabelMode: val }))}
+                          />
+                        </div>
+
+                        <div className="h-px bg-[var(--yt-border)]" />
+
+                        <div>
+                          <SettingsToggleRow
+                            title="Narrow navigation bar"
+                            subtitle="Compact dock height, spacing, and button padding"
+                            checked={navNarrow}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navNarrow: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Auto-hide on scroll"
+                            subtitle="Slide the dock away while scrolling down and bring it back when scrolling up"
+                            checked={navAutoHideScroll}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navAutoHideScroll: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Hide Telegram button"
+                            subtitle="Remove Telegram from the navigation bar (Home & Settings stay visible)"
+                            checked={navHideTelegram}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navHideTelegram: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Hide Library button"
+                            subtitle="Remove Library from the navigation bar"
+                            checked={navHideLibrary}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navHideLibrary: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Hide Search button"
+                            subtitle="Hide the detached floating Search circle"
+                            checked={navHideSearch}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navHideSearch: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLayoutPrefs((p) => ({
+                                ...p,
+                                navPillStyle: DEFAULT_NUVIO_LAYOUT.navPillStyle,
+                                navTintMode: DEFAULT_NUVIO_LAYOUT.navTintMode,
+                                navOpacity: DEFAULT_NUVIO_LAYOUT.navOpacity,
+                                navTranslucent: DEFAULT_NUVIO_LAYOUT.navTranslucent,
+                                navBlur: DEFAULT_NUVIO_LAYOUT.navBlur,
+                                navLabelMode: DEFAULT_NUVIO_LAYOUT.navLabelMode,
+                                navNarrow: DEFAULT_NUVIO_LAYOUT.navNarrow,
+                                navAutoHideScroll: DEFAULT_NUVIO_LAYOUT.navAutoHideScroll,
+                                navHideTelegram: DEFAULT_NUVIO_LAYOUT.navHideTelegram,
+                                navHideLibrary: DEFAULT_NUVIO_LAYOUT.navHideLibrary,
+                                navHideSearch: DEFAULT_NUVIO_LAYOUT.navHideSearch,
+                              }))
+                            }
+                            className="w-full py-2.5 text-left"
+                          >
+                            <p className="text-[13px] font-medium">Reset navigation bar</p>
+                            <p className="text-[11px] text-[var(--yt-muted)]">
+                              Restore default liquid glass style and visible tabs
+                            </p>
+                          </button>
                         </div>
                       </SettingsCard>
                     </>
@@ -5920,79 +6179,294 @@ export function MobilePreview({
               <span>You</span>
             </button>
           </div>
-        ) : (
-          <nav
-            aria-label="TubeStream navigation"
-            className={`${
-              isMaterial
-                ? 'h-16 bg-[var(--yt-surface)] px-2'
-                : 'h-12 border-t border-[var(--yt-border)] bg-[var(--yt-bg)] px-1'
-            } flex items-center justify-around shrink-0`}
-          >
-            {(
-              [
-                { id: 'home', label: 'Home', icon: Home },
-                { id: 'search', label: 'Search', icon: Search },
-                { id: 'library', label: 'Library', icon: Bookmark },
-                { id: 'settings', label: 'Settings', icon: Settings },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const active = stremioTab === tab.id && !selectedPreview;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    if (tab.id === 'search') {
-                      openSearchTab();
+        ) : (() => {
+          const useDarkGlass = navTintMode === 'dark' || isDarkPreview;
+          const opacityMap = useDarkGlass
+            ? navOpacity === 'subtle'
+              ? [0.42, 0.28]
+              : navOpacity === 'solid'
+              ? [0.88, 0.78]
+              : [0.68, 0.56]
+            : navOpacity === 'subtle'
+            ? [0.58, 0.42]
+            : navOpacity === 'solid'
+            ? [0.92, 0.84]
+            : [0.78, 0.66];
+
+          const glassFill = !navTranslucent
+            ? useDarkGlass
+              ? '#181a22'
+              : 'var(--yt-surface)'
+            : useDarkGlass
+            ? `linear-gradient(180deg, rgba(32, 35, 46, ${opacityMap[0]}) 0%, rgba(16, 18, 26, ${opacityMap[1]}) 100%)`
+            : `linear-gradient(180deg, rgba(255, 255, 255, ${opacityMap[0]}) 0%, rgba(236, 240, 248, ${opacityMap[1]}) 100%)`;
+
+          const activePillFill =
+            navPillStyle === 'accent'
+              ? 'var(--yt-accent)'
+              : useDarkGlass
+              ? navTranslucent
+                ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.12) 100%)'
+                : 'rgba(255, 255, 255, 0.16)'
+              : navTranslucent
+              ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(240, 243, 250, 0.76) 100%)'
+              : '#ffffff';
+
+          const glassBackdrop =
+            navTranslucent && navBlur ? 'blur(24px) saturate(165%)' : 'none';
+          const glassShadow = navTranslucent
+            ? useDarkGlass
+              ? '0 18px 36px rgba(0, 0, 0, 0.48), 0 4px 12px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(255, 255, 255, 0.08)'
+              : '0 14px 32px rgba(15, 23, 42, 0.18), 0 3px 10px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(15, 23, 42, 0.05)'
+            : '0 10px 24px rgba(0, 0, 0, 0.28)';
+          const glassBorder = navTranslucent
+            ? useDarkGlass
+              ? '1px solid rgba(255, 255, 255, 0.26)'
+              : '1px solid rgba(255, 255, 255, 0.78)'
+            : useDarkGlass
+            ? '1px solid rgba(255, 255, 255, 0.12)'
+            : '1px solid var(--yt-border)';
+
+          const dockTabs = [
+            { id: 'home' as const, label: 'Home', icon: Home },
+            ...(!navHideTelegram ? [{ id: 'telegram' as const, label: 'Telegram', icon: Cloud }] : []),
+            ...(!navHideLibrary ? [{ id: 'library' as const, label: 'Library', icon: Bookmark }] : []),
+            { id: 'settings' as const, label: 'Settings', icon: Settings },
+          ];
+
+          const dockH = navNarrow ? 50 : 60;
+          const innerH = navNarrow ? 40 : 48;
+          const fgPrimary = useDarkGlass ? '#ffffff' : '#11131a';
+          const fgMuted = useDarkGlass ? 'rgba(226, 230, 242, 0.72)' : 'rgba(30, 36, 52, 0.66)';
+          const fgActive = navPillStyle === 'accent' ? '#ffffff' : fgPrimary;
+
+          return (
+            <div
+              className="pointer-events-none absolute inset-x-2.5 bottom-2 z-30 flex flex-col items-center gap-2.5 motion-safe:transition-[transform,opacity] motion-safe:duration-300"
+              style={{
+                transform: navHiddenByScroll ? 'translateY(112%)' : 'translateY(0)',
+                opacity: navHiddenByScroll ? 0 : 1,
+                transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            >
+              {/* Floating liquid-glass Search pill directly above the dock */}
+              <div
+                role="search"
+                aria-hidden={!navSearchOpen}
+                className={`w-full rounded-full flex items-center gap-2.5 px-3.5 py-2 motion-safe:transition-[opacity,transform] motion-safe:duration-250 ${
+                  navSearchOpen
+                    ? 'pointer-events-auto opacity-100 translate-y-0 scale-100'
+                    : 'pointer-events-none opacity-0 translate-y-2.5 scale-[0.97]'
+                }`}
+                style={{
+                  background: glassFill,
+                  backdropFilter: glassBackdrop,
+                  WebkitBackdropFilter: glassBackdrop,
+                  border: glassBorder,
+                  boxShadow: glassShadow,
+                  color: fgPrimary,
+                  transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                <Search className="h-[17px] w-[17px] shrink-0 opacity-85" />
+                <input
+                  ref={floatingSearchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSearchQuery(val);
+                    if (stremioTab !== 'search') {
+                      setStremioTab('search');
+                      setSelectedPreview(null);
+                      setSettingsPage(null);
+                    }
+                    if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
+                    if (!val.trim()) {
+                      searchRequestIdRef.current += 1;
+                      setSearchLoading(false);
+                      setSearchSubmitted(false);
+                      setSearchResults([]);
+                      setSearchErrors([]);
                       return;
                     }
-                    setStremioTab(tab.id);
-                    setSettingsPage(null);
-                    setConfirmAction(null);
-                    setPendingDeleteRow(null);
-                    setLanguagePicker(null);
-                    setActiveCollectionId(null);
-                    setSelectedPreview(null);
-                    setStreamSheetTarget(null);
-                  }}
-                  className={`relative flex flex-col items-center justify-center ${
-                    isMaterial ? 'gap-1 min-w-[64px]' : 'gap-0.5 min-w-[54px]'
-                  } h-full text-[9.5px] transition-[color,transform] duration-150 active:scale-95 ${
-                    active
-                      ? isMaterial
-                        ? 'text-[var(--yt-text)] font-semibold'
-                        : 'text-[var(--yt-accent)] font-semibold'
-                      : 'text-[var(--yt-muted)] font-medium hover:text-[var(--yt-text)]'
-                  }`}
-                >
-                  {!isMaterial && (
-                    <span
-                      aria-hidden="true"
-                      className={`absolute top-0 h-[2px] rounded-full bg-[var(--yt-accent)] transition-[width,opacity] duration-150 ${
-                        active ? 'w-5 opacity-100' : 'w-0 opacity-0'
-                      }`}
-                    />
-                  )}
-                  <span
-                    className={
-                      isMaterial
-                        ? `h-7 w-14 rounded-full flex items-center justify-center transition-[background-color,color] duration-150 ${
-                            active
-                              ? 'bg-[var(--yt-accent-container)] text-[var(--yt-on-accent-container)]'
-                              : 'text-[var(--yt-muted)]'
-                          }`
-                        : 'flex items-center justify-center'
+                    if (val.trim().length >= 2) {
+                      searchDebounceRef.current = window.setTimeout(() => {
+                        executeSearch(val, false);
+                      }, 380);
                     }
-                  >
-                    <Icon className="h-[17px] w-[17px]" strokeWidth={active ? 2.4 : 1.75} />
-                  </span>
-                  <span className="leading-none whitespace-nowrap">{tab.label}</span>
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
+                      if (stremioTab !== 'search') {
+                        setStremioTab('search');
+                        setSelectedPreview(null);
+                        setSettingsPage(null);
+                      }
+                      if (searchQuery.trim()) executeSearch(searchQuery, true);
+                    }
+                  }}
+                  placeholder="Search movies, series..."
+                  className="flex-1 min-w-0 bg-transparent border-none outline-none text-[13.5px]"
+                  style={{ color: fgPrimary }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setNavSearchOpen(false)}
+                  aria-label="Close search"
+                  className="h-7 w-7 rounded-full grid place-items-center shrink-0 transition-opacity hover:opacity-80"
+                  style={{
+                    background: useDarkGlass ? 'rgba(255,255,255,0.16)' : 'rgba(15,23,42,0.1)',
+                    color: fgPrimary,
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              );
-            })}
-          </nav>
-        )}
+              </div>
+
+              {/* Dock Row: Main Pill + Detached Search FAB */}
+              <nav
+                aria-label="TubeStream navigation"
+                className="w-full flex items-center"
+                style={{ gap: navNarrow ? 7 : 10 }}
+              >
+                <div
+                  role="tablist"
+                  className="pointer-events-auto flex-1 min-w-0 rounded-full flex items-center justify-between"
+                  style={{
+                    height: dockH,
+                    padding: navNarrow ? 5 : 6,
+                    gap: navNarrow ? 2 : 3,
+                    background: glassFill,
+                    backdropFilter: glassBackdrop,
+                    WebkitBackdropFilter: glassBackdrop,
+                    border: glassBorder,
+                    boxShadow: glassShadow,
+                  }}
+                >
+                  {dockTabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = stremioTab === tab.id && !selectedPreview;
+                    const showLabel =
+                      navLabelMode === 'show' || (navLabelMode === 'active' && active);
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          if (
+                            active &&
+                            !settingsPage &&
+                            !activeCollectionId &&
+                            bodyScrollRef.current
+                          ) {
+                            bodyScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+                            setNavHiddenByScroll(false);
+                            return;
+                          }
+                          setNavSearchOpen(false);
+                          setNavHiddenByScroll(false);
+                          setStremioTab(tab.id);
+                          setSettingsPage(null);
+                          setConfirmAction(null);
+                          setPendingDeleteRow(null);
+                          setLanguagePicker(null);
+                          setActiveCollectionId(null);
+                          setSelectedPreview(null);
+                          setStreamSheetTarget(null);
+                        }}
+                        className={`relative min-w-0 rounded-full flex items-center justify-center overflow-hidden whitespace-nowrap active:scale-95 motion-safe:transition-[flex,background,color,transform,box-shadow] motion-safe:duration-300 ${
+                          active && showLabel ? 'flex-row gap-1.5 px-3' : 'flex-col gap-0.5 px-1.5'
+                        }`}
+                        style={{
+                          height: innerH,
+                          flex: active && showLabel ? (dockTabs.length >= 4 ? 1.52 : 1.38) : 1,
+                          color: active ? fgActive : fgMuted,
+                          background: active ? activePillFill : 'transparent',
+                          boxShadow: active
+                            ? navPillStyle === 'accent'
+                              ? '0 6px 16px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35)'
+                              : useDarkGlass
+                              ? '0 6px 16px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.52), inset 0 0 14px rgba(255, 255, 255, 0.08)'
+                              : '0 4px 12px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95)'
+                            : 'none',
+                          transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                      >
+                        <Icon
+                          className="shrink-0"
+                          style={{ width: navNarrow ? 18 : 20, height: navNarrow ? 18 : 20 }}
+                          fill={active ? 'currentColor' : 'none'}
+                          strokeWidth={active ? 1.8 : 1.9}
+                        />
+                        {showLabel && (
+                          <span
+                            className="leading-none truncate"
+                            style={{
+                              fontSize: active
+                                ? navNarrow
+                                  ? 11
+                                  : 12.5
+                                : navNarrow
+                                ? 8.5
+                                : 9.5,
+                              fontWeight: active ? 650 : 500,
+                              letterSpacing: active ? '-0.01em' : '0.01em',
+                            }}
+                          >
+                            {tab.label}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {!navHideSearch && (
+                  <button
+                    type="button"
+                    aria-label="Search"
+                    aria-expanded={navSearchOpen}
+                    onClick={() => {
+                      const next = !navSearchOpen;
+                      setNavSearchOpen(next);
+                      if (next) {
+                        setNavHiddenByScroll(false);
+                        window.setTimeout(() => floatingSearchInputRef.current?.focus(), 140);
+                      }
+                    }}
+                    className="pointer-events-auto shrink-0 rounded-full grid place-items-center active:scale-92 motion-safe:transition-[transform,background,box-shadow] motion-safe:duration-200"
+                    style={{
+                      width: dockH,
+                      height: dockH,
+                      background: navSearchOpen
+                        ? useDarkGlass
+                          ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 100%)'
+                          : 'linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(240, 243, 250, 0.8) 100%)'
+                        : glassFill,
+                      backdropFilter: glassBackdrop,
+                      WebkitBackdropFilter: glassBackdrop,
+                      border: glassBorder,
+                      boxShadow: navSearchOpen
+                        ? `0 0 22px rgba(255, 255, 255, 0.22), ${glassShadow}`
+                        : glassShadow,
+                      color: fgPrimary,
+                    }}
+                  >
+                    <Search
+                      style={{ width: navNarrow ? 20 : 22, height: navNarrow ? 20 : 22 }}
+                      strokeWidth={2.2}
+                    />
+                  </button>
+                )}
+              </nav>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Android 12 Gesture Pill */}

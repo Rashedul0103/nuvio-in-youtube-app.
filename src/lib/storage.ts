@@ -100,6 +100,17 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   instantPlayLanguages: [],
   instantPlayRequireLang: false,
   instantPlayWifiOnly: false,
+  navPillStyle: 'glass',
+  navTintMode: 'auto',
+  navOpacity: 'balanced',
+  navTranslucent: true,
+  navBlur: true,
+  navLabelMode: 'show',
+  navNarrow: false,
+  navAutoHideScroll: false,
+  navHideTelegram: false,
+  navHideLibrary: false,
+  navHideSearch: false,
 };
 
 export const DEFAULT_PATCH_CONFIG: PatchConfig = {
@@ -257,6 +268,40 @@ export function sanitizeNuvioLayout(
       saved.themeMode === 'material'
         ? saved.themeMode
         : base.themeMode,
+    navPillStyle:
+      saved.navPillStyle === 'glass' || saved.navPillStyle === 'accent'
+        ? saved.navPillStyle
+        : base.navPillStyle,
+    navTintMode:
+      saved.navTintMode === 'auto' || saved.navTintMode === 'dark'
+        ? saved.navTintMode
+        : base.navTintMode,
+    navOpacity:
+      saved.navOpacity === 'subtle' ||
+      saved.navOpacity === 'balanced' ||
+      saved.navOpacity === 'solid'
+        ? saved.navOpacity
+        : base.navOpacity,
+    navTranslucent:
+      typeof saved.navTranslucent === 'boolean' ? saved.navTranslucent : base.navTranslucent,
+    navBlur: typeof saved.navBlur === 'boolean' ? saved.navBlur : base.navBlur,
+    navLabelMode:
+      saved.navLabelMode === 'show' ||
+      saved.navLabelMode === 'active' ||
+      saved.navLabelMode === 'hide'
+        ? saved.navLabelMode
+        : base.navLabelMode,
+    navNarrow: typeof saved.navNarrow === 'boolean' ? saved.navNarrow : base.navNarrow,
+    navAutoHideScroll:
+      typeof saved.navAutoHideScroll === 'boolean'
+        ? saved.navAutoHideScroll
+        : base.navAutoHideScroll,
+    navHideTelegram:
+      typeof saved.navHideTelegram === 'boolean' ? saved.navHideTelegram : base.navHideTelegram,
+    navHideLibrary:
+      typeof saved.navHideLibrary === 'boolean' ? saved.navHideLibrary : base.navHideLibrary,
+    navHideSearch:
+      typeof saved.navHideSearch === 'boolean' ? saved.navHideSearch : base.navHideSearch,
     folderView:
       saved.folderView === 'auto' || saved.folderView === 'tabs' || saved.folderView === 'rows'
         ? saved.folderView
