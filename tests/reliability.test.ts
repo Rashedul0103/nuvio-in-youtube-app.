@@ -186,11 +186,15 @@ test('generated Android sources include configurable Instant Play rules and fall
   assert.match(activity.content, /Instant Play stream language/);
   assert.match(activity.content, /Require preferred language/);
   assert.match(activity.content, /showInstantPlayLanguagePicker\(/);
-  assert.match(activity.content, /instantPlayQualityPriority\(/);
-  assert.match(activity.content, /instantPlayLanguagePriority\(/);
+  const rules = files.find(file => file.path.endsWith('/InstantPlayRules.java'));
+  assert.ok(rules, 'InstantPlayRules.java should be generated');
+  assert.match(activity.content, /InstantPlayRules\.qualityPriority\(/);
+  assert.match(activity.content, /InstantPlayRules\.languagePriority\(/);
+  assert.match(rules.content, /static int qualityPriority\(/);
+  assert.match(rules.content, /static int languagePriority\(/);
   assert.match(activity.content, /showCustomMaxSizeDialog\(/);
   assert.match(activity.content, /sortInstantPlayCandidates\(/);
-  assert.match(activity.content, /matchesInstantPlayRules\(/);
+  assert.match(activity.content, /new InstantPlayRules\(/);
   assert.match(activity.content, /shouldInstantPlay\(/);
   assert.match(activity.content, /fallbackToDetailsFromInstantPlay\(/);
   assert.match(activity.content, /isOnUnmeteredNetwork\(/);
@@ -322,12 +326,14 @@ test('Instant Play supports auto quality bucket, priority order, and Android par
   const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
   const store = files.find((f) => f.path.endsWith('/LibraryStore.java'));
   const activity = files.find((f) => f.path.endsWith('/StremioActivity.java'));
-  assert.ok(store && activity);
+  const rules = files.find((f) => f.path.endsWith('/InstantPlayRules.java'));
+  assert.ok(store && activity && rules);
   assert.match(store.content, /"auto"/);
   assert.match(store.content, /"adaptive"\.equals\(q\)/);
   assert.match(activity.content, /\{"auto",\s*"Auto"\}/);
   assert.match(activity.content, /if \("auto"\.equals\(qKey\)\) return "Auto";/);
-  assert.match(activity.content, /lower\.contains\("auto"\)\s*\|\|\s*lower\.contains\("adaptive"\)/);
+  assert.match(rules.content, /static String qualityKey\(String q\)/);
+  assert.match(rules.content, /return "auto";/);
 });
 
 test('Android player dock exposes Quality button directly', () => {
@@ -397,7 +403,8 @@ test('Section 2 UX, branding, redaction, size-cap, and download extension fixes 
   assert.match(ext, /Menu\.CATEGORY_SECONDARY, "TubeStream"/);
 
   const activity = byName('StremioActivity.java');
-  assert.match(activity, /if \(sc\.sizeBytes <= 0\) return false;/);
+  const rules = byName('InstantPlayRules.java');
+  assert.match(rules, /if \(sc\.sizeBytes <= 0\)/);
   assert.match(activity, /probeVideoExtension\(/);
   assert.match(activity, /detectVideoExtensionFromUrl\(/);
   assert.match(activity, /import java\.net\.HttpURLConnection;/);

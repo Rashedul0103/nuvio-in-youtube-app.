@@ -178,5 +178,47 @@ export function buildAndroidExtensionSources(
       summary: 'Embedded in-process bridge syncing repo.json/plugins.json, synthesizing a virtual Stremio manifest, and caching .cs3 packages safely.',
       content: applyPackage(ANDROID_SOURCES_SNAPSHOT['CloudstreamBridge.java'], pkg),
     },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/ColorPickerView.java`,
+      language: 'java',
+      summary: 'Programmatic HSV shade square and hue strip picker view with zero XML or library dependencies.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['ColorPickerView.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/CustomColors.java`,
+      language: 'java',
+      summary: 'Custom theme hex normalization and derived surface/contrast shade helpers.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['CustomColors.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/ExternalLinks.java`,
+      language: 'java',
+      summary: 'Safe HTTP/HTTPS external browser launcher for addon web links.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['ExternalLinks.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/InstantPlayRules.java`,
+      language: 'java',
+      summary: 'Shared Instant Play quality, size, and language priority filters used by automatic selection and player fallback.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['InstantPlayRules.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/PlayerViews.java`,
+      language: 'java',
+      summary: 'Canvas-drawn player overlays without media3-ui or XML resource lookups.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['PlayerViews.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/StreamFilter.java`,
+      language: 'java',
+      summary: 'Persisted quality, language, size, CAM, HDR, HEVC, and AV1 filters for details source lists.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['StreamFilter.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/UiIcons.java`,
+      language: 'java',
+      summary: 'Programmatic 24x24 vector Drawable icon set with zero resource dependencies.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['UiIcons.java'], pkg),
+    },
   ];
 }

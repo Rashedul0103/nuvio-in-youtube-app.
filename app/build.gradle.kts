@@ -172,6 +172,10 @@ dependencies {
     // Pinned to 1.0.5: last release targeting compileSdk 36 + coroutines 1.10.2 (1.0.16+ require compileSdk 37).
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
 
+    // Prebuilt TDLib (MTProto) Android AAR for zero-host in-app Telegram streaming.
+    // arm64-v8a filter above keeps only the 64-bit native library; NextLib remains the sole FFmpeg audio fallback.
+    implementation("io.github.tdlib-android:core:0.1.7")
+
     // Google Sign-In (Credential Manager) + hidden Drive appDataFolder authorization.
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")

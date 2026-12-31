@@ -198,6 +198,11 @@ public final class AddonStore {
             || lowerCandidate.equals("tubestream://pencarimovie/manifest.json")) {
             return "tubestream://pencarimovie/manifest.json";
         }
+        if (lowerCandidate.equals("tubestream://telegram")
+            || lowerCandidate.equals("tubestream://telegram/")
+            || lowerCandidate.equals("tubestream://telegram/manifest.json")) {
+            return "tubestream://telegram/manifest.json";
+        }
         String trimmed = candidate.replaceFirst("^stremio://", "https://");
         if (trimmed.isEmpty()) return "";
         if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) return "";

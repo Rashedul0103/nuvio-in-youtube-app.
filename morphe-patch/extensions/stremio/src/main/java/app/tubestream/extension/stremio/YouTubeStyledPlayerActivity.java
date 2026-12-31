@@ -67,6 +67,7 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -457,8 +458,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         aspectMode = libraryStore.getAspectMode();
         parsePreloadedStreams(getIntent().getStringExtra("preloaded_streams_json"));
 
-        if (streamUrl == null || (!streamUrl.startsWith("https://") && !streamUrl.startsWith("http://"))) {
-            Toast.makeText(this, "Only direct HTTP/HTTPS streams are supported.", Toast.LENGTH_LONG).show();
+        if (streamUrl == null || (!streamUrl.startsWith("https://") && !streamUrl.startsWith("http://") && !streamUrl.startsWith("tg://stream/"))) {
+            Toast.makeText(this, "Only direct HTTP/HTTPS or Telegram streams are supported.", Toast.LENGTH_LONG).show();
             finish();
             return;
         }
@@ -753,13 +754,23 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 .build();
 
             // Fall back to another decoder when the device's first choice can't handle the video
+            DataSource.Factory dataSourceFactory = new ResolvingDataSource.Factory(httpFactory,
+                // The stream's private headers must not reach the subtitle host
+                spec -> spec.uri.toString().equals(currentSubUrl)
+                    ? spec : spec.withAdditionalHeaders(streamHeaders));
+            // Route tg://stream/ directly to TDLib local files via Media3 DataSource (no SimpleCache, no loopback HTTP)
+            try {
+                dataSourceFactory = (DataSource.Factory) Class
+                    .forName("app.tubestream.extension.telegram.TelegramDataSource")
+                    .getMethod("wrapFactory", Context.class, DataSource.Factory.class)
+                    .invoke(null, this, dataSourceFactory);
+            } catch (Throwable ignored) {
+                // Built without Telegram module
+            }
             ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this,
                     createRenderersFactory())
                 .setLoadControl(loadControl)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(new ResolvingDataSource.Factory(httpFactory,
-                    // The stream's private headers must not reach the subtitle host
-                    spec -> spec.uri.toString().equals(currentSubUrl)
-                        ? spec : spec.withAdditionalHeaders(streamHeaders))));
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory));
             player = playerBuilder.build();
             player.setAudioAttributes(
                 new AudioAttributes.Builder()
@@ -867,13 +878,15 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 hideBuffering();
                 if (streamUrl != null && !streamUrl.isEmpty()) failedStreamUrls.add(streamUrl);
                 if (retryAsPlaylist(error) || retryAtLowerResolution(error)) return;
-                if (libraryStore.getAutoExternalOnError()) {
+                if (!isTelegramStream() && libraryStore.getAutoExternalOnError()) {
                     Toast.makeText(YouTubeStyledPlayerActivity.this, "Playback failed — opening in external player...", Toast.LENGTH_SHORT).show();
                     if (openInExternalPlayer()) return;
                 }
                 String srcName = (streamAddon != null && !streamAddon.isEmpty()) ? streamAddon : "This source";
-                String message = srcName + " didn't play (" + error.getErrorCodeName()
-                    + "). Tap Sources to pick a working link, Retry, or open in VLC, MX Player, or mpv.";
+                String message = isTelegramStream()
+                    ? (srcName + " didn't play (" + error.getErrorCodeName() + "). Check your Telegram connection or try Retry.")
+                    : (srcName + " didn't play (" + error.getErrorCodeName()
+                        + "). Tap Sources to pick a working link, Retry, or open in VLC, MX Player, or mpv.");
                 if (!tryAnotherSource(message)) showErrorOverlay(message);
             }
 
@@ -1377,16 +1390,18 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         sourcesLp.setMargins(0, 0, dp(4), 0);
         btnRow.addView(sourcesBtn, sourcesLp);
 
-        Button extBtn = new Button(this);
-        extBtn.setText("External");
-        extBtn.setAllCaps(false);
-        extBtn.setTextSize(12f);
-        extBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        extBtn.setTextColor(NUVIO_INK);
-        extBtn.setBackground(pillBg(Color.WHITE, 10));
-        extBtn.setPadding(dp(10), 0, dp(10), 0);
-        extBtn.setOnClickListener(v -> openInExternalPlayer());
-        btnRow.addView(extBtn, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        if (!isTelegramStream()) {
+            Button extBtn = new Button(this);
+            extBtn.setText("External");
+            extBtn.setAllCaps(false);
+            extBtn.setTextSize(12f);
+            extBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            extBtn.setTextColor(NUVIO_INK);
+            extBtn.setBackground(pillBg(Color.WHITE, 10));
+            extBtn.setPadding(dp(10), 0, dp(10), 0);
+            extBtn.setOnClickListener(v -> openInExternalPlayer());
+            btnRow.addView(extBtn, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        }
 
         card.addView(btnRow);
         int maxCardW = Math.min(dp(420), Math.max(dp(300), getResources().getDisplayMetrics().widthPixels - dp(32)));
@@ -2566,7 +2581,23 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         }
     }
 
+    private boolean isTelegramStream() {
+        return streamUrl != null && streamUrl.startsWith("tg://stream/");
+    }
+
+    private void cancelTelegramDownload() {
+        if (!isTelegramStream()) return;
+        try {
+            Class.forName("app.tubestream.extension.telegram.TelegramDataSource")
+                .getMethod("cancelActiveStream", String.class)
+                .invoke(null, streamUrl);
+        } catch (Throwable ignored) {
+            // Built without Telegram module
+        }
+    }
+
     private boolean openInExternalPlayer() {
+        if (isTelegramStream()) return false;
         if (streamUrl == null || (!streamUrl.startsWith("https://") && !streamUrl.startsWith("http://"))) return false;
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW);
@@ -2635,7 +2666,9 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         menu.add(new Choice("Video quality", null, "›", false, false, () -> openQualityMenu(this::openSettingsMenu)));
         menu.add(new Choice("Playback speed", null, formatSpeed(speed), false, false, this::openSpeedMenu));
         menu.add(new Choice("Aspect ratio", null, ASPECT_NAMES[aspectMode], false, false, this::openAspectMenu));
-        menu.add(new Choice("Open in external player", "VLC, MX Player, mpv", "↗", false, true, this::openInExternalPlayer));
+        if (!isTelegramStream()) {
+            menu.add(new Choice("Open in external player", "VLC, MX Player, mpv", "↗", false, true, this::openInExternalPlayer));
+        }
         openDrawer("Settings", menu);
     }
 
@@ -3902,6 +3935,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         main.removeCallbacks(nextCountdownTick);
         inForeground = false;
         if (player != null) player.pause();
+        cancelTelegramDownload();
         if (mediaSession != null) mediaSession.setActive(false);
         if (pipExitPending) finish();
     }
@@ -3957,6 +3991,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         } catch (Throwable ignored) {}
         saveCurrentPosition();
         scrobblePlayback("stop", -1.0);
+        cancelTelegramDownload();
         if (pipReceiverOn) {
             pipReceiverOn = false;
             try { unregisterReceiver(pipReceiver); } catch (Throwable ignored) {}

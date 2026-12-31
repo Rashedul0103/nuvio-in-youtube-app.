@@ -209,6 +209,9 @@ public final class StremioClient {
         if (isPencariManifestUrl(normalized)) {
             return Result.ok(pencariBuildManifest(appContext));
         }
+        if (isTelegramManifestUrl(normalized)) {
+            return Result.ok(telegramBuildManifest(appContext));
+        }
         if (normalized.isEmpty()) return Result.fail("Invalid HTTP/HTTPS or stremio:// manifest link.");
         // Built from the installed extension, so never served from the cache
         if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(normalized)) return getJson(normalized);
@@ -226,6 +229,9 @@ public final class StremioClient {
         }
         if (isPencariManifestUrl(normalized)) {
             return pencariBuildManifest(appContext);
+        }
+        if (isTelegramManifestUrl(normalized)) {
+            return telegramBuildManifest(appContext);
         }
         if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(normalized)) return getJson(normalized).data;
         return normalized.isEmpty() ? null : peek(normalized);
@@ -264,6 +270,9 @@ public final class StremioClient {
         if (isPencariManifestUrl(normalized)) {
             return Result.ok(pencariBuildManifest(appContext));
         }
+        if (isTelegramManifestUrl(normalized)) {
+            return Result.ok(telegramBuildManifest(appContext));
+        }
         if (normalized.isEmpty()) return Result.fail("Invalid manifest URL.");
         return getJson(normalized);
     }
@@ -286,6 +295,13 @@ public final class StremioClient {
                 new Object[]{appContext, type, catalogId, genre, search},
                 PENCARI_EXCLUDED_MSG
             );
+        }
+        if (isTelegramManifestUrl(baseUrl)) {
+            try {
+                return Result.ok(new JSONObject().put("metas", new JSONArray()));
+            } catch (Throwable ignored) {
+                return Result.ok(new JSONObject());
+            }
         }
         try {
             StringBuilder extra = new StringBuilder();
@@ -545,6 +561,9 @@ public final class StremioClient {
                 PENCARI_EXCLUDED_MSG
             );
         }
+        if (isTelegramManifestUrl(baseUrl)) {
+            return telegramFetchStreamsBatch(appContext, type, videoId);
+        }
         try {
             String encodedType = encodeSegment(type);
             // A colon is legal in a path, and some addons do not decode "%3A" in episode ids
@@ -641,6 +660,9 @@ public final class StremioClient {
         if (isPencariManifestUrl(baseUrl)) {
             return fetchHttpStreams(baseUrl, addonName, type, videoId);
         }
+        if (isTelegramManifestUrl(baseUrl)) {
+            return fetchHttpStreams(baseUrl, addonName, type, videoId);
+        }
         long startedMs = System.currentTimeMillis();
         Result<StreamBatch> first = fetchHttpStreams(baseUrl, addonName, type, videoId);
         boolean answered = first.data != null
@@ -709,6 +731,9 @@ public final class StremioClient {
                 PENCARI_EXCLUDED_MSG
             );
             return res.data != null ? res : Result.ok(new ArrayList<>());
+        }
+        if (isTelegramManifestUrl(baseUrl)) {
+            return Result.ok(new ArrayList<>());
         }
         try {
             String encodedType = encodeSegment(type);
@@ -1242,5 +1267,61 @@ public final class StremioClient {
             return Result.fail("PencariMovie request failed.");
         }
         return Result.fail(fallbackMsg);
+    }
+
+    // ==================== OPTIONAL TELEGRAM REFLECTION BRIDGE ====================
+    private static final String TELEGRAM_CLASS = "app.tubestream.extension.telegram.TelegramModule";
+    private static final String TELEGRAM_MANIFEST_URL = "tubestream://telegram/manifest.json";
+
+    private static boolean isTelegramManifestUrl(String url) {
+        if (url == null) return false;
+        String clean = url.trim().toLowerCase(java.util.Locale.US);
+        return clean.equals(TELEGRAM_MANIFEST_URL)
+            || clean.equals("tubestream://telegram")
+            || clean.equals("tubestream://telegram/");
+    }
+
+    private static Class<?> loadTelegramClass() {
+        try {
+            return Class.forName(TELEGRAM_CLASS);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JSONObject telegramBuildManifest(Context ctx) {
+        Class<?> cls = loadTelegramClass();
+        if (cls != null) {
+            try {
+                Object obj = cls.getMethod("buildVirtualManifest", Context.class).invoke(null, ctx);
+                if (obj instanceof JSONObject) return (JSONObject) obj;
+            } catch (Throwable ignored) {}
+        }
+        try {
+            return new JSONObject()
+                .put("id", "app.tubestream.telegram.direct")
+                .put("version", "1.0.0")
+                .put("name", "Telegram (Direct)")
+                .put("description", "Telegram module is not included in this build.")
+                .put("types", new JSONArray())
+                .put("resources", new JSONArray())
+                .put("catalogs", new JSONArray());
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Result<StreamBatch> telegramFetchStreamsBatch(Context ctx, String type, String videoId) {
+        Class<?> cls = loadTelegramClass();
+        if (cls == null) return Result.ok(new StreamBatch());
+        try {
+            Object out = cls.getMethod("fetchStreamsBatch", Context.class, String.class, String.class)
+                .invoke(null, ctx, type, videoId);
+            if (out instanceof Result) return (Result<StreamBatch>) out;
+        } catch (Throwable ignored) {
+            return Result.ok(new StreamBatch());
+        }
+        return Result.ok(new StreamBatch());
     }
 }

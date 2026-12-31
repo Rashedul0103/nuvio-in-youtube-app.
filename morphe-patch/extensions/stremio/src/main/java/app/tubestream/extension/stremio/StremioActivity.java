@@ -1192,6 +1192,7 @@ public final class StremioActivity extends Activity {
         String[][] tabs = {
             {"home", "Home", "home", "home_fill"},
             {"search", "Search", "search", "search"},
+            {"telegram", "Telegram", "cloud", "cloud"},
             {"library", "Library", "bookmark", "bookmark_fill"},
             {"settings", "Settings", "settings", "settings"}
         };
@@ -1589,6 +1590,10 @@ public final class StremioActivity extends Activity {
             case "search":
                 headerTitle.setText("Search");
                 renderSearchTab();
+                break;
+            case "telegram":
+                headerTitle.setText("Telegram");
+                renderTelegramTab();
                 break;
             case "library":
                 headerTitle.setText("Library");
@@ -3598,6 +3603,7 @@ public final class StremioActivity extends Activity {
             case "cloudstream": return "CloudStream";
             case "nuvio_plugins": return "Plugins";
             case "pencarimovie": return "Built-in PencariMovie";
+            case "telegram": return "Telegram";
             case "account": return "Account & Backup";
             case "tracking": return "Tracking";
             case "playback": return "Playback & Player";
@@ -3658,6 +3664,7 @@ public final class StremioActivity extends Activity {
             case "cloudstream": renderCloudStreamPage(); break;
             case "nuvio_plugins": renderNuvioPluginsPage(); break;
             case "pencarimovie": renderPencariMoviePage(); break;
+            case "telegram": renderTelegramPage(); break;
             case "account": renderAccountPage(); break;
             case "tracking": renderTrackingPage(); break;
             case "playback": renderPlaybackPage(); break;
@@ -3753,6 +3760,12 @@ public final class StremioActivity extends Activity {
                 null, () -> openSettingsPage("pencarimovie")
             ));
         }
+        generalCard.addView(insetDivider(52));
+        generalCard.addView(settingsNavRow(
+            "cloud", "Telegram", "Zero-host in-app MTProto streaming (Account or Bot)",
+            telegramBadge(),
+            null, () -> openSettingsPage("telegram")
+        ));
         bodyContainer.addView(generalCard);
 
         // Group 2: Playback
@@ -6913,6 +6926,75 @@ public final class StremioActivity extends Activity {
             LinearLayout card = settingsCard();
             card.addView(label("Built-in PencariMovie excluded", 15, true, textPrimary));
             TextView msg = label("This build does not include PencariMovieModule.", 12, false, textSecondary);
+            msg.setPadding(0, dp(6), 0, 0);
+            card.addView(msg);
+            bodyContainer.addView(card, cardSpacing());
+        }
+    }
+
+    // ==================== OPTIONAL TELEGRAM REFLECTION HOOK ====================
+    private static final String TELEGRAM_MODULE_CLASS = "app.tubestream.extension.telegram.TelegramModule";
+    private static final String TELEGRAM_VIRTUAL_URL = "tubestream://telegram/manifest.json";
+
+    private String telegramBadge() {
+        try {
+            Class<?> cls = Class.forName(TELEGRAM_MODULE_CLASS);
+            Object badge = cls.getMethod("settingsBadge", Context.class).invoke(null, this);
+            return badge instanceof String ? (String) badge : "Not configured";
+        } catch (Throwable ignored) {
+            return "Unavailable";
+        }
+    }
+
+    private void renderTelegramPage() {
+        final boolean wasRegistered = addonStore.getManifestUrls().contains(TELEGRAM_VIRTUAL_URL);
+        try {
+            Class<?> cls = Class.forName(TELEGRAM_MODULE_CLASS);
+            Runnable rerender = () -> {
+                boolean nowRegistered = addonStore.getManifestUrls().contains(TELEGRAM_VIRTUAL_URL);
+                if (nowRegistered != wasRegistered) {
+                    reloadAddonsAndRender();
+                } else {
+                    renderActiveTab();
+                }
+            };
+            cls.getMethod(
+                "renderSettingsPage",
+                Activity.class,
+                LinearLayout.class,
+                int.class, int.class, int.class, int.class, int.class, int.class,
+                Runnable.class
+            ).invoke(null, this, bodyContainer, bgColor, surfaceColor, surface2Color, textPrimary, textSecondary, accentColor, rerender);
+        } catch (Throwable ignored) {
+            LinearLayout card = settingsCard();
+            card.addView(label("Telegram unavailable", 15, true, textPrimary));
+            TextView msg = label("This build does not include TelegramModule.", 12, false, textSecondary);
+            msg.setPadding(0, dp(6), 0, 0);
+            card.addView(msg);
+            bodyContainer.addView(card, cardSpacing());
+        }
+    }
+
+    private void renderTelegramTab() {
+        try {
+            Class<?> cls = Class.forName(TELEGRAM_MODULE_CLASS);
+            Runnable openSettings = () -> {
+                activeTab = "settings";
+                openSettingsPage("telegram");
+            };
+            Runnable rerender = this::renderActiveTab;
+            cls.getMethod(
+                "renderBrowseTab",
+                Activity.class,
+                LinearLayout.class,
+                int.class, int.class, int.class, int.class, int.class, int.class,
+                Runnable.class,
+                Runnable.class
+            ).invoke(null, this, bodyContainer, bgColor, surfaceColor, surface2Color, textPrimary, textSecondary, accentColor, openSettings, rerender);
+        } catch (Throwable ignored) {
+            LinearLayout card = settingsCard();
+            card.addView(label("Telegram unavailable", 15, true, textPrimary));
+            TextView msg = label("This build does not include TelegramModule.", 12, false, textSecondary);
             msg.setPadding(0, dp(6), 0, 0);
             card.addView(msg);
             bodyContainer.addView(card, cardSpacing());
@@ -11151,8 +11233,18 @@ public final class StremioActivity extends Activity {
 
     private void enqueueStreamDownload(String title, String episodeLabel, StremioClient.StreamCandidate sc) {
         String url = sc.url != null ? sc.url.trim() : "";
+        if (url.startsWith("tg://stream/")) {
+            try {
+                Class.forName(TELEGRAM_MODULE_CLASS)
+                    .getMethod("downloadStream", Context.class, String.class)
+                    .invoke(null, getApplicationContext(), url);
+            } catch (Throwable ignored) {
+                Toast.makeText(this, "Telegram download unavailable in this build.", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            Toast.makeText(this, "Only direct HTTP/HTTPS streams can be downloaded.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Only direct HTTP/HTTPS or Telegram streams can be downloaded.", Toast.LENGTH_SHORT).show();
             return;
         }
         if (isAdaptivePlaylistUrl(url)) {
