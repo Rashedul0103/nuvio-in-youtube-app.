@@ -86,7 +86,9 @@ class NuvioPluginStore private constructor(context: Context) {
      *
      * Existing repo/scraper enable toggles are preserved when refreshing the same URL.
      */
-    fun fetchAndInstallRepo(rawManifestUrl: String): RepoOperationResult {
+    @JvmOverloads
+    @Synchronized
+    fun fetchAndInstallRepo(rawManifestUrl: String, automatic: Boolean = false): RepoOperationResult {
         val manifestUrl = validateRemoteHttpsUrl(rawManifestUrl)
             ?: return RepoOperationResult(
                 ok = false,
@@ -150,7 +152,8 @@ class NuvioPluginStore private constructor(context: Context) {
             val formats = parseStringList(sObj.optJSONArray("formats"))
             val contentLanguage = parseStringList(sObj.optJSONArray("contentLanguage"))
             val logoUrl = validateRemoteHttpsUrl(sObj.optString("logo", "")).orEmpty()
-            val defaultEnabled = sObj.optBoolean("enabled", true)
+            // A scraper that appears during an automatic update stays off until the user turns it on
+            val defaultEnabled = !automatic && sObj.optBoolean("enabled", true)
             val effectiveEnabled = existingEnabledById[id] ?: defaultEnabled
 
             val prev = existingById[id]
@@ -261,7 +264,20 @@ class NuvioPluginStore private constructor(context: Context) {
         synchronized(stateLock) {
             val current = loadReposInternal().toMutableList()
             val idx = current.indexOfFirst { it.manifestUrl == manifestUrl }
-            if (idx >= 0) current[idx] = updatedRepo else current.add(updatedRepo)
+            if (idx >= 0) {
+                // Keep switches the user flipped while the download was running
+                val live = current[idx]
+                val liveEnabled = live.scrapers.associate { it.id to it.enabled }
+                current[idx] = updatedRepo.copy(
+                    enabled = live.enabled,
+                    scrapers = updatedRepo.scrapers.map { it.copy(enabled = liveEnabled[it.id] ?: it.enabled) }
+                )
+            } else if (existingRepo != null) {
+                newScrapers.forEach { deleteScriptFile(manifestUrl, it.id) }
+                return RepoOperationResult(ok = false, message = "Repository was removed.")
+            } else {
+                current.add(updatedRepo)
+            }
             saveReposInternal(current)
         }
 
@@ -280,6 +296,33 @@ class NuvioPluginStore private constructor(context: Context) {
     }
 
     fun refreshRepo(manifestUrl: String): RepoOperationResult = fetchAndInstallRepo(manifestUrl)
+
+    fun isAutoUpdateEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_UPDATE, true)
+
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_UPDATE, enabled).apply()
+    }
+
+    /**
+     * Refreshes, in the background, repos last updated more than a day ago. Repos restored from
+     * a backup and never downloaded here (lastUpdatedMs = 0) wait for a manual refresh.
+     */
+    fun refreshStaleReposInBackground() {
+        if (!hasUserConsent() || !isAutoUpdateEnabled()) return
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong(KEY_AUTO_ATTEMPT, 0L) < AUTO_RETRY_MS) return
+        val stale = getRepos().filter {
+            it.enabled && it.lastUpdatedMs > 0L && now - it.lastUpdatedMs > AUTO_UPDATE_AGE_MS
+        }
+        if (stale.isEmpty()) return
+        prefs.edit().putLong(KEY_AUTO_ATTEMPT, now).apply()
+        Thread({
+            stale.forEach { repo ->
+                runCatching { fetchAndInstallRepo(repo.manifestUrl, automatic = true) }
+                    .onFailure { Log.w(TAG, "Automatic plugin update failed", it) }
+            }
+        }, "NuvioPluginUpdate").start()
+    }
 
     fun refreshAllRepos(): List<RepoOperationResult> {
         val urls = getManifestUrls()
@@ -537,6 +580,10 @@ class NuvioPluginStore private constructor(context: Context) {
         private const val PREFS_NAME = "tubestream_nuvio_plugins_v1"
         private const val KEY_REPOS = "nuvio_repos_v1"
         private const val KEY_CONSENT = "nuvio_third_party_consent_v1"
+        private const val KEY_AUTO_UPDATE = "nuvio_auto_update"
+        private const val KEY_AUTO_ATTEMPT = "nuvio_auto_update_attempt_ms"
+        private const val AUTO_UPDATE_AGE_MS = 24L * 60L * 60L * 1000L
+        private const val AUTO_RETRY_MS = 60L * 60L * 1000L
         private const val SCRIPTS_DIR_NAME = "nuvio_scripts"
 
         private const val MAX_MANIFEST_BYTES = 512 * 1024

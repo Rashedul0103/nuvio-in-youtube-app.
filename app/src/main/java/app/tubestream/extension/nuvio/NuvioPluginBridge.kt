@@ -128,6 +128,8 @@ object NuvioPluginBridge {
             return StremioClient.Result.fail("Accept the third-party Nuvio plugin notice in Settings first.")
         }
 
+        pluginStore.refreshStaleReposInBackground()
+
         val enabledScrapers = pluginStore.getEnabledScrapers(type).filter { it.hasCachedScript }
         if (enabledScrapers.isEmpty()) {
             return StremioClient.Result.ok(StremioClient.StreamBatch())

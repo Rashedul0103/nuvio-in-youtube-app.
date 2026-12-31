@@ -6514,6 +6514,25 @@ public final class StremioActivity extends Activity {
             }
         }
 
+        LinearLayout updateCard = settingsCard();
+        updateCard.setOrientation(LinearLayout.HORIZONTAL);
+        updateCard.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout updateText = new LinearLayout(this);
+        updateText.setOrientation(LinearLayout.VERTICAL);
+        updateText.addView(label("Update plugins daily", 14, true, textPrimary));
+        updateText.addView(label("Downloads new code from each repo's author without asking. New scrapers stay off.",
+            12, false, textSecondary));
+        updateCard.addView(updateText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final boolean[] autoOn = { store.isAutoUpdateEnabled() };
+        final FrameLayout autoSwitch = buildSwitch(autoOn[0]);
+        autoSwitch.setOnClickListener(v -> {
+            autoOn[0] = !autoOn[0];
+            setSwitchChecked(autoSwitch, autoOn[0]);
+            store.setAutoUpdateEnabled(autoOn[0]);
+        });
+        updateCard.addView(autoSwitch);
+        bodyContainer.addView(updateCard, cardSpacing());
+
         // Fast stream cache controls card
         bodyContainer.addView(sectionHeader("Speed & Cache"));
         LinearLayout cacheCard = settingsCard();
@@ -10874,6 +10893,16 @@ public final class StremioActivity extends Activity {
         });
     }
 
+    private void holdLocalServer(String method, String url) {
+        try {
+            Class.forName("app.tubestream.extension.pencari.PencariMovieModule")
+                .getMethod(method, Context.class, String.class)
+                .invoke(null, getApplicationContext(), url);
+        } catch (Throwable ignored) {
+            // Built without PencariMovie
+        }
+    }
+
     private void enqueueDownload(
         DownloadManager dm,
         StremioClient.StreamCandidate sc,
@@ -10920,6 +10949,7 @@ public final class StremioActivity extends Activity {
                 req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName);
             }
             long downloadId = dm.enqueue(req);
+            holdLocalServer("holdForDownload", url);
             LibraryStore.DownloadRecord rec = new LibraryStore.DownloadRecord();
             rec.downloadId = downloadId;
             rec.fileName = fileName;

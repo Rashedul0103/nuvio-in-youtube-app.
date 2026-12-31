@@ -60,6 +60,7 @@ class NuvioJsEngine private constructor(context: Context) {
 
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeRefreshes = ConcurrentHashMap.newKeySet<String>()
+    private val stuckScrapers = ConcurrentHashMap.newKeySet<String>()
 
     /**
      * Java-friendly blocking entry point for Phase 3 virtual addon integration.
@@ -186,36 +187,49 @@ class NuvioJsEngine private constructor(context: Context) {
         if (!store.hasUserConsent()) {
             throw SecurityException("Third-party plugin consent is required.")
         }
+        val stuckKey = "${scraper.repoUrl}|${scraper.id}"
+        if (stuckKey in stuckScrapers) {
+            throw IllegalStateException("${scraper.name} is still stuck from an earlier search.")
+        }
         val script = store.getCachedScript(scraper.repoUrl, scraper.id)
             ?: throw IllegalStateException("Cached script missing for ${scraper.name}.")
 
         val normalizedType = NuvioScraper.normalizeMediaType(mediaType)
-        val httpBridge = NuvioJsHttpBridge()
-        val cheerioBridge = NuvioJsCheerioBridge()
-        val quickJs = QuickJs.create(Dispatchers.IO)
-        val logCount = java.util.concurrent.atomic.AtomicInteger(0)
+        // Run detached: a script stuck in a loop cannot be interrupted, so only the waiting is cut off
+        val job = bgScope.async {
+            val httpBridge = NuvioJsHttpBridge()
+            val cheerioBridge = NuvioJsCheerioBridge()
+            val quickJs = QuickJs.create(Dispatchers.IO)
+            val logCount = java.util.concurrent.atomic.AtomicInteger(0)
+            try {
+                quickJs.memoryLimit = SCRIPT_MEMORY_LIMIT_BYTES
+                registerHostBindings(quickJs, scraper.name, httpBridge, cheerioBridge, logCount)
+
+                val fullScript = buildString(
+                    NuvioJsBootstrap.PRELUDE.length + script.length + 1024
+                ) {
+                    append(NuvioJsBootstrap.PRELUDE)
+                    append("\n;\n")
+                    append(script)
+                    append("\n;\n")
+                    append(NuvioJsBootstrap.buildInvokeScript(tmdbId, normalizedType, season, episode))
+                }
+
+                parseStreamsJson(quickJs.evaluate<String?>(fullScript).orEmpty(), scraper)
+            } finally {
+                cheerioBridge.clear()
+                runCatching { quickJs.close() }
+            }
+        }
 
         try {
-            registerHostBindings(quickJs, scraper.name, httpBridge, cheerioBridge, logCount)
-
-            val fullScript = buildString(
-                NuvioJsBootstrap.PRELUDE.length + script.length + 1024
-            ) {
-                append(NuvioJsBootstrap.PRELUDE)
-                append("\n;\n")
-                append(script)
-                append("\n;\n")
-                append(NuvioJsBootstrap.buildInvokeScript(tmdbId, normalizedType, season, episode))
-            }
-
-            val rawJson = withTimeout(timeoutMs) {
-                quickJs.evaluate<String?>(fullScript)
-            }.orEmpty()
-
-            parseStreamsJson(rawJson, scraper)
+            withTimeout(timeoutMs) { job.await() }
         } finally {
-            cheerioBridge.clear()
-            runCatching { quickJs.close() }
+            if (!job.isCompleted) {
+                stuckScrapers.add(stuckKey)
+                job.invokeOnCompletion { stuckScrapers.remove(stuckKey) }
+                job.cancel()
+            }
         }
     }
 
@@ -256,11 +270,16 @@ class NuvioJsEngine private constructor(context: Context) {
         episode: Int
     ): Pair<List<NuvioCachedStream>, Int> = coroutineScope {
         val semaphore = Semaphore(MAX_CONCURRENT_SCRAPERS)
+        val deadline = System.currentTimeMillis() + ALL_SCRAPERS_BUDGET_MS
         val jobs = scrapers.map { scraper ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
                     try {
-                        Result.success(runScraper(scraper, tmdbId, mediaType, season, episode))
+                        val left = deadline - System.currentTimeMillis()
+                        if (left < MIN_SCRAPER_TIME_MS) throw IllegalStateException("No time left.")
+                        Result.success(
+                            runScraper(scraper, tmdbId, mediaType, season, episode, minOf(left, PER_SCRAPER_TIMEOUT_MS))
+                        )
                     } catch (t: Throwable) {
                         Log.w(TAG, "Scraper ${scraper.id} failed", t)
                         Result.failure<List<NuvioCachedStream>>(t)
@@ -497,7 +516,10 @@ class NuvioJsEngine private constructor(context: Context) {
     companion object {
         private const val TAG = "NuvioJsEngine"
         private const val PER_SCRAPER_TIMEOUT_MS = 10_000L
-        private const val TOTAL_RESOLVE_TIMEOUT_MS = 16_000L
+        private const val TOTAL_RESOLVE_TIMEOUT_MS = 40_000L
+        private const val ALL_SCRAPERS_BUDGET_MS = 20_000L
+        private const val MIN_SCRAPER_TIME_MS = 1_000L
+        private const val SCRIPT_MEMORY_LIMIT_BYTES = 64L * 1024L * 1024L
         private const val MAX_CONCURRENT_SCRAPERS = 3
         private const val MAX_STREAMS_PER_SCRAPER = 60
         private const val MAX_LOGS_PER_SCRAPE = 40

@@ -83,6 +83,7 @@ object PencariMovieModule {
 
     private const val MAX_JSON_BYTES = 5 * 1024 * 1024
     private const val STARTUP_TIMEOUT_MS = 12_000L
+    private const val EXTERNAL_PLAYER_HOLD_MS = 4L * 60L * 60L * 1000L
     private const val HEALTH_POLL_INTERVAL_MS = 250L
     private const val MAX_LOG_LINES = 30
     private const val DEFAULT_IDLE_MINUTES = 3
@@ -414,6 +415,23 @@ object PencariMovieModule {
         scheduleIdleShutdown(context.applicationContext)
     }
 
+    internal fun currentPort(): Int = if (isRunning()) activePort else 0
+
+    /** Keeps the server up while another app plays one of its links. */
+    @JvmStatic
+    fun holdForExternalPlayer(context: Context, url: String) {
+        if (isOwnUrl(url)) PencariKeepAliveService.start(context, EXTERNAL_PLAYER_HOLD_MS)
+    }
+
+    /** Keeps the server up while Android's downloader reads from it. */
+    @JvmStatic
+    fun holdForDownload(context: Context, url: String) {
+        if (isOwnUrl(url)) PencariKeepAliveService.start(context, 0L)
+    }
+
+    private fun isOwnUrl(url: String): Boolean =
+        currentPort() > 0 && url.startsWith("http://127.0.0.1:${currentPort()}/")
+
     private fun scheduleIdleShutdown(context: Context) {
         mainHandler.removeCallbacks(idleShutdownRunnable)
         val delayMs = getIdleTimeoutMinutes(context).toLong() * 60L * 1000L
@@ -715,8 +733,10 @@ object PencariMovieModule {
             card().apply {
                 addView(text("Before you enable PencariMovie", 15f, true, textPrimary))
                 val warning = text(
-                    "PencariMovie (MIT, aiskendi/pencarimovie-server) is an embedded Rust Telegram MTProto bridge bundled inside this APK. " +
-                        "It runs strictly on local loopback (127.0.0.1) only while you need streams and shuts down automatically when idle.",
+                    "PencariMovie (aiskendi/pencarimovie-server) plays videos shared on Telegram, using a server inside this app. " +
+                        "Only this phone connects to that server, but the server itself goes online: it contacts pencarimovie.com " +
+                        "to register this install and, unless you add your own token, borrows a Telegram bot from there. " +
+                        "It shuts down when idle.",
                     12.5f, false, textSecondary
                 )
                 warning.setPadding(0, dp(6), 0, dp(12))
@@ -848,7 +868,7 @@ object PencariMovieModule {
         // Optional BOT_TOKEN card
         card().apply {
             addView(text("Telegram BOT_TOKEN (optional)", 14f, true, textPrimary))
-            val savedNote = if (hasBotToken(ctx)) "A token is saved encrypted on this device." else "Leave blank to use PencariMovie's guest session."
+            val savedNote = if (hasBotToken(ctx)) "A token is saved encrypted on this device." else "Leave blank to borrow a bot from pencarimovie.com."
             val sub = text(savedNote, 12f, false, textSecondary)
             sub.setPadding(0, dp(3), 0, dp(8))
             addView(sub)

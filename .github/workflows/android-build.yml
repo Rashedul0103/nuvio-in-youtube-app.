@@ -183,7 +183,12 @@ jobs:
           set -euo pipefail
           SRC_DIR="${RUNNER_TEMP}/pencarimovie-server"
           rm -rf "${SRC_DIR}"
-          git clone --depth 1 https://github.com/aiskendi/pencarimovie-server.git "${SRC_DIR}"
+          # Pinned so a new upstream push cannot silently change what ships in the APK.
+          # To update: review the upstream changes, then replace this commit id.
+          PENCARI_COMMIT="06bfcee4d190a68ea3d1b3fe4babb23381cc7db2"
+          git init -q "${SRC_DIR}"
+          git -C "${SRC_DIR}" fetch -q --depth 1 https://github.com/aiskendi/pencarimovie-server.git "${PENCARI_COMMIT}"
+          git -C "${SRC_DIR}" checkout -q FETCH_HEAD
           echo "pencarimovie-server commit: $(git -C "${SRC_DIR}" rev-parse HEAD)"
 
           (cd "${SRC_DIR}" && cargo ndk -t arm64-v8a --platform 26 build --release --locked)

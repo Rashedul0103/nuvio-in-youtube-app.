@@ -2556,6 +2556,16 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             .build());
     }
 
+    private void holdLocalServer(String method, String url) {
+        try {
+            Class.forName("app.tubestream.extension.pencari.PencariMovieModule")
+                .getMethod(method, Context.class, String.class)
+                .invoke(null, getApplicationContext(), url);
+        } catch (Throwable ignored) {
+            // Built without PencariMovie
+        }
+    }
+
     private boolean openInExternalPlayer() {
         if (streamUrl == null || (!streamUrl.startsWith("https://") && !streamUrl.startsWith("http://"))) return false;
         try {
@@ -2579,6 +2589,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             leavingForExternal = true;
             updatePipParams();
             startActivity(Intent.createChooser(intent, "Open stream in player"));
+            holdLocalServer("holdForExternalPlayer", streamUrl);
             return true;
         } catch (Throwable t) {
             Toast.makeText(this, "No external video player installed.", Toast.LENGTH_SHORT).show();
