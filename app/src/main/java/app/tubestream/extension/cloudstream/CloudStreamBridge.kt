@@ -61,7 +61,10 @@ data class CloudStreamExtension(
     val fileHash: String?,
     val installed: Boolean,
     val enabled: Boolean,
-    val installedVersion: Int?
+    val installedVersion: Int?,
+    val tvTypes: List<String> = emptyList(),
+    val language: String = "",
+    val fileSize: Long = 0L
 )
 
 data class CloudStreamSearchResult(
@@ -876,6 +879,9 @@ object CloudStreamBridge {
                 .put("description", raw.optString("description"))
                 .put("version", raw.optInt("version", 1))
                 .put("apiVersion", raw.optInt("apiVersion", 1))
+                .put("tvTypes", raw.optJSONArray("tvTypes") ?: JSONArray())
+                .put("language", raw.optString("language"))
+                .put("fileSize", raw.optLong("fileSize", 0L))
                 .put("repositoryUrl", repoUrl)
                 .put("downloadUrl", resolveUrl(listUrl, relative))
                 .put("iconUrl", raw.optString("iconUrl").let { if (it.isBlank()) JSONObject.NULL else it })
@@ -914,7 +920,12 @@ object CloudStreamBridge {
             fileHash = entry.optString("fileHash").ifBlank { null },
             installed = isInstalled,
             enabled = installed?.optBoolean("enabled", true) ?: false,
-            installedVersion = installed?.optInt("version")
+            installedVersion = installed?.optInt("version"),
+            tvTypes = entry.optJSONArray("tvTypes")?.let { types ->
+                (0 until types.length()).map { types.optString(it) }.filter { it.isNotBlank() }
+            }.orEmpty(),
+            language = entry.optString("language").takeIf { it != "null" }.orEmpty(),
+            fileSize = entry.optLong("fileSize", 0L)
         )
     }
 
