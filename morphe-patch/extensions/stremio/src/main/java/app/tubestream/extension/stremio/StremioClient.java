@@ -142,6 +142,8 @@ public final class StremioClient {
         public final long sizeBytes;
         public final String proxyHeadersJson;
         public final String languages;
+        /** Position of the addon in the user's list; lower comes first. */
+        public int priority = Integer.MAX_VALUE;
 
         public StreamCandidate(String addonName, String title, String url, String quality, String tags, long sizeBytes, String proxyHeadersJson) {
             this(addonName, title, url, quality, tags, sizeBytes, proxyHeadersJson, "");
@@ -547,6 +549,17 @@ public final class StremioClient {
     }
 
     public Result<StreamBatch> fetchHttpStreams(String baseUrl, String addonName, String type, String videoId) {
+        Result<StreamBatch> result = requestHttpStreams(baseUrl, addonName, type, videoId);
+        if (result != null && result.data != null && appContext != null) {
+            int index = AddonStore.getInstance(appContext).getManifestUrls().indexOf(baseUrl);
+            if (index >= 0) {
+                for (StreamCandidate sc : result.data.httpStreams) sc.priority = index;
+            }
+        }
+        return result;
+    }
+
+    private Result<StreamBatch> requestHttpStreams(String baseUrl, String addonName, String type, String videoId) {
         if (CloudstreamBridge.isVirtualManifestUrl(baseUrl) && cloudstreamBridge != null) {
             return cloudstreamBridge.fetchStreamsBatch(type, videoId);
         }

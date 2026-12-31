@@ -3636,6 +3636,7 @@ public final class StremioActivity extends Activity {
         if ("largest".equals(sort)) return "Largest";
         if ("cached".equals(sort)) return "Cached";
         if ("addon".equals(sort)) return "Addon";
+        if ("priority".equals(sort)) return "Priority";
         return "Quality";
     }
 
@@ -4309,7 +4310,7 @@ public final class StremioActivity extends Activity {
                 TextView handle = label("≡", 20, false, textSecondary);
                 handle.setGravity(Gravity.CENTER);
                 handle.setContentDescription("Drag to move " + item.title);
-                attachRowDrag(handle, row, card, rows);
+                attachRowDrag(handle, row, card, (a, b) -> moveRow(card, rows, a, b));
                 top.addView(handle, new LinearLayout.LayoutParams(dp(34), dp(44)));
 
                 TextView number = label(String.valueOf(i + 1), 12, true, textPrimary);
@@ -4789,7 +4790,8 @@ public final class StremioActivity extends Activity {
     }
 
     /** Drag by the handle; the other rows make room and the page scrolls near its edges. */
-    private void attachRowDrag(View handle, View row, LinearLayout card, List<HomeRow> rows) {
+    private void attachRowDrag(View handle, View row, LinearLayout card,
+            java.util.function.BiConsumer<Integer, Integer> onMove) {
         final float[] startY = new float[1];
         final float[] lastY = new float[1];
         final int[] startScroll = new int[1];
@@ -4860,7 +4862,7 @@ public final class StremioActivity extends Activity {
                     row.setBackground(rest[0]);
                     row.setElevation(0);
                     if (event.getActionMasked() == MotionEvent.ACTION_UP && to[0] != from[0]) {
-                        moveRow(card, rows, from[0], to[0]);
+                        onMove.accept(from[0], to[0]);
                     }
                     return true;
                 default:
@@ -5005,7 +5007,8 @@ public final class StremioActivity extends Activity {
         playCard.addView(segmentedRow(
             new String[][]{
                 {"recommended", "Best"}, {"quality", "Quality"}, {"smallest", "Smallest"},
-                {"largest", "Largest"}, {"cached", "Instant"}, {"addon", "Addon"}
+                {"largest", "Largest"}, {"cached", "Instant"}, {"addon", "Addon"},
+                {"priority", "Priority"}
             },
             currentSortPref,
             val -> libraryStore.setStreamSort(val)
@@ -5686,7 +5689,9 @@ public final class StremioActivity extends Activity {
     }
 
     private void renderAddonsPage() {
-        bodyContainer.addView(sectionHeader("Addons & Sources"));
+        findCloudStreamSettings();
+        bodyContainer.addView(addonOverviewCard());
+        bodyContainer.addView(sectionHeader("Add addon"));
         LinearLayout addonCard = settingsCard();
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
@@ -5830,131 +5835,249 @@ public final class StremioActivity extends Activity {
             });
         });
 
-        for (int i = 0; i < addons.size(); i++) {
-            LoadedAddon addon = addons.get(i);
-            final int idx = i;
-            boolean enabled = addonStore.isEnabled(addon.manifestUrl);
-            addonCard.addView(spacer(8));
-            addonCard.addView(divider());
-            addonCard.addView(spacer(8));
-
-            LinearLayout titleRow = new LinearLayout(this);
-            titleRow.setOrientation(LinearLayout.HORIZONTAL);
-            titleRow.setGravity(Gravity.CENTER_VERTICAL);
-            titleRow.setPadding(dp(2), dp(4), dp(2), dp(4));
-            HostUiBridge.applyBoundedRipple(titleRow);
-            TextView aName = label(addon.name + (enabled ? "" : " (paused)"), 13, true, enabled ? textPrimary : textSecondary);
-            titleRow.addView(aName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            FrameLayout addonSw = buildSwitch(enabled);
-            titleRow.addView(addonSw, new LinearLayout.LayoutParams(dp(44), dp(26)));
-            final boolean[] enState = {enabled};
-            titleRow.setOnClickListener(v -> {
-                enState[0] = !enState[0];
-                addonStore.setEnabled(addon.manifestUrl, enState[0]);
-                setSwitchChecked(addonSw, enState[0]);
-                aName.setText(addon.name + (enState[0] ? "" : " (paused)"));
-                aName.setTextColor(enState[0] ? textPrimary : textSecondary);
-                heroItems.clear();
-                heroIndex = 0;
-            });
-            addonCard.addView(titleRow);
-
-            String status = addonTestStatus.get(addon.manifestUrl);
-            if (status != null && !status.isEmpty()) {
-                addonCard.addView(label(status, 10, false, status.startsWith("OK") ? Color.rgb(74, 222, 128) : accentColor));
-            }
-
-            HorizontalScrollView btnScroll = new HorizontalScrollView(this);
-            btnScroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout rowBtns = new LinearLayout(this);
-            rowBtns.setOrientation(LinearLayout.HORIZONTAL);
-
-            Button upBtn = flatButton("↑", idx > 0 ? textPrimary : textSecondary);
-            upBtn.setTextSize(12f);
-            upBtn.setEnabled(idx > 0);
-            upBtn.setOnClickListener(v -> {
-                addonStore.moveManifestUrl(idx, idx - 1);
-                Collections.swap(addons, idx, idx - 1);
-                heroItems.clear();
-                heroIndex = 0;
-                renderActiveTab();
-            });
-            rowBtns.addView(upBtn, new LinearLayout.LayoutParams(dp(34), dp(32)));
-
-            Button dnBtn = flatButton("↓", idx < addons.size() - 1 ? textPrimary : textSecondary);
-            dnBtn.setTextSize(12f);
-            dnBtn.setEnabled(idx < addons.size() - 1);
-            dnBtn.setOnClickListener(v -> {
-                addonStore.moveManifestUrl(idx, idx + 1);
-                Collections.swap(addons, idx, idx + 1);
-                heroItems.clear();
-                heroIndex = 0;
-                renderActiveTab();
-            });
-            rowBtns.addView(dnBtn, new LinearLayout.LayoutParams(dp(34), dp(32)));
-
-            Button testBtn = flatButton("Test", textPrimary);
-            testBtn.setTextSize(11f);
-            testBtn.setOnClickListener(v -> {
-                addonTestStatus.put(addon.manifestUrl, "Testing...");
-                renderActiveTab();
-                final long startMs = System.currentTimeMillis();
-                safeExec(() -> {
-                    StremioClient.Result<JSONObject> tRes = client.testManifestConnection(addon.manifestUrl);
-                    long elapsed = Math.max(1L, System.currentTimeMillis() - startMs);
-                    String msg = (tRes.error == null && tRes.data != null)
-                        ? "OK · " + elapsed + " ms"
-                        : "Failed · " + (tRes.error != null ? tRes.error : "Unreachable");
-                    main.post(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        addonTestStatus.put(addon.manifestUrl, msg);
-                        if ("settings".equals(activeTab)) renderActiveTab();
-                    });
-                });
-            });
-            rowBtns.addView(testBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
-
-            Button copyBtn = flatButton("Copy", textSecondary);
-            copyBtn.setTextSize(11f);
-            copyBtn.setOnClickListener(v -> {
-                try {
-                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) {
-                        cm.setPrimaryClip(ClipData.newPlainText("Addon manifest URL", addon.manifestUrl));
-                        Toast.makeText(this, "Copied manifest URL", Toast.LENGTH_SHORT).show();
-                    }
-                } catch (Throwable ignored) {}
-            });
-            rowBtns.addView(copyBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
-
-            Button remove = flatButton("Remove", accentColor);
-            remove.setTextSize(11f);
-            remove.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Remove addon?")
-                .setMessage("Remove \"" + addon.name + "\" from your installed addons?")
-                .setPositiveButton("Remove", (d, w) -> {
-                    addonStore.removeManifestUrl(addon.manifestUrl);
-                    if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(addon.manifestUrl)) {
-                        app.tubestream.extension.cloudstream.CloudStreamBridge.uninstallExtension(
-                            app.tubestream.extension.cloudstream.CloudStreamAddon.extensionOf(addon.manifestUrl));
-                    }
-                    libraryStore.restoreRowsOfAddon(addonTag(addon.manifestUrl));
-                    addonTestStatus.remove(addon.manifestUrl);
-                    addons.removeIf(a -> a.manifestUrl.equals(addon.manifestUrl));
-                    heroItems.clear();
-                    heroIndex = 0;
-                    renderActiveTab();
-                    reloadAddonsAndRender();
-                })
-                .setNegativeButton("Cancel", null)
-                .show());
-            rowBtns.addView(remove, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
-
-            btnScroll.addView(rowBtns);
-            addonCard.addView(btnScroll);
-        }
         bodyContainer.addView(addonCard);
+        renderInstalledAddons();
+    }
+
+    private View addonOverviewCard() {
+        int active = 0;
+        int catalogs = 0;
+        for (LoadedAddon addon : addons) {
+            if (!addonStore.isEnabled(addon.manifestUrl)) continue;
+            active++;
+            JSONArray list = addon.manifest.optJSONArray("catalogs");
+            if (list != null) catalogs += list.length();
+        }
+        LinearLayout card = settingsCard();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.addView(addonStat(addons.size(), "Addons"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(addonStat(active, "Active"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(addonStat(catalogs, "Catalogs"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return card;
+    }
+
+    private View addonStat(int value, String caption) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.addView(label(String.valueOf(value), 22, true, accentColor));
+        box.addView(label(caption, 11, false, textSecondary));
+        return box;
+    }
+
+    private void renderInstalledAddons() {
+        bodyContainer.addView(sectionHeader("Installed addons"));
+        boolean byPriority = "priority".equals(libraryStore.getStreamSort());
+        TextView hint = label("Drag ≡ to set priority. " + (byPriority
+            ? "Sources from higher addons come first."
+            : "Sources are currently sorted by " + streamSortDisplay(libraryStore.getStreamSort()) + "."),
+            11, false, textSecondary);
+        hint.setPadding(dp(4), 0, dp(4), dp(4));
+        bodyContainer.addView(hint);
+        if (!byPriority) {
+            Button use = flatButton("Sort sources by priority", accentColor);
+            use.setOnClickListener(v -> {
+                libraryStore.setStreamSort("priority");
+                renderActiveTab();
+            });
+            bodyContainer.addView(use, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        }
+
+        java.util.Map<String, String> extensionIcons = new java.util.HashMap<>();
+        for (CloudStreamExtension extension : app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions()) {
+            extensionIcons.put(extension.getInternalName(), extension.getIconUrl());
+        }
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < addons.size(); i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            list.addView(installedAddonCard(addons.get(i), i, list, extensionIcons), lp);
+        }
+        bodyContainer.addView(list);
+    }
+
+    private View installedAddonCard(LoadedAddon addon, int index, LinearLayout list,
+            java.util.Map<String, String> extensionIcons) {
+        final boolean enabled = addonStore.isEnabled(addon.manifestUrl);
+        final boolean cloudStream = app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(addon.manifestUrl);
+        final String extensionName = cloudStream
+            ? app.tubestream.extension.cloudstream.CloudStreamAddon.extensionOf(addon.manifestUrl) : "";
+        final boolean offline = OFFLINE_ADDON_NAME.equals(addon.name);
+        String name = addon.name;
+        if (offline) {
+            // Say which addon it is, without showing a private path
+            String host = Uri.parse(addon.manifestUrl).getHost();
+            if (cloudStream) name = extensionName;
+            else if (host != null) name = host;
+        }
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundedBg(surfaceColor, 14, dividerColor, 1));
+        card.setPadding(dp(12), dp(10), dp(12), dp(6));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        String logo = cloudStream ? extensionIcons.get(extensionName) : addon.manifest.optString("logo", "");
+        View icon = cloudStreamIcon(logo, name);
+        icon.setAlpha(enabled ? 1f : 0.5f);
+        top.addView(icon);
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(dp(10), 0, dp(8), 0);
+        TextView title = label(name, 15, true, enabled ? textPrimary : textSecondary);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        titles.addView(title);
+        String version = addon.manifest.optString("version", "");
+        String state = offline ? "Unreachable" : enabled ? "Active" : "Paused";
+        titles.addView(label("#" + (index + 1) + "  ·  " + state + (version.isEmpty() ? "" : "  ·  v" + version),
+            11, false, offline ? Color.rgb(252, 165, 165) : textSecondary));
+        top.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final FrameLayout sw = buildSwitch(enabled);
+        sw.setOnClickListener(v -> {
+            addonStore.setEnabled(addon.manifestUrl, !enabled);
+            heroItems.clear();
+            heroIndex = 0;
+            renderActiveTab();
+        });
+        top.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(26)));
+        card.addView(top);
+
+        String description = addon.manifest.optString("description", "");
+        if (!description.isEmpty()) {
+            TextView about = label(description, 12, false, textSecondary);
+            about.setMaxLines(2);
+            about.setEllipsize(TextUtils.TruncateAt.END);
+            about.setPadding(0, dp(8), 0, 0);
+            card.addView(about);
+        }
+        String features = addonFeatures(addon, cloudStream);
+        if (!features.isEmpty()) {
+            TextView tags = label(features, 11, true, accentColor);
+            tags.setPadding(0, dp(6), 0, 0);
+            card.addView(tags);
+        }
+        String status = addonTestStatus.get(addon.manifestUrl);
+        if (status != null && !status.isEmpty()) {
+            card.addView(label(status, 11, false, status.startsWith("OK") ? Color.rgb(74, 222, 128) : accentColor));
+        }
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView handle = label("≡", 22, false, textSecondary);
+        handle.setGravity(Gravity.CENTER);
+        handle.setContentDescription("Drag to change priority");
+        bar.addView(handle, new LinearLayout.LayoutParams(dp(44), dp(40)));
+        attachRowDrag(handle, card, list, this::moveAddon);
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        bar.addView(addonAction("sync", "Test connection", v -> testAddon(addon)));
+        if (cloudStream && cloudStreamWithSettings.contains(extensionName)) {
+            bar.addView(addonAction("settings", "Extension settings", v -> {
+                if (cloudStreamBusy) return;
+                cloudStreamSettingsOpened = extensionName;
+                app.tubestream.extension.cloudstream.CloudStreamBridge.openExtensionSettings(this, extensionName);
+            }));
+        }
+        JSONObject hints = addon.manifest.optJSONObject("behaviorHints");
+        if (hints != null && (hints.optBoolean("configurable") || hints.optBoolean("configurationRequired"))
+                && addon.manifestUrl.startsWith("http") && addon.manifestUrl.contains("/manifest.json")) {
+            String configure = addon.manifestUrl.replace("/manifest.json", "/configure");
+            bar.addView(addonAction("settings", "Configure", v -> ExternalLinks.open(this, configure)));
+        }
+        bar.addView(addonAction("link", "Copy manifest link", v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            cm.setPrimaryClip(ClipData.newPlainText("Addon manifest URL", addon.manifestUrl));
+            Toast.makeText(this, "Copied manifest URL", Toast.LENGTH_SHORT).show();
+        }));
+        bar.addView(addonAction("trash", "Remove addon", v -> confirmRemoveAddon(addon)));
+        card.addView(bar);
+        return card;
+    }
+
+    private String addonFeatures(LoadedAddon addon, boolean cloudStream) {
+        List<String> features = new ArrayList<>();
+        if (cloudStream) features.add("CloudStream");
+        JSONArray catalogs = addon.manifest.optJSONArray("catalogs");
+        if (catalogs != null && catalogs.length() > 0) {
+            features.add(catalogs.length() + (catalogs.length() == 1 ? " catalog" : " catalogs"));
+        }
+        JSONArray resources = addon.manifest.optJSONArray("resources");
+        for (int i = 0; resources != null && i < resources.length(); i++) {
+            JSONObject object = resources.optJSONObject(i);
+            String resource = object != null ? object.optString("name") : resources.optString(i);
+            if ("stream".equals(resource)) features.add("Streams");
+            else if ("subtitles".equals(resource)) features.add("Subtitles");
+            else if ("meta".equals(resource)) features.add("Details");
+        }
+        return TextUtils.join("  ·  ", features);
+    }
+
+    private View addonAction(String iconName, String description, View.OnClickListener action) {
+        ImageView button = new ImageView(this);
+        button.setImageDrawable(UiIcons.get(iconName, textPrimary));
+        button.setContentDescription(description);
+        button.setPadding(dp(11), dp(11), dp(11), dp(11));
+        HostUiBridge.applyHostRipple(button);
+        button.setOnClickListener(action);
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return button;
+    }
+
+    private void moveAddon(int from, int to) {
+        if (from < 0 || to < 0 || from >= addons.size() || to >= addons.size()) return;
+        List<String> urls = addonStore.getManifestUrls();
+        addonStore.moveManifestUrl(urls.indexOf(addons.get(from).manifestUrl), urls.indexOf(addons.get(to).manifestUrl));
+        addons.add(to, addons.remove(from));
+        heroItems.clear();
+        heroIndex = 0;
+        renderActiveTab();
+    }
+
+    private void testAddon(LoadedAddon addon) {
+        addonTestStatus.put(addon.manifestUrl, "Testing...");
+        renderActiveTab();
+        final long startMs = System.currentTimeMillis();
+        safeExec(() -> {
+            StremioClient.Result<JSONObject> tRes = client.testManifestConnection(addon.manifestUrl);
+            long elapsed = Math.max(1L, System.currentTimeMillis() - startMs);
+            String msg = (tRes.error == null && tRes.data != null)
+                ? "OK · " + elapsed + " ms"
+                : "Failed · " + (tRes.error != null ? tRes.error : "Unreachable");
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                addonTestStatus.put(addon.manifestUrl, msg);
+                if ("settings".equals(activeTab)) renderActiveTab();
+            });
+        });
+    }
+
+    private void confirmRemoveAddon(LoadedAddon addon) {
+        new AlertDialog.Builder(this)
+            .setTitle("Remove addon?")
+            .setMessage("Remove \"" + addon.name + "\" from your installed addons?")
+            .setPositiveButton("Remove", (d, w) -> {
+                addonStore.removeManifestUrl(addon.manifestUrl);
+                if (app.tubestream.extension.cloudstream.CloudStreamAddon.isAddonUrl(addon.manifestUrl)) {
+                    app.tubestream.extension.cloudstream.CloudStreamBridge.uninstallExtension(
+                        app.tubestream.extension.cloudstream.CloudStreamAddon.extensionOf(addon.manifestUrl));
+                }
+                libraryStore.restoreRowsOfAddon(addonTag(addon.manifestUrl));
+                addonTestStatus.remove(addon.manifestUrl);
+                addons.removeIf(a -> a.manifestUrl.equals(addon.manifestUrl));
+                heroItems.clear();
+                heroIndex = 0;
+                renderActiveTab();
+                reloadAddonsAndRender();
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
     }
 
     @android.annotation.TargetApi(31)
@@ -6198,7 +6321,9 @@ public final class StremioActivity extends Activity {
                 if (result == null || result.equals(cloudStreamWithSettings)) return;
                 cloudStreamWithSettings = result;
                 if (isFinishing() || isDestroyed()) return;
-                if ("settings".equals(activeTab) && "cloudstream".equals(settingsPage)) renderActiveTab();
+                if ("settings".equals(activeTab) && ("cloudstream".equals(settingsPage) || "addons".equals(settingsPage))) {
+                    renderActiveTab();
+                }
             });
         });
     }
@@ -9060,6 +9185,7 @@ public final class StremioActivity extends Activity {
             int la = InstantPlayRules.languagePriority(a.languages, preferredLanguages);
             int lb = InstantPlayRules.languagePriority(b.languages, preferredLanguages);
             if (la != lb) return Integer.compare(la, lb);
+            if ("priority".equals(sortMode) && a.priority != b.priority) return Integer.compare(a.priority, b.priority);
             int qa = InstantPlayRules.qualityPriority(a.quality, allowedQualities);
             int qb = InstantPlayRules.qualityPriority(b.quality, allowedQualities);
             if (qa != qb) return Integer.compare(qa, qb);
@@ -9226,7 +9352,7 @@ public final class StremioActivity extends Activity {
         final InstantPlayRules rules = new InstantPlayRules(libraryStore);
         final long searchLimitMs = libraryStore.getInstantPlayTimeoutSec() * 1000L;
         final long preferredWaitMs = libraryStore.getInstantPlayPreferredWaitSec() * 1000L;
-        final List<String> prefAddons = libraryStore.getInstantPlayAddons();
+        final List<String> prefAddons = new ArrayList<>(libraryStore.getInstantPlayAddons());
         final List<String> prefLangs = libraryStore.getInstantPlayLanguages();
 
         showInstantPlayOverlay(
@@ -9379,6 +9505,10 @@ public final class StremioActivity extends Activity {
                     metaId, type, fallbackName, fallbackPoster, preview
                 );
                 return;
+            }
+            // Priority order: give the first addon the same head start as a preferred one
+            if (prefAddons.isEmpty() && "priority".equals(libraryStore.getStreamSort())) {
+                prefAddons.add(streamAddons.get(0).name);
             }
             if (!prefAddons.isEmpty()) {
                 streamAddons.sort((a, b) -> Integer.compare(
@@ -10649,6 +10779,9 @@ public final class StremioActivity extends Activity {
                 a.sizeBytes <= 0 ? Long.MAX_VALUE : a.sizeBytes,
                 b.sizeBytes <= 0 ? Long.MAX_VALUE : b.sizeBytes
             ));
+        } else if ("priority".equals(sortMode)) {
+            list.sort((a, b) -> a.priority != b.priority ? Integer.compare(a.priority, b.priority)
+                : Integer.compare(qualityRank(b.quality), qualityRank(a.quality)));
         } else if ("addon".equals(sortMode)) {
             list.sort(Comparator.comparing(s -> s.addonName.toLowerCase()));
         } else {
@@ -10810,7 +10943,8 @@ public final class StremioActivity extends Activity {
                 String curSort = libraryStore.getStreamSort();
                 String[][] sortOpts = {
                     {"recommended", "Best"}, {"quality", "Quality"}, {"smallest", "Smallest"},
-                    {"largest", "Largest"}, {"cached", "Instant"}, {"addon", "Addon"}
+                    {"largest", "Largest"}, {"cached", "Instant"}, {"addon", "Addon"},
+                    {"priority", "Priority"}
                 };
                 for (String[] so : sortOpts) {
                     boolean sActive = so[0].equals(curSort) || ("smallest".equals(so[0]) && "size".equals(curSort));
@@ -10981,7 +11115,8 @@ public final class StremioActivity extends Activity {
             shown++;
             filtered.add(sc);
         }
-        if ("addon".equals(activeSort)) {
+        if ("addon".equals(activeSort) || "priority".equals(activeSort)) {
+            if ("priority".equals(activeSort)) filtered = StreamFilter.sort(filtered, activeSort);
             java.util.Map<String, List<StremioClient.StreamCandidate>> groups = new java.util.LinkedHashMap<>();
             for (StremioClient.StreamCandidate sc : filtered) {
                 groups.computeIfAbsent(sc.addonName, k -> new ArrayList<>()).add(sc);
@@ -11191,6 +11326,7 @@ public final class StremioActivity extends Activity {
                     o.put("sizeBytes", cand.sizeBytes);
                     o.put("headers", cand.proxyHeadersJson != null ? cand.proxyHeadersJson : "");
                     o.put("languages", cand.languages != null ? cand.languages : "");
+                    o.put("priority", cand.priority);
                     String entryStr = o.toString();
                     if (approxBytes + entryStr.length() > 155_000) break;
                     approxBytes += entryStr.length();

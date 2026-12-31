@@ -2879,7 +2879,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                         deadline = Math.min(deadline, System.currentTimeMillis() + graceMs);
                     }
                     if (listener != null && !(batch.httpStreams.isEmpty() && batch.externalStreams.isEmpty())) {
-                        out.sort((a, b) -> qualityRank(b.quality) - qualityRank(a.quality));
+                        sortForPlayback(out);
                         listener.onSources(new ArrayList<>(out), new ArrayList<>(web));
                     }
                 } catch (java.util.concurrent.ExecutionException ignored) {
@@ -2891,8 +2891,16 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         } finally {
             pool.shutdownNow();
         }
-        out.sort((a, b) -> qualityRank(b.quality) - qualityRank(a.quality));
+        sortForPlayback(out);
         return out;
+    }
+
+    private void sortForPlayback(List<StremioClient.StreamCandidate> list) {
+        boolean byPriority = "priority".equals(libraryStore.getStreamSort());
+        list.sort((a, b) -> {
+            int c = byPriority ? Integer.compare(a.priority, b.priority) : 0;
+            return c != 0 ? c : qualityRank(b.quality) - qualityRank(a.quality);
+        });
     }
 
     private static int qualityRank(String q) {
@@ -2986,6 +2994,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                     o.optString("headers", ""),
                     o.optString("languages", "")
                 );
+                sc.priority = o.optInt("priority", Integer.MAX_VALUE);
                 preloadedStreams.add(sc);
             }
         } catch (Throwable ignored) {}
@@ -3557,6 +3566,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     }
 
     private StremioClient.StreamCandidate closestStream(List<StremioClient.StreamCandidate> list) {
+        // Sorted by priority already: the next source to try is the first one left
+        if ("priority".equals(libraryStore.getStreamSort())) return list.get(0);
         StremioClient.StreamCandidate sameQuality = null;
         StremioClient.StreamCandidate sameAddon = null;
         for (StremioClient.StreamCandidate sc : list) {

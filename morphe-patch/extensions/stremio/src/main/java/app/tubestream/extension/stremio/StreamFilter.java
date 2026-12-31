@@ -166,7 +166,14 @@ final class StreamFilter {
             }
         }
         final String mode = sortMode != null ? sortMode.toLowerCase(Locale.US) : "recommended";
-        if ("recommended".equals(mode)) {
+        if ("priority".equals(mode)) {
+            java.util.Collections.sort(out, (a, b) -> {
+                int c = Integer.compare(a.priority, b.priority);
+                if (c != 0) return c;
+                int q = Integer.compare(qualityRank(b), qualityRank(a));
+                return q != 0 ? q : Long.compare(b.sizeBytes, a.sizeBytes);
+            });
+        } else if ("recommended".equals(mode)) {
             java.util.Collections.sort(out, (a, b) -> {
                 int c = Boolean.compare(isCachedOrInstant(b), isCachedOrInstant(a));
                 if (c != 0) return c;

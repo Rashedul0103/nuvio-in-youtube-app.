@@ -264,6 +264,11 @@ public final class UiIcons {
                 c.drawLine(12f, 8f, 12f, 15.2f, p);
                 c.drawPath(poly(false, 8.5f, 12.2f, 12f, 15.7f, 15.5f, 12.2f), p);
                 break;
+            case "trash":
+                c.drawLine(5f, 7f, 19f, 7f, p);
+                c.drawPath(poly(false, 9.5f, 7f, 9.5f, 4.5f, 14.5f, 4.5f, 14.5f, 7f), p);
+                c.drawPath(poly(false, 7f, 7f, 8f, 20f, 16f, 20f, 17f, 7f), p);
+                break;
             default: // "movie"
                 c.drawRoundRect(new RectF(3.5f, 5f, 20.5f, 19f), 2.5f, 2.5f, p);
                 fill(c, p, poly(true, 10f, 9f, 15f, 12f, 10f, 15f));
