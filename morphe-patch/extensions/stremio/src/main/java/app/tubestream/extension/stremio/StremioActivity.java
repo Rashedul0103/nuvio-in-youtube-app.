@@ -5029,7 +5029,7 @@ public final class StremioActivity extends Activity {
                 renderBottomNav();
             }));
         navCard.addView(divider());
-        navCard.addView(toggleRow("Frosted glass", "Blur the page behind the bars (Android 12 and up, needs the translucent bar)",
+        navCard.addView(toggleRow("Backdrop blur", "Real frosted glass behind the bars (Android 12 and up, needs the translucent bar)",
             libraryStore.getNavBlur(), v -> {
                 libraryStore.setNavBlur(v);
                 renderBottomNav();

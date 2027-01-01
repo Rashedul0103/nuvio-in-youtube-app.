@@ -220,5 +220,17 @@ export function buildAndroidExtensionSources(
       summary: 'Programmatic 24x24 vector Drawable icon set with zero resource dependencies.',
       content: applyPackage(ANDROID_SOURCES_SNAPSHOT['UiIcons.java'], pkg),
     },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/GlassBackdrop.java`,
+      language: 'java',
+      summary: 'Programmatic 24x24 vector Drawable icon set with zero resource dependencies.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['GlassBackdrop.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/SlidingHighlight.java`,
+      language: 'java',
+      summary: 'Programmatic 24x24 vector Drawable icon set with zero resource dependencies.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['SlidingHighlight.java'], pkg),
+    },
   ];
 }
