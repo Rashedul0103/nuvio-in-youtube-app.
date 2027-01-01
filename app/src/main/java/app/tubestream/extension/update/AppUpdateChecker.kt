@@ -104,6 +104,32 @@ object AppUpdateChecker {
     }
 
     @JvmStatic
+    fun versionDisplay(): String =
+        "v${BuildConfig.VERSION_NAME.substringBefore('-')}"
+
+    @JvmStatic
+    fun channelLabel(): String =
+        if (BuildConfig.DEBUG) "DEBUG" else "RELEASE"
+
+    @JvmStatic
+    fun isDebugBuild(): Boolean = BuildConfig.DEBUG
+
+    @JvmStatic
+    fun buildNumberLabel(): String =
+        if (BuildConfig.BUILD_NUMBER > 0) "#${BuildConfig.BUILD_NUMBER}" else "#${BuildConfig.VERSION_CODE}"
+
+    @JvmStatic
+    fun shortShaLabel(): String =
+        BuildConfig.GIT_SHORT_SHA.trim().ifBlank { "local" }
+
+    @JvmStatic
+    fun hasRealSha(): Boolean = BuildConfig.GIT_SHORT_SHA.isNotBlank()
+
+    @JvmStatic
+    fun copyableBuildInfo(): String =
+        "TubeStream ${currentBuildLabel()}"
+
+    @JvmStatic
     fun isAutoCheckEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_CHECK, true)
 

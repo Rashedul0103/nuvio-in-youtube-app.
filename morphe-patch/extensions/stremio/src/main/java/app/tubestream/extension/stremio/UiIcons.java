@@ -302,6 +302,27 @@ public final class UiIcons {
                 c.drawLine(12f, 11f, 12f, 16.5f, p);
                 dot(c, p, 12f, 7.6f, 1.1f);
                 break;
+            case "copy":
+                c.drawRoundRect(new RectF(9f, 9f, 20f, 20f), 2f, 2f, p);
+                c.drawPath(poly(false, 5f, 15f, 4f, 15f, 4f, 4f, 15f, 4f, 15f, 5f), p);
+                break;
+            case "refresh":
+                c.drawArc(new RectF(4f, 4f, 20f, 20f), -45f, 300f, false, p);
+                c.drawPath(poly(false, 19.5f, 4f, 19.5f, 9.5f, 14f, 9.5f), p);
+                break;
+            case "shield_check": {
+                Path shield = new Path();
+                shield.moveTo(12f, 3f);
+                shield.lineTo(19.5f, 6f);
+                shield.lineTo(19.5f, 12f);
+                shield.cubicTo(19.5f, 16.8f, 15.8f, 19.8f, 12f, 21f);
+                shield.cubicTo(8.2f, 19.8f, 4.5f, 16.8f, 4.5f, 12f);
+                shield.lineTo(4.5f, 6f);
+                shield.close();
+                c.drawPath(shield, p);
+                c.drawPath(poly(false, 9f, 12.2f, 11.2f, 14.4f, 15.2f, 10f), p);
+                break;
+            }
             default: // "movie"
                 c.drawRoundRect(new RectF(3.5f, 5f, 20.5f, 19f), 2.5f, 2.5f, p);
                 fill(c, p, poly(true, 10f, 9f, 15f, 12f, 10f, 15f));

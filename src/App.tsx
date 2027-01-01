@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Download, Moon, Play, Puzzle, ShieldCheck, Sun } from 'lucide-react';
 import { CompatibilityView } from './components/CompatibilityView';
 import { MobilePreview } from './components/MobilePreview';
 import { NuvioPlayerPreviewModal } from './components/NuvioPlayerPreviewModal';
-import { PatchCodeExplorer } from './components/PatchCodeExplorer';
 import { SetupGuideView } from './components/SetupGuideView';
-import { downloadMorpheRepoZip, estimateExtensionSize } from './lib/morpheRepoGenerator';
+import { estimateExtensionSize } from './lib/extensionSizeEstimate';
 import { fetchAddonManifest } from './lib/stremioClient';
+
+const PatchCodeExplorer = lazy(() =>
+  import('./components/PatchCodeExplorer').then((m) => ({ default: m.PatchCodeExplorer }))
+);
 import {
   loadAddons,
   loadCloudstreamConsent,
@@ -135,6 +138,7 @@ export default function App() {
   const handleDownloadZip = async () => {
     setDownloading(true);
     try {
+      const { downloadMorpheRepoZip } = await import('./lib/morpheRepoGenerator');
       await downloadMorpheRepoZip(patchConfig);
     } finally {
       setDownloading(false);
@@ -444,12 +448,20 @@ export default function App() {
         )}
 
         {activeSection === 'code' && (
-          <PatchCodeExplorer
-            config={patchConfig}
-            onConfigChange={setPatchConfig}
-            onDownloadZip={handleDownloadZip}
-            downloading={downloading}
-          />
+          <Suspense
+            fallback={
+              <div className="py-16 text-center text-sm text-neutral-500 dark:text-neutral-400">
+                Loading patch code explorer…
+              </div>
+            }
+          >
+            <PatchCodeExplorer
+              config={patchConfig}
+              onConfigChange={setPatchConfig}
+              onDownloadZip={handleDownloadZip}
+              downloading={downloading}
+            />
+          </Suspense>
         )}
 
         {activeSection === 'compatibility' && (

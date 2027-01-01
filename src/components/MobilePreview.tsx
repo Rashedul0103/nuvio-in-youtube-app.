@@ -22,6 +22,7 @@ import {
   Info,
   Library,
   Loader2,
+  Lock,
   Palette,
   Pencil,
   Play,
@@ -31,6 +32,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Star,
   Trash2,
   Tv,
@@ -621,7 +623,9 @@ export function MobilePreview({
   const [previewSimklConnected, setPreviewSimklConnected] = useState(false);
   const [previewAutoCheckUpdates, setPreviewAutoCheckUpdates] = useState(true);
   const [previewUpdateStatus, setPreviewUpdateStatus] = useState('');
+  const [previewUpdateChecking, setPreviewUpdateChecking] = useState(false);
   const [previewUpdateAvailable, setPreviewUpdateAvailable] = useState(false);
+  const [previewUpdateLastChecked, setPreviewUpdateLastChecked] = useState('Never');
   const lastNavScrollTopRef = useRef(0);
   const floatingSearchInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -6249,36 +6253,208 @@ export function MobilePreview({
                   )}
 
                   {/* SUB-PAGE: ABOUT & UPDATES */}
-                  {settingsPage === 'updates' && (
-                    <>
-                      <SettingsSectionHeader title="Current Build" />
-                      <SettingsCard className="p-3.5 space-y-2.5">
-                        <p className="text-[15px] font-bold">TubeStream</p>
-                        <p className="text-[12px] text-[var(--yt-muted)] tabular-nums">
-                          v1.0.0 · Last checked: {previewUpdateStatus ? 'Just now' : 'Never'}
-                        </p>
-                        <SettingsToggleRow
-                          title="Auto-check daily"
-                          subtitle="Silently checks GitHub Releases once every 24 hours"
-                          checked={previewAutoCheckUpdates}
-                          onChange={setPreviewAutoCheckUpdates}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPreviewUpdateAvailable(false);
-                            setPreviewUpdateStatus('You’re on the latest build (v1.0.0).');
+                  {settingsPage === 'updates' && (() => {
+                    const buildInfoStr = 'TubeStream v1.0.100-debug · Build #100 · 949750b';
+                    const isUpToDate = !previewUpdateChecking && !previewUpdateAvailable && Boolean(previewUpdateStatus);
+                    const copyPreview = (val: string, label: string) => {
+                      navigator.clipboard?.writeText(val).catch(() => {});
+                      showNotice(label);
+                    };
+                    return (
+                      <div className="space-y-3.5 pt-1 pb-2">
+                        {/* Hero App Identity Card */}
+                        <section
+                          className="relative rounded-[24px] p-4 border space-y-3.5 shadow-[0_12px_28px_-16px_rgba(0,0,0,0.45)]"
+                          style={{
+                            background: 'linear-gradient(155deg, color-mix(in srgb, var(--yt-accent) 20%, transparent) 0%, var(--yt-surface) 58%)',
+                            borderColor: 'color-mix(in srgb, var(--yt-text) 16%, transparent)',
                           }}
-                          className="m3-pill w-full h-10 rounded-[10px] bg-[var(--yt-accent)] text-white text-[12.5px] font-semibold"
                         >
-                          Check for updates
-                        </button>
-                        {previewUpdateStatus && (
-                          <p className="text-[11.5px] text-[var(--yt-muted)]">{previewUpdateStatus}</p>
-                        )}
-                      </SettingsCard>
-                    </>
-                  )}
+                          <div className="flex items-center gap-3.5">
+                            <div
+                              className="h-14 w-14 rounded-[17px] grid place-items-center shrink-0 border border-white/25"
+                              style={{
+                                background: 'linear-gradient(145deg, color-mix(in srgb, var(--yt-accent) 85%, white) 0%, color-mix(in srgb, var(--yt-accent) 76%, black) 100%)',
+                                boxShadow: '0 8px 22px -4px color-mix(in srgb, var(--yt-accent) 55%, transparent)',
+                              }}
+                              aria-hidden="true"
+                            >
+                              <Play className="h-6 w-6 text-white fill-white ml-0.5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <h2 className="text-[19px] font-bold tracking-[-0.025em] leading-tight">
+                                TubeStream
+                              </h2>
+                              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                <span className="font-mono text-[12px] font-semibold text-[var(--yt-muted)] tabular-nums">
+                                  v1.0.100
+                                </span>
+                                <span className="text-[9px] font-bold tracking-[0.06em] uppercase text-[#FBBF24] bg-[#FBBF24]/15 border border-[#FBBF24]/30 px-1.5 py-0.5 rounded-full">
+                                  Debug
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => copyPreview(buildInfoStr, 'Build info copied')}
+                              title="Copy full build info"
+                              aria-label="Copy build info"
+                              className="h-8.5 w-8.5 rounded-[11px] border border-[var(--yt-border)] bg-black/20 text-[var(--yt-muted)] hover:text-[var(--yt-text)] grid place-items-center shrink-0 transition-colors"
+                            >
+                              <Copy className="h-4 w-4" />
+                            </button>
+                          </div>
+
+                          {/* 3-Cell Build Metadata Grid */}
+                          <div className="grid grid-cols-3 gap-2">
+                            <div className="rounded-[13px] border border-[var(--yt-border)] bg-black/20 px-2.5 py-2">
+                              <div className="text-[9px] font-semibold tracking-[0.05em] uppercase text-[var(--yt-muted)]">
+                                Build
+                              </div>
+                              <div className="font-mono text-[11.5px] font-bold tabular-nums mt-0.5 truncate">
+                                #100
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => copyPreview('949750b', 'Commit 949750b copied')}
+                              title="Tap to copy commit hash"
+                              className="rounded-[13px] border border-[var(--yt-border)] bg-black/20 hover:border-[var(--yt-accent)]/50 hover:bg-[var(--yt-accent)]/10 px-2.5 py-2 text-left transition-colors"
+                            >
+                              <div className="text-[9px] font-semibold tracking-[0.05em] uppercase text-[var(--yt-muted)]">
+                                Commit
+                              </div>
+                              <div className="font-mono text-[11.5px] font-bold tabular-nums mt-0.5 truncate">
+                                949750b
+                              </div>
+                            </button>
+                            <div className="rounded-[13px] border border-[var(--yt-border)] bg-black/20 px-2.5 py-2">
+                              <div className="text-[9px] font-semibold tracking-[0.05em] uppercase text-[var(--yt-muted)]">
+                                Checked
+                              </div>
+                              <div className="font-mono text-[11.5px] font-bold tabular-nums mt-0.5 truncate">
+                                {previewUpdateLastChecked}
+                              </div>
+                            </div>
+                          </div>
+                        </section>
+
+                        {/* Update Checker & Auto-Check Card */}
+                        <section className="rounded-[22px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-4 space-y-3.5">
+                          <div
+                            className={`flex items-center gap-2.5 rounded-[14px] border px-3 py-2.5 transition-colors ${
+                              isUpToDate
+                                ? 'bg-[#34D399]/14 border-[#34D399]/30'
+                                : 'bg-[var(--yt-surface-2)] border-[var(--yt-border)]'
+                            }`}
+                          >
+                            <div
+                              className={`h-7 w-7 rounded-full grid place-items-center shrink-0 ${
+                                isUpToDate
+                                  ? 'bg-[#34D399]/20 text-[#34D399]'
+                                  : 'bg-white/10 text-[var(--yt-accent)]'
+                              }`}
+                            >
+                              {previewUpdateChecking ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : isUpToDate ? (
+                                <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                              ) : (
+                                <RefreshCw className="h-3.5 w-3.5" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[12.5px] font-semibold leading-tight">
+                                {previewUpdateChecking
+                                  ? 'Checking for updates…'
+                                  : isUpToDate
+                                  ? "You're up to date"
+                                  : 'Ready to check'}
+                              </div>
+                              <div className="text-[11px] text-[var(--yt-muted)] mt-0.5 truncate">
+                                {previewUpdateChecking
+                                  ? 'Contacting official GitHub Releases'
+                                  : isUpToDate
+                                  ? 'v1.0.100-debug is the latest build'
+                                  : 'Official GitHub Releases channel'}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={previewUpdateChecking}
+                            onClick={() => {
+                              setPreviewUpdateChecking(true);
+                              setPreviewUpdateAvailable(false);
+                              window.setTimeout(() => {
+                                setPreviewUpdateChecking(false);
+                                setPreviewUpdateStatus('v1.0.100-debug is the latest build');
+                                setPreviewUpdateLastChecked('Just now');
+                                showNotice('No newer release found');
+                              }, 950);
+                            }}
+                            className="w-full h-11 rounded-full text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.985] disabled:opacity-75"
+                            style={{
+                              background: 'linear-gradient(135deg, color-mix(in srgb, var(--yt-accent) 85%, white) 0%, var(--yt-accent) 100%)',
+                              boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--yt-accent) 60%, transparent)',
+                            }}
+                          >
+                            {previewUpdateChecking ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Checking GitHub Releases…
+                              </>
+                            ) : (
+                              <>
+                                <Download className="h-4 w-4" />
+                                Check for updates
+                              </>
+                            )}
+                          </button>
+
+                          <div className="h-px bg-[var(--yt-border)]" />
+
+                          <SettingsToggleRow
+                            title="Auto-check daily"
+                            subtitle="Silently checks GitHub Releases once every 24 hours"
+                            checked={previewAutoCheckUpdates}
+                            onChange={(next) => {
+                              setPreviewAutoCheckUpdates(next);
+                              showNotice(next ? 'Daily auto-check enabled' : 'Daily auto-check paused');
+                            }}
+                          />
+                        </section>
+
+                        {/* Verified Downloads Integrity Card */}
+                        <section className="rounded-[22px] border border-[#34D399]/25 bg-[#34D399]/[0.06] p-4 space-y-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-8 w-8 rounded-[11px] border border-[#34D399]/30 bg-[#34D399]/15 text-[#34D399] grid place-items-center shrink-0">
+                              <ShieldCheck className="h-4 w-4" />
+                            </div>
+                            <div className="text-[13px] font-semibold">Verified downloads</div>
+                          </div>
+                          <p className="text-[11px] leading-[1.42] text-[var(--yt-muted)]">
+                            Updates download only from official GitHub Releases over HTTPS and are checked against the release SHA-256 file before Android opens the installer.
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#34D399] bg-[#34D399]/12 border border-[#34D399]/25 px-2.5 py-0.5 rounded-full">
+                              <Lock className="h-2.5 w-2.5" />
+                              HTTPS only
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#34D399] bg-[#34D399]/12 border border-[#34D399]/25 px-2.5 py-0.5 rounded-full">
+                              <Check className="h-2.5 w-2.5 stroke-[2.6]" />
+                              SHA-256 verified
+                            </span>
+                          </div>
+                        </section>
+
+                        <p className="text-center text-[10.5px] text-[var(--yt-muted)] opacity-75 pt-1 pb-1">
+                          Official GitHub Releases • Secure Update Channel
+                        </p>
+                      </div>
+                    );
+                  })()}
 
                   {/* Inline Confirmation dialog */}
                   {confirmAction && (

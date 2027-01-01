@@ -5594,64 +5594,366 @@ public final class StremioActivity extends Activity {
         return (hours / 24L) + "d ago";
     }
 
+    private void copyAboutText(String clipLabel, String value, String toastMsg) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(clipLabel, value));
+            Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {}
+    }
+
+    private LinearLayout buildMetaCell(String caption, String value, View.OnClickListener onClick) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setPadding(dp(10), dp(9), dp(10), dp(9));
+        int fill = darkMode ? Color.argb(51, 0, 0, 0) : withAlpha(textPrimary, 10);
+        int stroke = darkMode ? Color.argb(26, 255, 255, 255) : dividerColor;
+        Drawable bg = roundedBg(fill, 13, stroke, 1);
+        cell.setBackground(onClick != null ? pressable(bg) : bg);
+
+        TextView capTv = label(caption.toUpperCase(java.util.Locale.US), 9, true, textSecondary);
+        capTv.setLetterSpacing(0.05f);
+        capTv.setIncludeFontPadding(false);
+        cell.addView(capTv);
+
+        cell.addView(spacer(2));
+
+        TextView valTv = label(value, 12, true, textPrimary);
+        valTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        valTv.setSingleLine(true);
+        valTv.setEllipsize(TextUtils.TruncateAt.END);
+        valTv.setFontFeatureSettings("tnum");
+        valTv.setIncludeFontPadding(false);
+        cell.addView(valTv);
+
+        if (onClick != null) {
+            cell.setClickable(true);
+            cell.setFocusable(true);
+            cell.setOnClickListener(onClick);
+        }
+        return cell;
+    }
+
+    private LinearLayout buildTrustPill(String iconName, String text, int fgColor, int bgColor, int strokeColor) {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(9), dp(4), dp(9), dp(4));
+        pill.setBackground(roundedBg(bgColor, 999, strokeColor, 1));
+
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(UiIcons.get(iconName, fgColor));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(11), dp(11));
+        iconLp.setMargins(0, 0, dp(5), 0);
+        pill.addView(iv, iconLp);
+
+        TextView tv = label(text, 10, true, fgColor);
+        tv.setIncludeFontPadding(false);
+        pill.addView(tv);
+        return pill;
+    }
+
     private void renderUpdatesPage() {
-        bodyContainer.addView(sectionHeader("Current Build"));
-        LinearLayout infoCard = settingsCard();
-        infoCard.addView(label("TubeStream", 16, true, textPrimary));
-        infoCard.addView(spacer(4));
-        long lastCheckMs = app.tubestream.extension.update.AppUpdateChecker.getLastCheckMs(this);
-        TextView buildTv = label(
-            app.tubestream.extension.update.AppUpdateChecker.currentBuildLabel()
-                + " · Last checked: " + formatRelativeTime(lastCheckMs),
-            12, false, textSecondary
+        final String versionDisp = app.tubestream.extension.update.AppUpdateChecker.versionDisplay();
+        final String channelLbl = app.tubestream.extension.update.AppUpdateChecker.channelLabel();
+        final boolean isDebug = app.tubestream.extension.update.AppUpdateChecker.isDebugBuild();
+        final String buildNum = app.tubestream.extension.update.AppUpdateChecker.buildNumberLabel();
+        final String shortSha = app.tubestream.extension.update.AppUpdateChecker.shortShaLabel();
+        final boolean hasRealSha = app.tubestream.extension.update.AppUpdateChecker.hasRealSha();
+        final String fullBuildInfo = app.tubestream.extension.update.AppUpdateChecker.copyableBuildInfo();
+        final long lastCheckMs = app.tubestream.extension.update.AppUpdateChecker.getLastCheckMs(this);
+
+        // 1. Hero App Identity Card
+        LinearLayout heroCard = new LinearLayout(this);
+        heroCard.setOrientation(LinearLayout.VERTICAL);
+        heroCard.setPadding(dp(16), dp(18), dp(16), dp(16));
+        GradientDrawable heroBg = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] {
+                HostUiBridge.blendTowards(surfaceColor, accentColor, darkMode ? 0.22f : 0.10f),
+                surfaceColor
+            }
         );
-        buildTv.setFontFeatureSettings("tnum");
-        infoCard.addView(buildTv);
-        infoCard.addView(spacer(10));
-        infoCard.addView(toggleRow(
+        heroBg.setCornerRadius(dp(24));
+        heroBg.setStroke(dp(1), darkMode ? Color.argb(46, 255, 255, 255) : dividerColor);
+        heroCard.setBackground(heroBg);
+
+        LinearLayout heroTop = new LinearLayout(this);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout appMark = new FrameLayout(this);
+        GradientDrawable markBg = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] {
+                HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.14f),
+                HostUiBridge.blendTowards(accentColor, Color.BLACK, 0.24f)
+            }
+        );
+        markBg.setCornerRadius(dp(17));
+        markBg.setStroke(dp(1), Color.argb(72, 255, 255, 255));
+        appMark.setBackground(markBg);
+        ImageView markIcon = new ImageView(this);
+        markIcon.setImageDrawable(UiIcons.get("play", onAccentColor));
+        appMark.addView(markIcon, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        markLp.setMargins(0, 0, dp(14), 0);
+        heroTop.addView(appMark, markLp);
+
+        LinearLayout heroMeta = new LinearLayout(this);
+        heroMeta.setOrientation(LinearLayout.VERTICAL);
+        TextView nameTv = label("TubeStream", 20, true, textPrimary);
+        nameTv.setLetterSpacing(-0.025f);
+        nameTv.setIncludeFontPadding(false);
+        heroMeta.addView(nameTv);
+
+        LinearLayout versionRow = new LinearLayout(this);
+        versionRow.setOrientation(LinearLayout.HORIZONTAL);
+        versionRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams vRowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        vRowLp.topMargin = dp(4);
+        TextView verTv = label(versionDisp, 12, true, textSecondary);
+        verTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        verTv.setFontFeatureSettings("tnum");
+        verTv.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        verLp.setMargins(0, 0, dp(7), 0);
+        versionRow.addView(verTv, verLp);
+
+        int badgeColor = isDebug
+            ? Color.parseColor(darkMode ? "#FBBF24" : "#B45309")
+            : Color.parseColor(darkMode ? "#34D399" : "#059669");
+        int badgeBg = isDebug
+            ? Color.argb(darkMode ? 36 : 28, 251, 191, 36)
+            : Color.argb(darkMode ? 36 : 28, 52, 211, 153);
+        int badgeStroke = isDebug
+            ? Color.argb(76, 251, 191, 36)
+            : Color.argb(76, 52, 211, 153);
+        TextView channelBadge = label(channelLbl, 9, true, badgeColor);
+        channelBadge.setLetterSpacing(0.06f);
+        channelBadge.setIncludeFontPadding(false);
+        channelBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
+        channelBadge.setBackground(roundedBg(badgeBg, 999, badgeStroke, 1));
+        versionRow.addView(channelBadge);
+        heroMeta.addView(versionRow, vRowLp);
+        heroTop.addView(heroMeta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        FrameLayout copyBuildBtn = new FrameLayout(this);
+        int copyFill = darkMode ? Color.argb(46, 0, 0, 0) : withAlpha(textPrimary, 12);
+        int copyStroke = darkMode ? Color.argb(26, 255, 255, 255) : dividerColor;
+        copyBuildBtn.setBackground(pressable(roundedBg(copyFill, 11, copyStroke, 1)));
+        copyBuildBtn.setContentDescription("Copy build info");
+        ImageView copyIcon = new ImageView(this);
+        copyIcon.setImageDrawable(UiIcons.get("copy", textSecondary));
+        copyBuildBtn.addView(copyIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        copyBuildBtn.setOnClickListener(v -> copyAboutText("TubeStream build info", fullBuildInfo, "Build info copied"));
+        heroTop.addView(copyBuildBtn, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        heroCard.addView(heroTop);
+        heroCard.addView(spacer(15));
+
+        LinearLayout metaGrid = new LinearLayout(this);
+        metaGrid.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams cellLp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cellLp1.setMargins(0, 0, dp(8), 0);
+        LinearLayout.LayoutParams cellLp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cellLp2.setMargins(0, 0, dp(8), 0);
+        LinearLayout.LayoutParams cellLp3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+
+        metaGrid.addView(buildMetaCell("Build", buildNum, null), cellLp1);
+        metaGrid.addView(
+            buildMetaCell("Commit", shortSha, hasRealSha
+                ? v -> copyAboutText("Commit hash", shortSha, "Commit " + shortSha + " copied")
+                : null),
+            cellLp2
+        );
+        metaGrid.addView(buildMetaCell("Checked", formatRelativeTime(lastCheckMs), null), cellLp3);
+        heroCard.addView(metaGrid);
+
+        LinearLayout.LayoutParams heroCardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        heroCardLp.topMargin = dp(4);
+        heroCardLp.bottomMargin = dp(14);
+        bodyContainer.addView(heroCard, heroCardLp);
+
+        // 2. Update Checker & Auto-Check Card
+        final app.tubestream.extension.update.AppUpdateChecker.UpdateInfo info = pendingUpdateInfo;
+        final int greenFg = Color.parseColor(darkMode ? "#34D399" : "#059669");
+        final int greenBg = Color.argb(darkMode ? 36 : 26, 52, 211, 153);
+        final int greenBorder = Color.argb(darkMode ? 76 : 64, 52, 211, 153);
+        final int errFg = Color.parseColor(darkMode ? "#FF6B73" : "#DC2626");
+        final int errBg = Color.argb(darkMode ? 34 : 24, 255, 91, 99);
+        final int errBorder = Color.argb(72, 255, 91, 99);
+
+        LinearLayout updateCard = new LinearLayout(this);
+        updateCard.setOrientation(LinearLayout.VERTICAL);
+        updateCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        updateCard.setBackground(roundedBg(surfaceColor, 22, darkMode ? Color.argb(26, 255, 255, 255) : dividerColor, 1));
+
+        // Status banner
+        int bannerBg = darkMode ? HostUiBridge.blendTowards(surfaceColor, Color.BLACK, 0.14f) : surface2Color;
+        int bannerBorder = darkMode ? Color.argb(26, 255, 255, 255) : dividerColor;
+        int statusIconBg = darkMode ? Color.argb(22, 255, 255, 255) : withAlpha(textPrimary, 16);
+        int statusIconFg = HostUiBridge.blendTowards(accentColor, Color.WHITE, darkMode ? 0.25f : 0f);
+        String statusIconName = "refresh";
+        String bannerTitle = "Ready to check";
+        String bannerSub = "Official GitHub Releases channel";
+
+        if (updateChecking) {
+            bannerTitle = "Checking for updates…";
+            bannerSub = "Contacting official GitHub Releases";
+        } else if (lastUpdateCheckFailed) {
+            bannerBg = errBg;
+            bannerBorder = errBorder;
+            statusIconBg = Color.argb(46, 255, 91, 99);
+            statusIconFg = errFg;
+            statusIconName = "info";
+            bannerTitle = "Could not check updates";
+            bannerSub = (updateStatusNote != null && !updateStatusNote.isEmpty())
+                ? updateStatusNote : "Check your connection and try again";
+        } else if (info != null) {
+            bannerBg = withAlpha(accentColor, darkMode ? 36 : 24);
+            bannerBorder = withAlpha(accentColor, 82);
+            statusIconBg = withAlpha(accentColor, 54);
+            statusIconFg = darkMode ? HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.35f) : accentColor;
+            statusIconName = "download";
+            bannerTitle = "Update available";
+            bannerSub = info.getTagName() + " is ready to download & install";
+        } else if (lastCheckMs > 0L) {
+            bannerBg = greenBg;
+            bannerBorder = greenBorder;
+            statusIconBg = Color.argb(51, 52, 211, 153);
+            statusIconFg = greenFg;
+            statusIconName = "check";
+            bannerTitle = "You're up to date";
+            bannerSub = versionDisp + (isDebug ? "-debug" : "") + " is the latest build";
+        }
+
+        LinearLayout statusBanner = new LinearLayout(this);
+        statusBanner.setOrientation(LinearLayout.HORIZONTAL);
+        statusBanner.setGravity(Gravity.CENTER_VERTICAL);
+        statusBanner.setPadding(dp(12), dp(10), dp(12), dp(10));
+        statusBanner.setBackground(roundedBg(bannerBg, 14, bannerBorder, 1));
+
+        FrameLayout statusBadge = new FrameLayout(this);
+        statusBadge.setBackground(roundedBg(statusIconBg, 999, 0, 0));
+        if (updateChecking) {
+            ProgressBar spin = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+            spin.setIndeterminateTintList(ColorStateList.valueOf(statusIconFg));
+            statusBadge.addView(spin, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        } else {
+            ImageView sIv = new ImageView(this);
+            sIv.setImageDrawable(UiIcons.get(statusIconName, statusIconFg));
+            statusBadge.addView(sIv, new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
+        }
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+        badgeLp.setMargins(0, 0, dp(10), 0);
+        statusBanner.addView(statusBadge, badgeLp);
+
+        LinearLayout statusCopy = new LinearLayout(this);
+        statusCopy.setOrientation(LinearLayout.VERTICAL);
+        TextView stTitle = label(bannerTitle, 13, true, textPrimary);
+        stTitle.setIncludeFontPadding(false);
+        statusCopy.addView(stTitle);
+        TextView stSub = label(bannerSub, 11, false, textSecondary);
+        stSub.setPadding(0, dp(2), 0, 0);
+        stSub.setIncludeFontPadding(false);
+        statusCopy.addView(stSub);
+        statusBanner.addView(statusCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        updateCard.addView(statusBanner);
+
+        updateCard.addView(spacer(14));
+
+        // Primary gradient pill button
+        LinearLayout checkPill = new LinearLayout(this);
+        checkPill.setOrientation(LinearLayout.HORIZONTAL);
+        checkPill.setGravity(Gravity.CENTER);
+        checkPill.setPadding(dp(16), dp(12), dp(16), dp(12));
+        GradientDrawable btnGrad = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] {
+                HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.14f),
+                accentColor
+            }
+        );
+        btnGrad.setCornerRadius(dp(999));
+        checkPill.setBackground(updateChecking ? btnGrad : pressable(btnGrad));
+        checkPill.setAlpha(updateChecking ? 0.72f : 1f);
+        checkPill.setEnabled(!updateChecking);
+        checkPill.setClickable(!updateChecking);
+        checkPill.setFocusable(!updateChecking);
+        if (updateChecking) {
+            ProgressBar btnSpin = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+            btnSpin.setIndeterminateTintList(ColorStateList.valueOf(onAccentColor));
+            LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+            spLp.setMargins(0, 0, dp(8), 0);
+            checkPill.addView(btnSpin, spLp);
+        } else {
+            ImageView btnIv = new ImageView(this);
+            btnIv.setImageDrawable(UiIcons.get(lastUpdateCheckFailed ? "refresh" : "download", onAccentColor));
+            LinearLayout.LayoutParams bIvLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+            bIvLp.setMargins(0, 0, dp(8), 0);
+            checkPill.addView(btnIv, bIvLp);
+        }
+        String checkLabel = updateChecking ? "Checking GitHub Releases…"
+            : (lastUpdateCheckFailed ? "Retry check" : "Check for updates");
+        TextView btnTv = label(checkLabel, 13, true, onAccentColor);
+        btnTv.setIncludeFontPadding(false);
+        checkPill.addView(btnTv);
+        checkPill.setOnClickListener(v -> checkUpdatesNow(true));
+        updateCard.addView(checkPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        updateCard.addView(spacer(14));
+        updateCard.addView(divider());
+        updateCard.addView(spacer(4));
+
+        updateCard.addView(toggleRow(
             "Auto-check daily",
             "Silently checks GitHub Releases once every 24 hours",
             app.tubestream.extension.update.AppUpdateChecker.isAutoCheckEnabled(this),
-            v -> app.tubestream.extension.update.AppUpdateChecker.setAutoCheckEnabled(this, v)
+            v -> {
+                app.tubestream.extension.update.AppUpdateChecker.setAutoCheckEnabled(this, v);
+                Toast.makeText(this, v ? "Daily auto-check enabled" : "Daily auto-check paused", Toast.LENGTH_SHORT).show();
+            }
         ));
-        infoCard.addView(spacer(10));
-        String checkLabel = updateChecking ? "Checking…" : (lastUpdateCheckFailed ? "Retry check" : "Check for updates");
-        Button checkBtn = primaryRoundedButton(checkLabel);
-        checkBtn.setEnabled(!updateChecking);
-        checkBtn.setOnClickListener(v -> checkUpdatesNow(true));
-        infoCard.addView(checkBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-        if (updateStatusNote != null && !updateStatusNote.isEmpty()) {
-            infoCard.addView(spacer(8));
-            int noteColor = lastUpdateCheckFailed ? Color.parseColor("#FF5B63")
-                : (pendingUpdateInfo != null ? Color.parseColor("#22C55E") : textSecondary);
-            infoCard.addView(label(updateStatusNote, 12, false, noteColor));
-        }
-        bodyContainer.addView(infoCard);
 
-        final app.tubestream.extension.update.AppUpdateChecker.UpdateInfo info = pendingUpdateInfo;
+        LinearLayout.LayoutParams updCardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        updCardLp.bottomMargin = dp(14);
+        bodyContainer.addView(updateCard, updCardLp);
+
+        // 3. Pending Update Card (shown when a newer release is available)
         if (info != null) {
-            bodyContainer.addView(sectionHeader("Update Available"));
-            LinearLayout updCard = settingsCard();
-            updCard.setBackground(roundedBg(surfaceColor, 14, accentColor, 1));
-            updCard.addView(label(info.getTitle(), 15, true, textPrimary));
+            LinearLayout availCard = new LinearLayout(this);
+            availCard.setOrientation(LinearLayout.VERTICAL);
+            availCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+            availCard.setBackground(roundedBg(surfaceColor, 22, accentColor, 1));
+            availCard.addView(label(info.getTitle(), 15, true, textPrimary));
             String meta = info.getTagName()
                 + (!info.getPublishedDate().isEmpty() ? " · " + info.getPublishedDate() : "")
                 + (!info.formattedSize().isEmpty() ? " · " + info.formattedSize() : "");
-            TextView metaTv = label(meta, 11, false, Color.parseColor("#F5C518"));
+            TextView metaTv = label(meta, 11, false, Color.parseColor("#FBBF24"));
             metaTv.setFontFeatureSettings("tnum");
             metaTv.setPadding(0, dp(3), 0, dp(8));
-            updCard.addView(metaTv);
+            availCard.addView(metaTv);
             if (!info.getReleaseNotes().isEmpty()) {
                 TextView notesTv = label(info.getReleaseNotes(), 12, false, textSecondary);
                 notesTv.setPadding(0, 0, 0, dp(12));
-                updCard.addView(notesTv);
+                availCard.addView(notesTv);
             }
             Button installBtn = primaryRoundedButton("Download & Install");
-            installBtn.setBackground(pressable(roundedBg(accentColor, materialMode ? 999 : 12, 0, 0)));
+            installBtn.setBackground(pressable(roundedBg(accentColor, 999, 0, 0)));
             installBtn.setOnClickListener(v -> showUpdateDownloadDialog(info));
-            updCard.addView(installBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-            updCard.addView(spacer(6));
+            availCard.addView(installBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+            availCard.addView(spacer(6));
             Button ignoreBtn = outlineButton("Skip this version");
+            ignoreBtn.setBackground(pressable(roundedBg(surface2Color, 999, dividerColor, 1)));
             ignoreBtn.setOnClickListener(v -> {
                 app.tubestream.extension.update.AppUpdateChecker.ignoreTag(this, info.getTagName());
                 pendingUpdateInfo = null;
@@ -5659,18 +5961,64 @@ public final class StremioActivity extends Activity {
                 renderBottomNav();
                 renderActiveTab();
             });
-            updCard.addView(ignoreBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
-            bodyContainer.addView(updCard);
+            availCard.addView(ignoreBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+            LinearLayout.LayoutParams availLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            availLp.bottomMargin = dp(14);
+            bodyContainer.addView(availCard, availLp);
         }
 
-        LinearLayout safeCard = settingsCard();
-        safeCard.addView(label("Verified downloads", 13, true, textPrimary));
-        safeCard.addView(spacer(4));
-        safeCard.addView(label(
-            "Updates download only from official GitHub Releases over HTTPS and are checked against the release SHA-256 file before Android opens the installer.",
-            11, false, textSecondary
+        // 4. Verified Downloads Integrity Card
+        LinearLayout safeCard = new LinearLayout(this);
+        safeCard.setOrientation(LinearLayout.VERTICAL);
+        safeCard.setPadding(dp(16), dp(15), dp(16), dp(15));
+        safeCard.setBackground(roundedBg(
+            Color.argb(darkMode ? 16 : 20, 52, 211, 153),
+            22,
+            Color.argb(darkMode ? 52 : 68, 52, 211, 153),
+            1
         ));
+
+        LinearLayout safeHead = new LinearLayout(this);
+        safeHead.setOrientation(LinearLayout.HORIZONTAL);
+        safeHead.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout shieldBadge = new FrameLayout(this);
+        shieldBadge.setBackground(roundedBg(greenBg, 11, greenBorder, 1));
+        ImageView shieldIv = new ImageView(this);
+        shieldIv.setImageDrawable(UiIcons.get("shield_check", greenFg));
+        shieldBadge.addView(shieldIv, new FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER));
+        LinearLayout.LayoutParams shieldLp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        shieldLp.setMargins(0, 0, dp(10), 0);
+        safeHead.addView(shieldBadge, shieldLp);
+        safeHead.addView(label("Verified downloads", 13, true, textPrimary));
+        safeCard.addView(safeHead);
+
+        safeCard.addView(spacer(10));
+        TextView safeCopy = label(
+            "Updates download only from official GitHub Releases over HTTPS and are checked against the release SHA-256 file before Android opens the installer.",
+            11, false, darkMode ? Color.parseColor("#CFD1E3") : textSecondary
+        );
+        safeCopy.setLineSpacing(dp(2), 1f);
+        safeCard.addView(safeCopy);
+
+        safeCard.addView(spacer(10));
+        BadgeWrapLayout trustRow = new BadgeWrapLayout(this, dp(6), dp(6));
+        int pillFg = darkMode ? Color.parseColor("#B7F3D9") : Color.parseColor("#047857");
+        int pillBg = Color.argb(darkMode ? 30 : 24, 52, 211, 153);
+        int pillStroke = Color.argb(darkMode ? 56 : 70, 52, 211, 153);
+        trustRow.addView(buildTrustPill("lock", "HTTPS only", pillFg, pillBg, pillStroke));
+        trustRow.addView(buildTrustPill("check", "SHA-256 verified", pillFg, pillBg, pillStroke));
+        safeCard.addView(trustRow);
+
         bodyContainer.addView(safeCard);
+
+        // 5. Footer
+        TextView sourceFooter = label("Official GitHub Releases • Secure Update Channel", 11, false, textSecondary);
+        sourceFooter.setAlpha(0.72f);
+        sourceFooter.setGravity(Gravity.CENTER);
+        sourceFooter.setPadding(0, dp(14), 0, dp(12));
+        bodyContainer.addView(sourceFooter);
     }
 
     private void showUpdateDownloadDialog(final app.tubestream.extension.update.AppUpdateChecker.UpdateInfo info) {
