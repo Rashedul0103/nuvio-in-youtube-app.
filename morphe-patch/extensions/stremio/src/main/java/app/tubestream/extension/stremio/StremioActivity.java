@@ -3101,11 +3101,13 @@ public final class StremioActivity extends Activity {
         boolean showDescription, boolean showDots
     ) {
         int screenH = getResources().getDisplayMetrics().heightPixels;
-        int maxH = Math.max(dp(340), Math.round(screenH * 0.50f));
+        boolean portraitOverlay = "portrait-fade".equals(heroStyle) || "portrait-rounded".equals(heroStyle);
+        float ratio = portraitOverlay ? 0.55f : 0.60f;
+        int floorDp = portraitOverlay ? 360 : 390;
+        int maxH = Math.max(dp(floorDp), Math.round(screenH * ratio));
         boolean hasActions = showWatch || showSave || showInfo;
         int shrinkDp = 0;
         if (!hasActions) shrinkDp += 34;
-        boolean portraitOverlay = "portrait-fade".equals(heroStyle) || "portrait-rounded".equals(heroStyle);
         if (portraitOverlay) {
             if (!showDescription && !showDots) shrinkDp += 34;
             else if (!showDescription) shrinkDp += 14;
@@ -3114,7 +3116,7 @@ public final class StremioActivity extends Activity {
             if (!showDescription) shrinkDp += 22;
             if (!showDots) shrinkDp += 16;
         }
-        int minH = Math.max(dp(280), maxH - dp(72));
+        int minH = Math.max(dp(300), maxH - dp(72));
         return Math.max(minH, Math.min(maxH, maxH - dp(shrinkDp)));
     }
 
@@ -3370,9 +3372,9 @@ public final class StremioActivity extends Activity {
             col.setClipToPadding(false);
             col.setPadding(0, topSafe + dp(10), 0, dp(darkBg ? 10 : 18));
 
-            int stageH = Math.max(dp(160), Math.round(cardH * 0.49f));
-            int cardW = Math.min(screenW - dp(88), dp(292));
-            int peekCardH = stageH - dp(6);
+            int stageH = Math.max(dp(196), Math.round(cardH * 0.54f));
+            int cardW = Math.min(screenW - dp(84), dp(296));
+            int peekCardH = stageH - dp(8);
 
             FrameLayout stage = new FrameLayout(this);
             stage.setClipChildren(false);
@@ -3565,9 +3567,9 @@ public final class StremioActivity extends Activity {
             col.setClipToPadding(false);
             col.setPadding(0, topSafe + dp(10), 0, dp(darkBg ? 8 : 18));
 
-            int stageH = Math.max(dp(168), Math.round(cardH * 0.50f));
-            int deckH = stageH - dp(6);
-            int deckW = Math.round(deckH * 0.78f);
+            int stageH = Math.max(dp(200), Math.round(cardH * 0.53f));
+            int deckH = stageH - dp(8);
+            int deckW = Math.round(deckH * 0.80f);
 
             FrameLayout deckStage = new FrameLayout(this);
             deckStage.setClipChildren(false);

@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_HERO_ELEMENT_VISIBILITY,
-  HERO_MAX_HEIGHT_PX,
-  HERO_MIN_HEIGHT_PX,
+  HERO_CAROUSEL_MAX_HEIGHT_PX,
+  HERO_CAROUSEL_MIN_HEIGHT_PX,
+  HERO_PORTRAIT_MAX_HEIGHT_PX,
+  HERO_PORTRAIT_MIN_HEIGHT_PX,
   HERO_STYLE_OPTIONS,
   buildHeroItems,
   computeCenteredPeekCardStyle,
@@ -115,17 +117,25 @@ test('computeFannedDeckCardStyle fans cards with 3D rotation and depth ordering'
   assert.ok(left.zIndex < active.zIndex);
 });
 
-test('computeHeroViewportHeight stays at 50% (390px) max and shrinks dynamically as elements hide', () => {
-  assert.equal(HERO_MAX_HEIGHT_PX, 390);
-  const fullHeight = computeHeroViewportHeight(DEFAULT_HERO_ELEMENT_VISIBILITY, 'centered-peek');
-  assert.equal(fullHeight, 390);
-  assert.equal(computeHeroViewportHeight(DEFAULT_HERO_ELEMENT_VISIBILITY, 'portrait-fade'), 390);
+test('computeHeroViewportHeight uses 55% (429px) for Fade/Rounded and 60% (468px) for Peek/Deck and shrinks as elements hide', () => {
+  assert.equal(HERO_PORTRAIT_MAX_HEIGHT_PX, 429);
+  assert.equal(HERO_CAROUSEL_MAX_HEIGHT_PX, 468);
+
+  const peekFull = computeHeroViewportHeight(DEFAULT_HERO_ELEMENT_VISIBILITY, 'centered-peek');
+  const deckFull = computeHeroViewportHeight(DEFAULT_HERO_ELEMENT_VISIBILITY, 'fanned-deck');
+  const fadeFull = computeHeroViewportHeight(DEFAULT_HERO_ELEMENT_VISIBILITY, 'portrait-fade');
+  const roundedFull = computeHeroViewportHeight(DEFAULT_HERO_ELEMENT_VISIBILITY, 'portrait-rounded');
+
+  assert.equal(peekFull, 468);
+  assert.equal(deckFull, 468);
+  assert.equal(fadeFull, 429);
+  assert.equal(roundedFull, 429);
 
   const noDesc = computeHeroViewportHeight(
     { ...DEFAULT_HERO_ELEMENT_VISIBILITY, showDescription: false },
     'centered-peek'
   );
-  assert.ok(noDesc < fullHeight && noDesc >= HERO_MIN_HEIGHT_PX);
+  assert.ok(noDesc < peekFull && noDesc >= HERO_CAROUSEL_MIN_HEIGHT_PX);
 
   const noActions = computeHeroViewportHeight(
     {
@@ -136,9 +146,9 @@ test('computeHeroViewportHeight stays at 50% (390px) max and shrinks dynamically
     },
     'fanned-deck'
   );
-  assert.ok(noActions < fullHeight && noActions >= HERO_MIN_HEIGHT_PX);
+  assert.ok(noActions < deckFull && noActions >= HERO_CAROUSEL_MIN_HEIGHT_PX);
 
-  const allHidden = computeHeroViewportHeight(
+  const peekAllHidden = computeHeroViewportHeight(
     {
       showWatch: false,
       showSave: false,
@@ -148,7 +158,7 @@ test('computeHeroViewportHeight stays at 50% (390px) max and shrinks dynamically
     },
     'centered-peek'
   );
-  assert.equal(allHidden, HERO_MIN_HEIGHT_PX);
+  assert.equal(peekAllHidden, HERO_CAROUSEL_MIN_HEIGHT_PX);
 
   const portraitAllHidden = computeHeroViewportHeight(
     {
@@ -160,7 +170,7 @@ test('computeHeroViewportHeight stays at 50% (390px) max and shrinks dynamically
     },
     'portrait-rounded'
   );
-  assert.ok(portraitAllHidden < fullHeight && portraitAllHidden >= HERO_MIN_HEIGHT_PX);
+  assert.ok(portraitAllHidden < roundedFull && portraitAllHidden >= HERO_PORTRAIT_MIN_HEIGHT_PX);
 });
 
 test('buildHeroItems falls back to showcase items when no addons or catalogs are loaded', () => {

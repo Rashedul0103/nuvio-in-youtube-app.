@@ -614,7 +614,7 @@ test('dynamic TubeStream long-press shortcut uses a safe trampoline and adaptive
   assert.match(genPatch, /exported = true/);
 });
 
-test('Android and Web share 4 demo hero presets, 50% height cap, and 5 element toggles', () => {
+test('Android and Web share 4 demo hero presets, 55%/60% height caps, and 5 element toggles', () => {
   const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
   const byName = (name: string) => {
     const found = files.find((f) => f.path.endsWith(`/${name}`));
@@ -654,7 +654,7 @@ test('Android and Web share 4 demo hero presets, 50% height cap, and 5 element t
   for (const preset of ['"centered-peek"', '"portrait-fade"', '"portrait-rounded"', '"fanned-deck"']) {
     assert.ok(activity.includes(preset), `StremioActivity.java should implement ${preset}`);
   }
-  assert.match(activity, /screenH \* 0\.50f/);
+  assert.match(activity, /0\.55f\s*:\s*0\.60f/);
   assert.match(activity, /class HeroRingDotView/);
   assert.match(activity, /class HeroSwipeFrameLayout/);
 

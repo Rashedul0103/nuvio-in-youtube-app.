@@ -23,16 +23,29 @@ export const DEFAULT_HERO_ELEMENT_VISIBILITY: HeroElementVisibility = {
   showDots: true,
 };
 
-/** Phone mockup height is 780px: 50% (390px) max when all elements are enabled, shrinking smoothly to 318px as elements are hidden */
-export const HERO_MIN_HEIGHT_PX = 318;
-export const HERO_MAX_HEIGHT_PX = 390;
+/** Phone mockup height is 780px: 55% (429px) max for Fade/Rounded and 60% (468px) max for Peek/Deck */
+export const HERO_PORTRAIT_MAX_HEIGHT_PX = 429;
+export const HERO_PORTRAIT_MIN_HEIGHT_PX = 357;
+export const HERO_CAROUSEL_MAX_HEIGHT_PX = 468;
+export const HERO_CAROUSEL_MIN_HEIGHT_PX = 396;
+export const HERO_MIN_HEIGHT_PX = HERO_PORTRAIT_MIN_HEIGHT_PX;
+export const HERO_MAX_HEIGHT_PX = HERO_CAROUSEL_MAX_HEIGHT_PX;
+
+export function getHeroHeightBounds(heroStyle?: HeroStylePreset): { min: number; max: number } {
+  const isPortraitOverlay =
+    heroStyle === 'portrait-fade' || heroStyle === 'portrait-rounded';
+  return isPortraitOverlay
+    ? { min: HERO_PORTRAIT_MIN_HEIGHT_PX, max: HERO_PORTRAIT_MAX_HEIGHT_PX }
+    : { min: HERO_CAROUSEL_MIN_HEIGHT_PX, max: HERO_CAROUSEL_MAX_HEIGHT_PX };
+}
 
 export function computeHeroViewportHeight(
   visibility: HeroElementVisibility,
   heroStyle?: HeroStylePreset
 ): number {
+  const { min, max } = getHeroHeightBounds(heroStyle);
   const hasActions = visibility.showWatch || visibility.showSave || visibility.showInfo;
-  let height = HERO_MAX_HEIGHT_PX;
+  let height = max;
   if (!hasActions) height -= 34;
 
   const isPortraitOverlay =
@@ -50,7 +63,7 @@ export function computeHeroViewportHeight(
     if (!visibility.showDots) height -= 16;
   }
 
-  return Math.max(HERO_MIN_HEIGHT_PX, Math.min(HERO_MAX_HEIGHT_PX, height));
+  return Math.max(min, Math.min(max, height));
 }
 
 export const HERO_STYLE_OPTIONS: ReadonlyArray<HeroStyleOption> = [

@@ -220,16 +220,16 @@ export function HeroSectionPresets({
           }}
         />
 
-        {/* Large Centered Peek Stage inside 50% Hero */}
+        {/* Large Centered Peek Stage inside 60% Hero */}
         <div
-          className="relative z-10 w-full h-[196px] shrink-0 flex items-center justify-center overflow-hidden touch-pan-y cursor-grab active:cursor-grabbing"
+          className="relative z-10 w-full h-[252px] shrink-0 flex items-center justify-center overflow-hidden touch-pan-y cursor-grab active:cursor-grabbing"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={(e) => handlePointerEnd(e, 42)}
           onPointerCancel={handlePointerCancel}
         >
           {slides.map((slide, idx) => {
-            const t = computeCenteredPeekCardStyle(idx, safeIndex, total, dragPx, 280);
+            const t = computeCenteredPeekCardStyle(idx, safeIndex, total, dragPx, 292);
             const activeCard = idx === safeIndex && !isDragging;
             return (
               <button
@@ -248,7 +248,7 @@ export function HeroSectionPresets({
                     onSelectIndex(idx);
                   }
                 }}
-                className={`absolute w-[280px] h-[186px] rounded-[20px] overflow-hidden bg-[#1c2126] border border-white/[0.14] shadow-[0_18px_40px_rgba(0,0,0,0.56)] focus-visible:outline-2 focus-visible:outline-white ${
+                className={`absolute w-[292px] h-[238px] rounded-[20px] overflow-hidden bg-[#1c2126] border border-white/[0.14] shadow-[0_18px_40px_rgba(0,0,0,0.56)] focus-visible:outline-2 focus-visible:outline-white ${
                   isDragging
                     ? ''
                     : 'transition-[transform,opacity,filter] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]'
@@ -809,9 +809,9 @@ export function HeroSectionPresets({
         />
       </div>
 
-      {/* Large 3D Fanned Card Deck Stage inside 50% Hero */}
+      {/* Large 3D Fanned Card Deck Stage inside 60% Hero */}
       <div
-        className="group relative z-10 h-[198px] shrink-0 flex items-center justify-center touch-pan-y cursor-grab active:cursor-grabbing"
+        className="group relative z-10 h-[246px] shrink-0 flex items-center justify-center touch-pan-y cursor-grab active:cursor-grabbing"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => handlePointerEnd(e, 42)}
@@ -845,11 +845,11 @@ export function HeroSectionPresets({
         )}
 
         <div
-          className="relative w-[158px] h-[194px]"
+          className="relative w-[188px] h-[234px]"
           style={{ perspective: '1050px' }}
         >
           {slides.map((slide, idx) => {
-            const t = computeFannedDeckCardStyle(idx, safeIndex, total, dragPx, 158);
+            const t = computeFannedDeckCardStyle(idx, safeIndex, total, dragPx, 188);
             const activeCard = idx === safeIndex && !isDragging;
             return (
               <button
