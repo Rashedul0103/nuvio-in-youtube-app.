@@ -814,6 +814,7 @@ public final class StremioActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (glassChecked && libraryStore != null) libraryStore.setGlassProbe(false);
         main.removeCallbacks(heroAutoAdvance);
         main.removeCallbacks(downloadsPollRunnable);
         PosterLoader.stopAllAnimated();
@@ -1350,7 +1351,7 @@ public final class StremioActivity extends Activity {
                 }
                 final String q = s.toString().trim();
                 navSearchDebounceRunnable = () -> {
-                    if (!navSearchOpen) return;
+                    if (!navSearchOpen || q.length() == 1) return;
                     triggerNavSearch(q, false);
                 };
                 main.postDelayed(navSearchDebounceRunnable, 380L);
@@ -1457,7 +1458,7 @@ public final class StremioActivity extends Activity {
             navSearchDebounceRunnable = null;
         }
         if (hideIme && navSearchInput != null) hideKeyboard(navSearchInput);
-        if (!q.isEmpty()) libraryStore.addRecentSearch(q);
+        if (hideIme && !q.isEmpty()) libraryStore.addRecentSearch(q);
         boolean wasSearch = "search".equals(activeTab) && activeDetails == null
             && activeAddonCollection == null && activeRowPage == null;
         lastSearchQuery = q;
@@ -1504,6 +1505,7 @@ public final class StremioActivity extends Activity {
                 navSearchInput.setSelection(lastSearchQuery.length());
             }
             navSearchSuppressWatcher = false;
+            if (refreshSearchView && "search".equals(activeTab) && activeDetails == null) renderActiveTab();
             navSearchPill.setVisibility(View.VISIBLE);
             navSearchPill.animate().cancel();
             navSearchPill.animate()
@@ -2269,6 +2271,7 @@ public final class StremioActivity extends Activity {
         headerTitle.setPadding(dp(subPage ? 6 : 8), 0, 0, 0);
         if (!key.equals(shownKey)) {
             shownKey = key;
+            setNavDockHidden(false);
             bodyContainer.animate().cancel();
             bodyContainer.setAlpha(0f);
             bodyContainer.setTranslationY(dp(12));
@@ -10324,6 +10327,7 @@ public final class StremioActivity extends Activity {
     ) {
         if (metaId == null || metaId.isEmpty()) return;
         cancelInstantPlay();
+        if (navSearchOpen) setNavSearchOpen(false, false);
         final int gen = instantPlayGeneration;
 
         String title = preview != null ? preview.optString("name", fallbackName) : fallbackName;
@@ -10826,6 +10830,10 @@ public final class StremioActivity extends Activity {
         }
         if (metaId.startsWith("tt")) st.imdbId = metaId;
         else if (preview != null) st.imdbId = preview.optString("imdb_id", "");
+        if (navSearchOpen) {
+            if (!lastSearchQuery.isEmpty()) libraryStore.addRecentSearch(lastSearchQuery);
+            setNavSearchOpen(false, false);
+        }
         activeDetails = st;
         renderActiveTab();
 
