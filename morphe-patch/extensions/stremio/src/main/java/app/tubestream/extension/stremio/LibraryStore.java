@@ -915,8 +915,24 @@ public final class LibraryStore {
     public synchronized void setNavHideLibrary(boolean v) { prefs.edit().putBoolean("pref_nav_hide_library", v).apply(); }
     public synchronized boolean getNavHideSearch() { return prefs.getBoolean("pref_nav_hide_search", false); }
     public synchronized void setNavHideSearch(boolean v) { prefs.edit().putBoolean("pref_nav_hide_search", v).apply(); }
+    public synchronized String getNavBlurStrength() { return prefs.getString("pref_nav_blur_strength", "medium"); }
+    public synchronized void setNavBlurStrength(String v) { prefs.edit().putString("pref_nav_blur_strength", v).apply(); }
+    public synchronized String getNavGloss() { return prefs.getString("pref_nav_gloss", "soft"); }
+    public synchronized void setNavGloss(String v) { prefs.edit().putString("pref_nav_gloss", v).apply(); }
+    public synchronized boolean getNavGlow() { return prefs.getBoolean("pref_nav_glow", true); }
+    public synchronized void setNavGlow(boolean v) { prefs.edit().putBoolean("pref_nav_glow", v).apply(); }
+    public synchronized boolean getNavMotion() { return prefs.getBoolean("pref_nav_motion", true); }
+    public synchronized void setNavMotion(boolean v) { prefs.edit().putBoolean("pref_nav_motion", v).apply(); }
+    /** Set while the blur is first drawn; still set at the next start means it took the app down. */
+    public synchronized boolean getGlassProbe() { return prefs.getBoolean("pref_glass_probe", false); }
+    public synchronized void setGlassProbe(boolean v) { prefs.edit().putBoolean("pref_glass_probe", v).commit(); }
+
     public synchronized void resetNavBarPrefs() {
         prefs.edit()
+            .remove("pref_nav_blur_strength")
+            .remove("pref_nav_gloss")
+            .remove("pref_nav_glow")
+            .remove("pref_nav_motion")
             .remove("pref_nav_pill_style")
             .remove("pref_nav_tint_mode")
             .remove("pref_nav_opacity")
@@ -1340,6 +1356,10 @@ public final class LibraryStore {
             settings.put("navOpacity", getNavOpacity());
             settings.put("navTranslucent", getNavTranslucent());
             settings.put("navBlur", getNavBlur());
+            settings.put("navBlurStrength", getNavBlurStrength());
+            settings.put("navGloss", getNavGloss());
+            settings.put("navGlow", getNavGlow());
+            settings.put("navMotion", getNavMotion());
             settings.put("navLabelMode", getNavLabelMode());
             settings.put("navNarrow", getNavNarrow());
             settings.put("navAutoHideScroll", getNavAutoHideScroll());
@@ -1504,6 +1524,10 @@ public final class LibraryStore {
                 if (settings.has("navOpacity")) setNavOpacity(settings.optString("navOpacity", "balanced"));
                 if (settings.has("navTranslucent")) setNavTranslucent(settings.optBoolean("navTranslucent", true));
                 if (settings.has("navBlur")) setNavBlur(settings.optBoolean("navBlur", true));
+                if (settings.has("navBlurStrength")) setNavBlurStrength(settings.optString("navBlurStrength", "medium"));
+                if (settings.has("navGloss")) setNavGloss(settings.optString("navGloss", "soft"));
+                if (settings.has("navGlow")) setNavGlow(settings.optBoolean("navGlow", true));
+                if (settings.has("navMotion")) setNavMotion(settings.optBoolean("navMotion", true));
                 if (settings.has("navLabelMode")) setNavLabelMode(settings.optString("navLabelMode", "show"));
                 if (settings.has("navNarrow")) setNavNarrow(settings.optBoolean("navNarrow", false));
                 if (settings.has("navAutoHideScroll")) setNavAutoHideScroll(settings.optBoolean("navAutoHideScroll", false));

@@ -247,6 +247,8 @@ public final class StremioActivity extends Activity {
     private View topBack;
     private String shownKey;
     private String lastNavTab;
+    private boolean glassChecked = false;
+    private int glassSignature = 0;
     private LinearLayout bodyContainer;
     private TextView headerTitle;
     private LinearLayout bottomNav;
@@ -1397,6 +1399,17 @@ public final class StremioActivity extends Activity {
         // The window doesn't always resize for the keyboard (full-bleed Home), so lift the dock ourselves
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         parent.getViewTreeObserver().addOnGlobalLayoutListener(this::liftSearchAboveKeyboard);
+
+        if (libraryStore.getGlassProbe()) {
+            libraryStore.setNavBlur(false);
+            libraryStore.setGlassProbe(false);
+            Toast.makeText(this, "Frosted glass was turned off because the app closed while drawing it.", Toast.LENGTH_LONG).show();
+        }
+        parent.getViewTreeObserver().addOnGlobalLayoutListener(() -> main.post(this::redrawGlass));
+        parent.getViewTreeObserver().addOnPreDrawListener(() -> {
+            refreshGlass();
+            return true;
+        });
     }
 
     private void liftSearchAboveKeyboard() {
@@ -1531,6 +1544,69 @@ public final class StremioActivity extends Activity {
         }
     }
 
+    /** Glass for a whole bar: tint over a live blur of the page, plus a soft shadow. */
+    private void styleGlassBar(View bar, float radius, boolean searching) {
+        Drawable glass = createLiquidGlassBg(radius, false, searching);
+        boolean frost = libraryStore.getNavTranslucent() && libraryStore.getNavBlur()
+            && android.os.Build.VERSION.SDK_INT >= 31 && bodyContainer != null;
+        if (frost) {
+            String strength = libraryStore.getNavBlurStrength();
+            float blur = dp("light".equals(strength) ? 8 : "strong".equals(strength) ? 26 : 16);
+            glass = new GlassBackdrop(bar, bodyContainer, glass, radius, blur, bgColor, this::guardFirstBlur);
+        }
+        bar.setBackground(glass);
+        bar.setElevation(dp("off".equals(libraryStore.getNavGloss()) ? 8 : 14));
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            int shadow = libraryStore.getNavGlow() ? accentColor : Color.BLACK;
+            bar.setOutlineSpotShadowColor(shadow);
+            bar.setOutlineAmbientShadowColor(shadow);
+        }
+    }
+
+    private void guardFirstBlur() {
+        if (glassChecked) return;
+        glassChecked = true;
+        libraryStore.setGlassProbe(true);
+        main.postDelayed(() -> libraryStore.setGlassProbe(false), 1500L);
+    }
+
+    /** Redraws the blur only when the page behind a bar, or the bar itself, has moved. */
+    private void refreshGlass() {
+        if (bodyContainer == null || navTabPill == null) return;
+        int[] at = new int[2];
+        int signature = bodyContainer.getHeight();
+        for (View view : new View[]{bodyContainer, navTabPill, navSearchPill, navSearchFab}) {
+            if (view == null) continue;
+            view.getLocationInWindow(at);
+            signature = 31 * (31 * signature + at[0]) + at[1];
+        }
+        if (signature == glassSignature) return;
+        glassSignature = signature;
+        redrawGlass();
+    }
+
+    private void redrawGlass() {
+        for (View view : new View[]{navTabPill, navSearchPill, navSearchFab}) {
+            if (view != null && view.getBackground() instanceof GlassBackdrop) view.getBackground().invalidateSelf();
+        }
+    }
+
+    private void attachPressShrink(View view) {
+        if (!libraryStore.getNavMotion()) {
+            view.setOnTouchListener(null);
+            return;
+        }
+        view.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(90L).start();
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(180L).start();
+            }
+            return false; // the click still goes through
+        });
+    }
+
     private Drawable createLiquidGlassBg(float radiusPx, boolean isActivePill, boolean isSearchOpen) {
         boolean translucent = libraryStore.getNavTranslucent();
         boolean blurOn = libraryStore.getNavBlur();
@@ -1539,9 +1615,18 @@ public final class StremioActivity extends Activity {
         String pillStyle = libraryStore.getNavPillStyle();
 
         boolean useDarkGlass = "dark".equals(tintMode) || darkMode;
+        // With real blur behind it the tint can be much thinner
+        boolean frosted = translucent && blurOn && android.os.Build.VERSION.SDK_INT >= 31;
+        String gloss = libraryStore.getNavGloss();
+        final int sheen = "off".equals(gloss) ? 0 : "strong".equals(gloss) ? 72 : 34;
+        final boolean glow = libraryStore.getNavGlow() && (isActivePill || isSearchOpen);
+        final int glowColor = accentColor;
         int alphaBase;
         if (!translucent) {
             alphaBase = 255;
+        } else if (frosted) {
+            alphaBase = "subtle".equals(opacity) ? (useDarkGlass ? 76 : 112)
+                : "solid".equals(opacity) ? (useDarkGlass ? 178 : 206) : (useDarkGlass ? 122 : 158);
         } else if ("subtle".equals(opacity)) {
             alphaBase = useDarkGlass ? (blurOn ? 118 : 96) : (blurOn ? 168 : 142);
         } else if ("solid".equals(opacity)) {
@@ -1638,6 +1723,21 @@ public final class StremioActivity extends Activity {
                 ));
                 canvas.drawRoundRect(rect, r, r, fillPaint);
 
+                if (glow) {
+                    // Theme colour welling up from the bottom edge
+                    fillPaint.setShader(new android.graphics.RadialGradient(
+                        rect.centerX(), rect.bottom, Math.max(1f, rect.width() * 0.6f),
+                        Color.argb(isActivePill ? 120 : 70, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor)),
+                        Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                    canvas.drawRoundRect(rect, r, r, fillPaint);
+                }
+                if (sheen > 0) {
+                    fillPaint.setShader(new LinearGradient(
+                        rect.left, rect.top, rect.left, rect.top + rect.height() * 0.55f,
+                        Color.argb(sheen, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                    canvas.drawRoundRect(rect, r, r, fillPaint);
+                }
+
                 if (Color.alpha(topHighlight) > 0 && rect.width() > r * 1.4f) {
                     specPaint.setStyle(Paint.Style.STROKE);
                     specPaint.setStrokeWidth(Math.max(1f, strokeW * 0.9f));
@@ -1713,7 +1813,7 @@ public final class StremioActivity extends Activity {
             navTabPill.setLayoutParams(tplp);
         }
         navTabPill.setPadding(padDock, padDock, padDock, padDock);
-        navTabPill.setBackground(createLiquidGlassBg(dockH * 0.5f, false, false));
+        styleGlassBar(navTabPill, dockH * 0.5f, false);
 
         int fgPrimary = useDarkGlass ? Color.WHITE : Color.parseColor("#11131A");
         int fgMuted = useDarkGlass ? Color.argb(182, 226, 230, 242) : Color.argb(168, 30, 36, 52);
@@ -1729,7 +1829,8 @@ public final class StremioActivity extends Activity {
                 fabLp.setMarginStart(dp(narrow ? 7 : 10));
                 navSearchFab.setLayoutParams(fabLp);
             }
-            navSearchFab.setBackground(createLiquidGlassBg(dockH * 0.5f, false, navSearchOpen));
+            styleGlassBar(navSearchFab, dockH * 0.5f, navSearchOpen);
+            attachPressShrink(navSearchFab);
             if (navSearchFabIcon != null) {
                 navSearchFabIcon.setImageDrawable(UiIcons.get("search", fgPrimary));
             }
@@ -1737,7 +1838,7 @@ public final class StremioActivity extends Activity {
 
         // Restyle floating search pill
         if (navSearchPill != null) {
-            navSearchPill.setBackground(createLiquidGlassBg(dp(24), false, true));
+            styleGlassBar(navSearchPill, dp(24), true);
             if (navSearchIcon != null) {
                 navSearchIcon.setImageDrawable(UiIcons.get("search", useDarkGlass ? Color.argb(220, 255, 255, 255) : fgPrimary));
             }
@@ -1763,6 +1864,17 @@ public final class StremioActivity extends Activity {
 
         boolean changed = lastNavTab != null && !lastNavTab.equals(activeTab);
         lastNavTab = activeTab;
+        float previousLeft = -1f;
+        float previousWidth = 0f;
+        for (int i = 0; i < navTabPill.getChildCount(); i++) {
+            View old = navTabPill.getChildAt(i);
+            if (old.getBackground() instanceof SlidingHighlight && old.getWidth() > 0) {
+                previousLeft = old.getLeft();
+                previousWidth = old.getWidth();
+            }
+        }
+        final float slideLeft = previousLeft;
+        final float slideWidth = previousWidth;
         navTabPill.removeAllViews();
 
         for (int i = 0; i < tabs.size(); i++) {
@@ -1776,16 +1888,17 @@ public final class StremioActivity extends Activity {
             wrapper.setClickable(true);
             wrapper.setFocusable(true);
             if (active) {
-                wrapper.setBackground(createLiquidGlassBg(innerH * 0.5f, true, false));
-                if (changed) {
-                    wrapper.setScaleX(0.9f);
-                    wrapper.setScaleY(0.94f);
-                    wrapper.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .setDuration(240L)
-                        .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                        .start();
+                SlidingHighlight highlight = new SlidingHighlight(createLiquidGlassBg(innerH * 0.5f, true, false));
+                wrapper.setBackground(highlight);
+                if (changed && slideLeft >= 0f && libraryStore.getNavMotion()) {
+                    wrapper.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        @Override
+                        public boolean onPreDraw() {
+                            wrapper.getViewTreeObserver().removeOnPreDrawListener(this);
+                            highlight.slideFrom(slideLeft - wrapper.getLeft(), slideWidth - wrapper.getWidth());
+                            return true;
+                        }
+                    });
                 }
             } else {
                 HostUiBridge.applyBoundedRipple(wrapper);
@@ -1838,6 +1951,7 @@ public final class StremioActivity extends Activity {
                 }
             });
 
+            attachPressShrink(wrapper);
             float weight = (active && showLabel) ? (tabs.size() >= 4 ? 1.5f : 1.38f) : 1f;
             LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, innerH, weight);
             if (i > 0) cellLp.setMarginStart(dp(narrow ? 2 : 3));
@@ -4915,9 +5029,43 @@ public final class StremioActivity extends Activity {
                 renderBottomNav();
             }));
         navCard.addView(divider());
-        navCard.addView(toggleRow("Backdrop blur", "Soften frost layering behind the navigation bar",
+        navCard.addView(toggleRow("Frosted glass", "Blur the page behind the bars (Android 12 and up, needs the translucent bar)",
             libraryStore.getNavBlur(), v -> {
                 libraryStore.setNavBlur(v);
+                renderBottomNav();
+            }));
+        navCard.addView(label("Blur strength", 13, true, textPrimary));
+        navCard.addView(spacer(6));
+        navCard.addView(segmentedRow(
+            new String[][]{{"light", "Light"}, {"medium", "Medium"}, {"strong", "Strong"}},
+            libraryStore.getNavBlurStrength(),
+            val -> {
+                libraryStore.setNavBlurStrength(val);
+                renderBottomNav();
+            }
+        ));
+        navCard.addView(spacer(10));
+        navCard.addView(label("Gloss", 13, true, textPrimary));
+        navCard.addView(spacer(6));
+        navCard.addView(segmentedRow(
+            new String[][]{{"off", "Off"}, {"soft", "Soft"}, {"strong", "Strong"}},
+            libraryStore.getNavGloss(),
+            val -> {
+                libraryStore.setNavGloss(val);
+                renderBottomNav();
+            }
+        ));
+        navCard.addView(spacer(10));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Accent glow", "Theme colour glow on the active tab, search bar and shadows",
+            libraryStore.getNavGlow(), v -> {
+                libraryStore.setNavGlow(v);
+                renderBottomNav();
+            }));
+        navCard.addView(divider());
+        navCard.addView(toggleRow("Smooth motion", "Sliding tab highlight and buttons that shrink when tapped",
+            libraryStore.getNavMotion(), v -> {
+                libraryStore.setNavMotion(v);
                 renderBottomNav();
             }));
         navCard.addView(divider());
