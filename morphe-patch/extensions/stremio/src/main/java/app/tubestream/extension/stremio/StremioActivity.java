@@ -1749,7 +1749,9 @@ public final class StremioActivity extends Activity {
             content.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
 
             if (showLabel) {
-                TextView text = label(tab[1], active ? (narrow ? 11.5f : 12.5f) : (narrow ? 9f : 10f), active, active ? fgActive : fgMuted);
+                TextView text = label(tab[1], 10, active, active ? fgActive : fgMuted);
+                // Half sizes, which label() can't take
+                text.setTextSize(active ? (narrow ? 11.5f : 12.5f) : (narrow ? 9f : 10f));
                 text.setIncludeFontPadding(false);
                 text.setSingleLine(true);
                 text.setEllipsize(TextUtils.TruncateAt.END);
