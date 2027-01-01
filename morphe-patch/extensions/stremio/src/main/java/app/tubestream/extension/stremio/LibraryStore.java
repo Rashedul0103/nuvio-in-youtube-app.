@@ -817,6 +817,28 @@ public final class LibraryStore {
     public synchronized void setShelfRows(int n) { prefs.edit().putInt("pref_shelf_rows", Math.max(1, Math.min(4, n))).apply(); }
     public synchronized boolean getAutoRotateHero() { return prefs.getBoolean("pref_hero_rotate", true); }
     public synchronized void setAutoRotateHero(boolean v) { prefs.edit().putBoolean("pref_hero_rotate", v).apply(); }
+    public synchronized String getHeroStyle() {
+        String s = prefs.getString("pref_hero_style", "centered-peek");
+        if ("portrait-fade".equals(s) || "portrait-rounded".equals(s) || "fanned-deck".equals(s) || "centered-peek".equals(s)) {
+            return s;
+        }
+        return "centered-peek";
+    }
+    public synchronized void setHeroStyle(String style) {
+        String safe = ("portrait-fade".equals(style) || "portrait-rounded".equals(style) || "fanned-deck".equals(style))
+            ? style : "centered-peek";
+        prefs.edit().putString("pref_hero_style", safe).apply();
+    }
+    public synchronized boolean getHeroShowWatch() { return prefs.getBoolean("pref_hero_show_watch", true); }
+    public synchronized void setHeroShowWatch(boolean v) { prefs.edit().putBoolean("pref_hero_show_watch", v).apply(); }
+    public synchronized boolean getHeroShowSave() { return prefs.getBoolean("pref_hero_show_save", true); }
+    public synchronized void setHeroShowSave(boolean v) { prefs.edit().putBoolean("pref_hero_show_save", v).apply(); }
+    public synchronized boolean getHeroShowInfo() { return prefs.getBoolean("pref_hero_show_info", true); }
+    public synchronized void setHeroShowInfo(boolean v) { prefs.edit().putBoolean("pref_hero_show_info", v).apply(); }
+    public synchronized boolean getHeroShowDescription() { return prefs.getBoolean("pref_hero_show_description", true); }
+    public synchronized void setHeroShowDescription(boolean v) { prefs.edit().putBoolean("pref_hero_show_description", v).apply(); }
+    public synchronized boolean getHeroShowDots() { return prefs.getBoolean("pref_hero_show_dots", true); }
+    public synchronized void setHeroShowDots(boolean v) { prefs.edit().putBoolean("pref_hero_show_dots", v).apply(); }
     public synchronized boolean getHideWatched() { return prefs.getBoolean("pref_hide_watched", false); }
     public synchronized void setHideWatched(boolean v) { prefs.edit().putBoolean("pref_hide_watched", v).apply(); }
     /** How collection folders open: "auto" (follow the collection), "tabs" or "rows". */
@@ -1293,6 +1315,8 @@ public final class LibraryStore {
         prefs.edit()
             .remove("pref_theme_mode").remove("pref_folder_view")
             .remove("pref_shelf_rows").remove("pref_auto_rotate_hero").remove("pref_hero_rotate")
+            .remove("pref_hero_style").remove("pref_hero_show_watch").remove("pref_hero_show_save")
+            .remove("pref_hero_show_info").remove("pref_hero_show_description").remove("pref_hero_show_dots")
             .remove("pref_hide_watched").remove("pref_compact_posters")
             .remove("pref_show_poster_titles").remove("pref_show_poster_year")
             .remove("pref_stream_sort").remove("pref_library_sort")
@@ -1369,6 +1393,12 @@ public final class LibraryStore {
             settings.put("folderView", getFolderView());
             settings.put("shelfRows", getShelfRows());
             settings.put("autoRotateHero", getAutoRotateHero());
+            settings.put("heroStyle", getHeroStyle());
+            settings.put("heroShowWatch", getHeroShowWatch());
+            settings.put("heroShowSave", getHeroShowSave());
+            settings.put("heroShowInfo", getHeroShowInfo());
+            settings.put("heroShowDescription", getHeroShowDescription());
+            settings.put("heroShowDots", getHeroShowDots());
             settings.put("hideWatched", getHideWatched());
             settings.put("compactPosters", getCompactPosters());
             settings.put("showPosterTitles", getShowPosterTitles());
@@ -1537,6 +1567,12 @@ public final class LibraryStore {
                 setFolderView(settings.optString("folderView", "auto"));
                 setShelfRows(settings.optInt("shelfRows", 1));
                 setAutoRotateHero(settings.optBoolean("autoRotateHero", true));
+                setHeroStyle(settings.optString("heroStyle", "centered-peek"));
+                setHeroShowWatch(settings.optBoolean("heroShowWatch", true));
+                setHeroShowSave(settings.optBoolean("heroShowSave", true));
+                setHeroShowInfo(settings.optBoolean("heroShowInfo", true));
+                setHeroShowDescription(settings.optBoolean("heroShowDescription", true));
+                setHeroShowDots(settings.optBoolean("heroShowDots", true));
                 setHideWatched(settings.optBoolean("hideWatched", false));
                 if (settings.has("compactPosters")) {
                     setCompactPosters(settings.optBoolean("compactPosters", false));

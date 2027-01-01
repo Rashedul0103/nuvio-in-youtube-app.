@@ -2,9 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   ArrowUpCircle,
   Bookmark,
   Captions,
@@ -19,7 +17,6 @@ import {
   Download,
   Film,
   Folder,
-  FolderPlus,
   HardDrive,
   Home,
   Info,
@@ -73,8 +70,7 @@ import {
 } from '../lib/storage';
 import type {
   CollectionFolder,
-  HeroActionId,
-  HeroStyleMode,
+  HeroStylePreset,
   InstalledAddon,
   InstantPlayQualityKey,
   LibraryEntry,
@@ -96,7 +92,13 @@ import {
   upsertIdMapping,
 } from '../lib/cloudstreamBridge';
 import type { CloudstreamIdMapping, CloudstreamRepo } from '../types/cloudstream';
+import {
+  buildHeroItems,
+  HERO_STYLE_OPTIONS,
+  type HeroElementVisibility,
+} from '../lib/heroCarousel';
 import { CloudstreamBridgePanel } from './CloudstreamBridgePanel';
+import { HeroSectionPresets } from './HeroSectionPresets';
 import { NuvioPlayerPreviewModal } from './NuvioPlayerPreviewModal';
 import { RefineMatchModal } from './RefineMatchModal';
 import { YouTubePlayerOverlay } from './YouTubePlayerOverlay';
@@ -605,7 +607,10 @@ export function MobilePreview({
   const [navHiddenByScroll, setNavHiddenByScroll] = useState(false);
   const [librarySectionTab, setLibrarySectionTab] = useState<'watching' | 'saved' | 'downloads'>('saved');
   const [libraryFilterChip, setLibraryFilterChip] = useState<'suggest' | 'movies' | 'series' | 'plan' | 'finished'>('movies');
-  const [detailsSectionTab, setDetailsSectionTab] = useState<'episodes' | 'sources'>('episodes');
+  const [detailsSheetOpen, setDetailsSheetOpen] = useState(false);
+  const [detailsSynopsisExpanded, setDetailsSynopsisExpanded] = useState(false);
+  const [detailsUserRatings, setDetailsUserRatings] = useState<Record<string, number>>({});
+  const [showRatingPicker, setShowRatingPicker] = useState(false);
   const [previewTgMode, setPreviewTgMode] = useState<'none' | 'account' | 'bot'>('none');
   const [previewTgQuery, setPreviewTgQuery] = useState('');
   const [previewPluginTab, setPreviewPluginTab] = useState<'overview' | 'add' | 'repos' | 'providers'>('overview');
@@ -637,8 +642,6 @@ export function MobilePreview({
   const [customColorError, setCustomColorError] = useState<string | null>(null);
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroScrollY, setHeroScrollY] = useState(0);
-  const heroSwipeStartXRef = useRef<number | null>(null);
-  const heroDidSwipeRef = useRef(false);
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0);
   const [isStaleCache, setIsStaleCache] = useState(false);
@@ -957,24 +960,10 @@ export function MobilePreview({
   };
 
   // Build featured hero slides from loaded addon catalog items (or showcase layout preview when no addons installed)
-  const heroItems = useMemo(() => {
-    if (addons.length === 0) {
-      return PREVIEW_SHOWCASE_ITEMS.slice(0, 3);
-    }
-    const seen = new Set<string>();
-    const list: StremioMetaPreview[] = [];
-    for (const row of visibleCatalogRows) {
-      for (const item of row.items) {
-        const key = `${item.type}:${item.id}`;
-        if (!seen.has(key) && (item.background || item.poster)) {
-          seen.add(key);
-          list.push(item);
-        }
-        if (list.length >= 6) return list;
-      }
-    }
-    return list;
-  }, [addons.length, visibleCatalogRows]);
+  const heroItems = useMemo(
+    () => buildHeroItems(catalogRows, addons.length, PREVIEW_SHOWCASE_ITEMS, 6),
+    [addons.length, catalogRows]
+  );
 
   useEffect(() => {
     if (heroIndex >= heroItems.length) {
@@ -995,7 +984,7 @@ export function MobilePreview({
     }
     const timer = window.setInterval(() => {
       setHeroIndex((idx) => (idx + 1) % heroItems.length);
-    }, 6500);
+    }, 5200);
     return () => window.clearInterval(timer);
   }, [hostView, stremioTab, selectedPreview, heroItems.length, layoutPrefs.autoRotateHero]);
 
@@ -2263,6 +2252,9 @@ export function MobilePreview({
   };
 
   useEffect(() => {
+    setDetailsSheetOpen(false);
+    setDetailsSynopsisExpanded(false);
+    setShowRatingPicker(false);
     if (!selectedPreview) {
       detailsRequestIdRef.current += 1;
       streamsRequestIdRef.current += 1;
@@ -2302,66 +2294,27 @@ export function MobilePreview({
   const nextEpisode = findNextEpisode();
   const hasStreamAddon = enabledAddons.some((a) => addonSupportsResource(a.manifest, 'stream'));
   const isSaved = activeMeta ? library.some((l) => l.id === activeMeta.id && l.type === activeMeta.type) : false;
-  const isHeroSaved = activeHero ? library.some((l) => l.id === activeHero.id && l.type === activeHero.type) : false;
-
-  const heroStyle: HeroStyleMode =
-    layoutPrefs.heroStyle === 'spotlight' || layoutPrefs.heroStyle === 'compact'
+  const heroStyle: HeroStylePreset =
+    layoutPrefs.heroStyle === 'portrait-fade' ||
+    layoutPrefs.heroStyle === 'portrait-rounded' ||
+    layoutPrefs.heroStyle === 'fanned-deck'
       ? layoutPrefs.heroStyle
-      : 'immersive';
-  const heroBlendToRow = layoutPrefs.heroBlendToRow ?? true;
-  const heroTapToWatch = layoutPrefs.heroTapToWatch ?? true;
-  const heroShowEyebrow = layoutPrefs.heroShowEyebrow ?? true;
-  const heroShowLogo = layoutPrefs.heroShowLogo ?? true;
-  const heroShowMeta = layoutPrefs.heroShowMeta ?? true;
-  const heroShowSynopsis = layoutPrefs.heroShowSynopsis ?? true;
-  const heroShowIndicators = layoutPrefs.heroShowIndicators ?? true;
-  const heroShowWatch = layoutPrefs.heroShowWatch ?? false;
-  const heroShowSave = layoutPrefs.heroShowSave ?? true;
-  const heroShowDetails = layoutPrefs.heroShowDetails ?? true;
-  const heroButtonOrder: HeroActionId[] = (() => {
-    const allowed: HeroActionId[] = ['watch', 'save', 'details'];
-    const raw = Array.isArray(layoutPrefs.heroButtonOrder) ? layoutPrefs.heroButtonOrder : allowed;
-    const out: HeroActionId[] = [];
-    for (const id of raw) {
-      if (allowed.includes(id) && !out.includes(id)) out.push(id);
-    }
-    for (const id of allowed) {
-      if (!out.includes(id)) out.push(id);
-    }
-    return out;
-  })();
-
-  const isHeroActionVisible = (id: HeroActionId) =>
-    id === 'watch' ? heroShowWatch : id === 'save' ? heroShowSave : heroShowDetails;
-
-  const setHeroActionVisible = (id: HeroActionId, visible: boolean) => {
-    setLayoutPrefs((p) => ({
-      ...p,
-      ...(id === 'watch'
-        ? { heroShowWatch: visible }
-        : id === 'save'
-        ? { heroShowSave: visible }
-        : { heroShowDetails: visible }),
-    }));
+      : 'centered-peek';
+  const heroVisibility: HeroElementVisibility = {
+    showWatch: layoutPrefs.heroShowWatch ?? true,
+    showSave: layoutPrefs.heroShowSave ?? true,
+    showInfo: layoutPrefs.heroShowInfo ?? true,
+    showDescription: layoutPrefs.heroShowDescription ?? true,
+    showDots: layoutPrefs.heroShowDots ?? true,
   };
-
-  const moveHeroAction = (id: HeroActionId, dir: -1 | 1) => {
-    const idx = heroButtonOrder.indexOf(id);
-    const nextIdx = idx + dir;
-    if (idx < 0 || nextIdx < 0 || nextIdx >= heroButtonOrder.length) return;
-    const copy = [...heroButtonOrder];
-    const [item] = copy.splice(idx, 1);
-    copy.splice(nextIdx, 0, item);
-    setLayoutPrefs((p) => ({ ...p, heroButtonOrder: copy }));
-  };
+  const isItemSaved = (item: StremioMetaPreview) =>
+    library.some((l) => l.id === item.id && l.type === item.type);
 
   const isNuvioFullHero =
     hostView === 'stremio' &&
     stremioTab === 'home' &&
     !selectedPreview &&
-    addons.length > 0 &&
-    Boolean(activeHero) &&
-    heroStyle !== 'spotlight';
+    Boolean(activeHero);
 
   const effectiveTheme: 'light' | 'dark' | 'amoled' | 'material' | 'custom' =
     layoutPrefs.themeMode === 'custom'
@@ -2535,12 +2488,102 @@ export function MobilePreview({
     if (bodyScrollRef.current) bodyScrollRef.current.scrollTop = 0;
   };
 
+  const selectHeroStyle = (preset: HeroStylePreset) => {
+    setLayoutPrefs((p) => ({ ...p, heroStyle: preset }));
+    setHostView('stremio');
+    setStremioTab('home');
+    setSelectedPreview(null);
+    setHeroScrollY(0);
+    if (bodyScrollRef.current) bodyScrollRef.current.scrollTop = 0;
+  };
+
   return (
-    <div
-      data-yt-theme={effectiveTheme}
-      style={customThemeStyle}
-      className="relative mx-auto w-full max-w-[390px] rounded-[36px] border-[8px] border-neutral-900 dark:border-[#242424] bg-[var(--yt-bg)] text-[var(--yt-text)] shadow-2xl overflow-hidden flex flex-col h-[780px] transition-colors"
-    >
+    <div className="mx-auto w-full max-w-[390px] space-y-2.5">
+      {/* Compact Hero Style Switcher + Element Toggles above Phone Frame */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between px-0.5">
+          <span className="text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+            Hero style preview
+          </span>
+          <span className="text-[11px] font-semibold text-neutral-900 dark:text-neutral-200">
+            {HERO_STYLE_OPTIONS.find((o) => o.id === heroStyle)?.label}
+          </span>
+        </div>
+        <div
+          role="group"
+          aria-label="Hero style presets"
+          className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-neutral-100 dark:bg-white/[0.06] border border-neutral-200 dark:border-white/10"
+        >
+          {HERO_STYLE_OPTIONS.map((opt) => {
+            const active = heroStyle === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                aria-label={`Hero preset: ${opt.label}`}
+                onClick={() => selectHeroStyle(opt.id)}
+                className={`h-8 px-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap truncate ${
+                  active
+                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 shadow-sm'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                }`}
+              >
+                {opt.shortLabel}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Per-Element Visibility Quick Toggles */}
+        <div
+          role="group"
+          aria-label="Hero elements"
+          className="flex items-center gap-1 p-1 rounded-xl bg-neutral-100 dark:bg-white/[0.06] border border-neutral-200 dark:border-white/10"
+        >
+          {(
+            [
+              { key: 'heroShowWatch', label: 'Watch', enabled: heroVisibility.showWatch, grow: 'flex-1' },
+              { key: 'heroShowSave', label: 'Save', enabled: heroVisibility.showSave, grow: 'flex-1' },
+              { key: 'heroShowInfo', label: 'Info', enabled: heroVisibility.showInfo, grow: 'flex-1' },
+              { key: 'heroShowDescription', label: 'Description', enabled: heroVisibility.showDescription, grow: 'flex-[1.45]' },
+              { key: 'heroShowDots', label: 'Dots', enabled: heroVisibility.showDots, grow: 'flex-1' },
+            ] as const
+          ).map((toggle) => (
+            <button
+              key={toggle.key}
+              type="button"
+              aria-pressed={toggle.enabled}
+              aria-label={`Toggle hero ${toggle.label}`}
+              onClick={() =>
+                setLayoutPrefs((p) => ({
+                  ...p,
+                  [toggle.key]: !(p[toggle.key] ?? true),
+                }))
+              }
+              className={`${toggle.grow} min-w-0 h-7 px-1.5 rounded-lg text-[10.5px] font-medium transition-colors flex items-center justify-center gap-1 whitespace-nowrap ${
+                toggle.enabled
+                  ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 shadow-sm'
+                  : 'text-neutral-500 dark:text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 line-through decoration-neutral-400/70'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                  toggle.enabled ? 'bg-emerald-400 dark:bg-emerald-600' : 'bg-neutral-400/50'
+                }`}
+              />
+              <span>{toggle.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div
+        data-yt-theme={effectiveTheme}
+        style={customThemeStyle}
+        className="relative mx-auto w-full max-w-[390px] rounded-[36px] border-[8px] border-neutral-900 dark:border-[#242424] bg-[var(--yt-bg)] text-[var(--yt-text)] shadow-2xl overflow-hidden flex flex-col h-[780px] transition-colors"
+      >
       {/* Android 12 Status Bar */}
       <div
         className={`h-7 px-5 flex items-center justify-between text-[11px] font-medium shrink-0 tabular-nums z-30 transition-colors duration-200 ${
@@ -2696,8 +2739,12 @@ export function MobilePreview({
           onTouchEnd={handlePtrTouchEnd}
           onTouchCancel={handlePtrTouchEnd}
           onScroll={handleBodyScroll}
-          className={`flex-1 overflow-y-auto thin-scrollbar min-h-0 ${
-            hostView === 'stremio' ? (navNarrow ? 'pb-20' : 'pb-24') : ''
+          className={`flex-1 min-h-0 ${
+            hostView === 'stremio' && selectedPreview
+              ? 'overflow-hidden'
+              : `overflow-y-auto thin-scrollbar ${
+                  hostView === 'stremio' ? (navNarrow ? 'pb-20' : 'pb-24') : ''
+                }`
           }`}
         >
           {/* YOUTUBE HOME (Shows where the Nuvio button lives before tapping it) */}
@@ -2777,377 +2824,35 @@ export function MobilePreview({
               {/* HOME TAB — Cinema Contrast streaming homepage */}
               {stremioTab === 'home' && (
                 <div>
-                  {/* CUSTOMIZABLE HERO (Immersive / Spotlight / Compact) */}
-                  {addons.length > 0 && activeHero && (() => {
-                    const isSpotlight = heroStyle === 'spotlight';
-                    const isCompact = heroStyle === 'compact';
-                    const blendActive = heroBlendToRow && !isSpotlight;
-                    const visibleButtons = heroButtonOrder.filter(isHeroActionVisible);
-                    const heroHClass = isSpotlight
-                      ? 'h-[404px]'
-                      : isCompact
-                      ? blendActive
-                        ? 'h-[316px]'
-                        : 'h-[276px]'
-                      : blendActive
-                      ? 'h-[476px]'
-                      : 'h-[420px]';
-                    const btnHClass = isCompact ? 'h-[36px]' : 'h-[40px]';
-                    const btnCircleClass = isCompact ? 'h-[36px] w-[36px]' : 'h-[40px] w-[40px]';
-                    const contentPadBottom = blendActive
-                      ? isCompact
-                        ? 'pb-[64px]'
-                        : 'pb-[76px]'
-                      : isSpotlight
-                      ? 'pb-4'
-                      : 'pb-5';
+                  {/* HERO SECTION PRESETS — Switchable across the 4 demos */}
+                  {heroItems.length > 0 && (
+                    <HeroSectionPresets
+                      heroStyle={heroStyle}
+                      items={heroItems}
+                      heroIndex={heroIndex}
+                      onSelectIndex={setHeroIndex}
+                      heroScrollY={heroScrollY}
+                      isDarkPreview={isDarkPreview}
+                      visibility={heroVisibility}
+                      isItemSaved={isItemSaved}
+                      onWatch={(item) => openDetails(item, true)}
+                      onToggleSave={(item) => toggleSaved(item)}
+                      onInfo={(item) => openDetails(item, false)}
+                      autoRotate={layoutPrefs.autoRotateHero ?? true}
+                      slideDurationMs={5200}
+                    />
+                  )}
 
-                    return (
-                      <div className={isSpotlight ? 'px-3.5 pt-2.5' : ''}>
-                        <div
-                          role={heroTapToWatch ? 'button' : undefined}
-                          tabIndex={heroTapToWatch ? 0 : undefined}
-                          aria-label={heroTapToWatch ? `Watch ${activeHero.name}` : undefined}
-                          className={`group relative ${heroHClass} w-full overflow-hidden select-none touch-pan-y focus:outline-none ${
-                            heroTapToWatch ? 'cursor-pointer' : ''
-                          } ${
-                            isSpotlight
-                              ? `rounded-[22px] bg-[#0B0B0F] shadow-[0_18px_38px_rgba(0,0,0,0.34)] border ${
-                                  isDarkPreview ? 'border-white/14' : 'border-black/10'
-                                }`
-                              : 'bg-[var(--yt-bg)]'
-                          }`}
-                          onPointerDown={(e) => {
-                            heroSwipeStartXRef.current = e.clientX;
-                            heroDidSwipeRef.current = false;
-                          }}
-                          onPointerMove={(e) => {
-                            if (
-                              heroSwipeStartXRef.current !== null &&
-                              Math.abs(e.clientX - heroSwipeStartXRef.current) > 10
-                            ) {
-                              heroDidSwipeRef.current = true;
-                            }
-                          }}
-                          onPointerUp={(e) => {
-                            const startX = heroSwipeStartXRef.current;
-                            heroSwipeStartXRef.current = null;
-                            if (startX === null || heroItems.length <= 1) return;
-                            const dx = e.clientX - startX;
-                            if (Math.abs(dx) > 48) {
-                              heroDidSwipeRef.current = true;
-                              setHeroIndex((idx) =>
-                                dx < 0
-                                  ? (idx + 1) % heroItems.length
-                                  : (idx - 1 + heroItems.length) % heroItems.length
-                              );
-                            }
-                          }}
-                          onPointerCancel={() => {
-                            heroSwipeStartXRef.current = null;
-                          }}
-                          onClick={() => {
-                            if (!heroTapToWatch) return;
-                            if (heroDidSwipeRef.current) {
-                              heroDidSwipeRef.current = false;
-                              return;
-                            }
-                            openDetails(activeHero, true);
-                          }}
-                          onKeyDown={(e) => {
-                            if (!heroTapToWatch) return;
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              openDetails(activeHero, true);
-                            }
-                          }}
-                        >
-                          <div
-                            className="absolute inset-0 -bottom-6 will-change-transform"
-                            style={{
-                              transform: isSpotlight
-                                ? undefined
-                                : `translate3d(0, ${Math.min(96, heroScrollY * 0.28)}px, 0)`,
-                            }}
-                          >
-                            <div
-                              key={`hero-art-${heroStyle}-${activeHero.type}:${activeHero.id}`}
-                              className="w-full h-full animate-hero-slide"
-                            >
-                              <PosterImage
-                                src={activeHero.background || activeHero.poster}
-                                alt={activeHero.name}
-                                className="w-full h-full object-center"
-                              />
-                            </div>
-                          </div>
-
-                          {/* Subtle top scrim for floating bar readability (full-bleed modes) */}
-                          {!isSpotlight && (
-                            <div
-                              className="absolute inset-x-0 top-0 h-28 pointer-events-none"
-                              style={{
-                                background:
-                                  'linear-gradient(to bottom, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.18) 55%, transparent 100%)',
-                              }}
-                            />
-                          )}
-
-                          {/* Subtle side vignette for cinema-screen depth */}
-                          <div
-                            className="absolute inset-0 pointer-events-none"
-                            style={{
-                              background:
-                                'linear-gradient(to right, rgba(0,0,0,0.34) 0%, transparent 48%, rgba(0,0,0,0.18) 100%)',
-                            }}
-                          />
-
-                          {/* Bottom scrim — seamless melt into --yt-bg when blending, framed dark vignette in Spotlight or non-blended mode */}
-                          <div
-                            className="absolute inset-x-0 bottom-0 pointer-events-none"
-                            style={{
-                              height: isCompact ? '82%' : '72%',
-                              background: blendActive
-                                ? isDarkPreview
-                                  ? 'linear-gradient(to top, var(--yt-bg) 0%, var(--yt-bg) 12%, color-mix(in srgb, var(--yt-bg) 82%, transparent) 34%, color-mix(in srgb, var(--yt-bg) 42%, transparent) 58%, transparent 100%)'
-                                  : 'linear-gradient(to top, var(--yt-bg) 0%, var(--yt-bg) 12%, rgba(10,10,14,0.82) 26%, rgba(10,10,14,0.52) 52%, transparent 82%)'
-                                : 'linear-gradient(to top, rgba(8,8,12,0.92) 0%, rgba(8,8,12,0.68) 32%, rgba(8,8,12,0.24) 64%, transparent 100%)',
-                            }}
-                          />
-
-                          {/* Subtle inner specular rim for Spotlight card */}
-                          {isSpotlight && (
-                            <div
-                              className="absolute inset-0 rounded-[22px] pointer-events-none"
-                              style={{
-                                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28)',
-                              }}
-                            />
-                          )}
-
-                          {/* Subtle hover chevrons for effortless slide switching */}
-                          {heroItems.length > 1 && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setHeroIndex(
-                                    (idx) => (idx - 1 + heroItems.length) % heroItems.length
-                                  );
-                                }}
-                                aria-label="Previous featured title"
-                                className="absolute left-2 top-[38%] -translate-y-1/2 z-20 h-8 w-8 rounded-full bg-black/38 hover:bg-black/62 backdrop-blur-md border border-white/15 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200"
-                              >
-                                <ChevronLeft className="h-4 w-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setHeroIndex((idx) => (idx + 1) % heroItems.length);
-                                }}
-                                aria-label="Next featured title"
-                                className="absolute right-2 top-[38%] -translate-y-1/2 z-20 h-8 w-8 rounded-full bg-black/38 hover:bg-black/62 backdrop-blur-md border border-white/15 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200"
-                              >
-                                <ChevronRight className="h-4 w-4" />
-                              </button>
-                            </>
-                          )}
-
-                          <div
-                            className={`absolute bottom-0 inset-x-0 px-4.5 ${contentPadBottom} z-20 text-white ${
-                              isCompact ? 'space-y-1' : 'space-y-1.5'
-                            }`}
-                          >
-                            {/* Editorial eyebrow */}
-                            {heroShowEyebrow && (
-                              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/82 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
-                                Featured · {activeHero.type === 'series' ? 'Series' : 'Movie'}
-                              </p>
-                            )}
-
-                            {/* Title clearlogo or bold display heading */}
-                            {heroShowLogo && activeHero.logo ? (
-                              <img
-                                src={activeHero.logo}
-                                alt={activeHero.name}
-                                referrerPolicy="no-referrer"
-                                className={`object-contain object-left drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)] pb-0.5 ${
-                                  isCompact
-                                    ? 'max-h-[42px] max-w-[190px]'
-                                    : 'max-h-[58px] max-w-[228px]'
-                                }`}
-                              />
-                            ) : (
-                              <h2
-                                className={`font-display font-bold leading-[1.06] tracking-[-0.03em] line-clamp-2 drop-shadow-[0_3px_14px_rgba(0,0,0,0.72)] ${
-                                  isCompact ? 'text-[22px]' : 'text-[28px]'
-                                }`}
-                              >
-                                {activeHero.name}
-                              </h2>
-                            )}
-
-                            {/* Inline metadata: year · ★ rating · genres */}
-                            {heroShowMeta && (
-                              <div className="flex items-center gap-1.5 text-[12px] font-medium text-white/90 tabular-nums truncate drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]">
-                                {extractYear(activeHero.releaseInfo, activeHero.year) && (
-                                  <span>{extractYear(activeHero.releaseInfo, activeHero.year)}</span>
-                                )}
-                                {activeHero.imdbRating && (
-                                  <>
-                                    {extractYear(activeHero.releaseInfo, activeHero.year) && (
-                                      <span className="text-white/45">·</span>
-                                    )}
-                                    <span className="inline-flex items-center gap-1">
-                                      <Star className="h-3 w-3 text-amber-400 fill-amber-400" />
-                                      {activeHero.imdbRating}
-                                    </span>
-                                  </>
-                                )}
-                                {activeHero.genres && activeHero.genres.length > 0 && (
-                                  <>
-                                    {(extractYear(activeHero.releaseInfo, activeHero.year) ||
-                                      activeHero.imdbRating) && (
-                                      <span className="text-white/45">·</span>
-                                    )}
-                                    <span className="truncate text-white/82">
-                                      {activeHero.genres.slice(0, 2).join(' · ')}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Optional editorial synopsis */}
-                            {heroShowSynopsis && activeHero.description && (
-                              <p
-                                className={`text-[12px] leading-[1.4] text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.55)] pt-0.5 ${
-                                  isCompact ? 'line-clamp-1' : 'line-clamp-2'
-                                }`}
-                              >
-                                {activeHero.description}
-                              </p>
-                            )}
-
-                            {/* Customizable & reorderable action row + slide indicators */}
-                            {(visibleButtons.length > 0 ||
-                              (heroShowIndicators && heroItems.length > 1)) && (
-                              <div className="flex items-center gap-2 pt-2">
-                                {visibleButtons.map((actionId) => {
-                                  if (actionId === 'watch') {
-                                    return (
-                                      <button
-                                        key="hero-btn-watch"
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          openDetails(activeHero, true);
-                                        }}
-                                        className={`m3-pill ${btnHClass} px-5 rounded-[12px] bg-white text-[#0C0C10] hover:bg-white/92 text-[13px] font-bold inline-flex items-center gap-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.34)] transition-[background-color,transform] duration-150 active:scale-[0.96] whitespace-nowrap`}
-                                      >
-                                        <Play className="h-3.5 w-3.5 fill-current" />
-                                        Watch
-                                      </button>
-                                    );
-                                  }
-                                  if (actionId === 'save') {
-                                    return (
-                                      <button
-                                        key="hero-btn-save"
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          toggleSaved(activeHero);
-                                        }}
-                                        aria-label={
-                                          isHeroSaved ? 'Remove from library' : 'Save to library'
-                                        }
-                                        className={`m3-pill ${btnHClass} px-4 rounded-[12px] text-[13px] font-semibold inline-flex items-center gap-1.5 backdrop-blur-md transition-[background-color,border-color,transform] duration-150 active:scale-[0.96] whitespace-nowrap border ${
-                                          isHeroSaved
-                                            ? 'bg-[var(--yt-accent)] border-white/30 text-white shadow-[0_6px_18px_rgba(0,0,0,0.28)]'
-                                            : 'bg-white/18 hover:bg-white/26 border-white/30 text-white'
-                                        }`}
-                                      >
-                                        {isHeroSaved ? (
-                                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                                        ) : (
-                                          <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                                        )}
-                                        {isHeroSaved ? 'Saved' : 'Save'}
-                                      </button>
-                                    );
-                                  }
-                                  return (
-                                    <button
-                                      key="hero-btn-details"
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openDetails(activeHero, false);
-                                      }}
-                                      aria-label="More details"
-                                      className={`${btnCircleClass} rounded-full bg-white/18 hover:bg-white/26 border border-white/30 backdrop-blur-md text-white flex items-center justify-center transition-[background-color,transform] duration-150 active:scale-[0.95] shrink-0`}
-                                    >
-                                      <Info className="h-[18px] w-[18px]" />
-                                    </button>
-                                  );
-                                })}
-
-                                {heroShowIndicators && heroItems.length > 1 && (
-                                  <div
-                                    className={`flex items-center gap-1.5 ${
-                                      visibleButtons.length > 0 ? 'ml-auto' : 'mx-auto'
-                                    }`}
-                                  >
-                                    {heroItems.map((slide, idx) => {
-                                      const active = idx === heroIndex;
-                                      return (
-                                        <button
-                                          key={`${slide.type}:${slide.id}`}
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setHeroIndex(idx);
-                                          }}
-                                          aria-label={`Slide ${idx + 1}`}
-                                          className={`relative h-[3px] rounded-full overflow-hidden transition-[width,background-color] duration-250 ${
-                                            active
-                                              ? 'w-6 bg-white/35'
-                                              : 'w-2 bg-white/32 hover:bg-white/55'
-                                          }`}
-                                        >
-                                          {active && (
-                                            <span
-                                              key={`prog-${heroIndex}-${layoutPrefs.autoRotateHero ? 'auto' : 'still'}`}
-                                              className={`absolute inset-0 bg-white rounded-full ${
-                                                layoutPrefs.autoRotateHero
-                                                  ? 'animate-hero-progress'
-                                                  : ''
-                                              }`}
-                                            />
-                                          )}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* First row overlaps smoothly into the hero's continuous bottom gradient when blending */}
+                  {/* Downstream rows sit flush inside the fade (or right beneath Portrait Rounded's curved card edge) */}
                   <div
-                    className={`relative z-20 space-y-5 ${
-                      addons.length > 0 && activeHero
-                        ? heroStyle === 'spotlight' || !heroBlendToRow
-                          ? 'mt-5'
-                          : '-mt-14'
+                    data-hero-shelves="true"
+                    className={`relative z-20 space-y-2.5 ${
+                      heroItems.length > 0
+                        ? heroStyle === 'portrait-fade'
+                          ? '-mt-5'
+                          : heroStyle === 'portrait-rounded'
+                          ? 'mt-1'
+                          : '-mt-1.5'
                         : ''
                     }`}
                   >
@@ -3302,10 +3007,18 @@ export function MobilePreview({
                       ? row.items.slice(0, layoutPrefs.shelfRows * 3)
                       : row.items;
                     return (
-                      <div key={row.key} className="space-y-2">
-                        <h3 className="px-3.5 text-[13.5px] font-bold tracking-[-0.015em] truncate">
-                          {row.title}
-                        </h3>
+                      <div key={row.key} data-catalog-row="true" className="space-y-1.5">
+                        <div className="px-3.5 pt-1 pb-0.5 flex items-center gap-2">
+                          <h3 className="flex-1 min-w-0 text-[13.5px] font-bold tracking-[-0.015em] truncate">
+                            {row.title}
+                          </h3>
+                          <span
+                            aria-hidden="true"
+                            className="h-6 w-6 rounded-full bg-[var(--yt-surface)] text-[var(--yt-muted)] flex items-center justify-center shrink-0"
+                          >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </span>
+                        </div>
 
                         {row.error ? (
                           <div className="mx-3.5 p-2.5 rounded-[10px] bg-[var(--yt-surface)] text-[11px] text-[#FF4E45] flex items-center justify-between gap-2">
@@ -3321,12 +3034,12 @@ export function MobilePreview({
                             </button>
                           </div>
                         ) : useGrid ? (
-                          <div className="grid grid-cols-3 gap-2.5 px-3.5">
+                          <div className="grid grid-cols-3 gap-2 px-3.5">
                             {visibleItems.map((item) => (
                               <button
                                 key={`${item.type}:${item.id}`}
                                 onClick={() => openDetails(item)}
-                                className="text-left space-y-1.5 group active:scale-[0.97] transition-transform duration-150"
+                                className="text-left space-y-1 group active:scale-[0.97] transition-transform duration-150"
                               >
                                 <div className="m3-poster aspect-[2/3] rounded-[10px] overflow-hidden bg-[var(--yt-surface)]">
                                   <PosterImage
@@ -3336,7 +3049,7 @@ export function MobilePreview({
                                   />
                                 </div>
                                 {(layoutPrefs.showPosterTitles ?? true) && (
-                                  <p className="text-[11px] font-medium truncate">{item.name}</p>
+                                  <p className="text-[11px] font-medium leading-tight truncate">{item.name}</p>
                                 )}
                               </button>
                             ))}
@@ -3347,7 +3060,7 @@ export function MobilePreview({
                               <button
                                 key={`${item.type}:${item.id}`}
                                 onClick={() => openDetails(item)}
-                                className={`${posterCardWidth} shrink-0 text-left space-y-1.5 group snap-start active:scale-[0.97] transition-transform duration-150`}
+                                className={`${posterCardWidth} shrink-0 text-left space-y-1 group snap-start active:scale-[0.97] transition-transform duration-150`}
                               >
                                 <div className="m3-poster aspect-[2/3] rounded-[10px] overflow-hidden bg-[var(--yt-surface)]">
                                   <PosterImage
@@ -3357,7 +3070,7 @@ export function MobilePreview({
                                   />
                                 </div>
                                 {(layoutPrefs.showPosterTitles ?? true) && (
-                                  <p className="text-[11px] font-medium truncate">{item.name}</p>
+                                  <p className="text-[11px] font-medium leading-tight truncate">{item.name}</p>
                                 )}
                               </button>
                             ))}
@@ -3371,8 +3084,8 @@ export function MobilePreview({
                   {collections
                     .filter((c) => c.showOnHome && c.items.length > 0)
                     .map((col) => (
-                      <div key={`home-col-${col.id}`} className="space-y-2">
-                        <h3 className="px-3.5 text-[13.5px] font-bold tracking-[-0.015em] truncate">
+                      <div key={`home-col-${col.id}`} data-catalog-row="true" className="space-y-1.5">
+                        <h3 className="px-3.5 pt-1 text-[13.5px] font-bold tracking-[-0.015em] truncate">
                           {col.name}
                         </h3>
                         <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-3.5 snap-x snap-mandatory">
@@ -3389,7 +3102,7 @@ export function MobilePreview({
                                   imdbRating: item.imdbRating,
                                 })
                               }
-                              className="w-[98px] shrink-0 text-left space-y-1.5 group snap-start active:scale-[0.97] transition-transform duration-150"
+                              className="w-[98px] shrink-0 text-left space-y-1 group snap-start active:scale-[0.97] transition-transform duration-150"
                             >
                               <div className="m3-poster aspect-[2/3] rounded-[10px] overflow-hidden bg-[var(--yt-surface)]">
                                 <PosterImage
@@ -3399,7 +3112,7 @@ export function MobilePreview({
                                 />
                               </div>
                               {(layoutPrefs.showPosterTitles ?? true) && (
-                                <p className="text-[11px] font-medium truncate">{item.name}</p>
+                                <p className="text-[11px] font-medium leading-tight truncate">{item.name}</p>
                               )}
                             </button>
                           ))}
@@ -4904,188 +4617,6 @@ export function MobilePreview({
                           </button>
                         </div>
                       </SettingsCard>
-
-                      <SettingsSectionHeader title="Home hero" />
-                      <SettingsCard className="p-3 space-y-2.5">
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Hero style</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'immersive', label: 'Immersive' },
-                              { id: 'spotlight', label: 'Spotlight' },
-                              { id: 'compact', label: 'Compact' },
-                            ] as const}
-                            value={heroStyle}
-                            onChange={(val) =>
-                              setLayoutPrefs((p) => ({ ...p, heroStyle: val }))
-                            }
-                          />
-                          <p className="text-[11px] text-[var(--yt-muted)] leading-snug">
-                            {heroStyle === 'immersive'
-                              ? 'Full-bleed theatrical banner melting straight into the first row.'
-                              : heroStyle === 'spotlight'
-                              ? 'Rounded framed card with inset margins and a solid top header.'
-                              : 'Shorter banner so catalog shelves peek immediately above the fold.'}
-                          </p>
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-[13px] font-bold">Action buttons & order</p>
-                            <span className="text-[10.5px] text-[var(--yt-muted)] tabular-nums">
-                              {heroButtonOrder.filter(isHeroActionVisible).length} visible
-                            </span>
-                          </div>
-                          <div className="divide-y divide-[var(--yt-border)] rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-bg)]/45 px-2.5">
-                            {heroButtonOrder.map((actionId, idx) => {
-                              const label =
-                                actionId === 'watch'
-                                  ? 'Watch button'
-                                  : actionId === 'save'
-                                  ? 'Save button'
-                                  : 'Details button';
-                              const hint =
-                                actionId === 'watch'
-                                  ? 'Primary play button'
-                                  : actionId === 'save'
-                                  ? 'Library bookmark toggle'
-                                  : 'Circular info icon';
-                              const checked = isHeroActionVisible(actionId);
-                              return (
-                                <div
-                                  key={actionId}
-                                  className="py-2 flex items-center gap-2"
-                                >
-                                  <div className="flex flex-col gap-0.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      disabled={idx === 0}
-                                      onClick={() => moveHeroAction(actionId, -1)}
-                                      aria-label={`Move ${label} up`}
-                                      className="h-5 w-6 rounded flex items-center justify-center text-[var(--yt-muted)] hover:bg-[var(--yt-surface-2)] hover:text-[var(--yt-text)] disabled:opacity-25 disabled:pointer-events-none"
-                                    >
-                                      <ArrowUp className="h-3 w-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={idx === heroButtonOrder.length - 1}
-                                      onClick={() => moveHeroAction(actionId, 1)}
-                                      aria-label={`Move ${label} down`}
-                                      className="h-5 w-6 rounded flex items-center justify-center text-[var(--yt-muted)] hover:bg-[var(--yt-surface-2)] hover:text-[var(--yt-text)] disabled:opacity-25 disabled:pointer-events-none"
-                                    >
-                                      <ArrowDown className="h-3 w-3" />
-                                    </button>
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <p className="text-[12.5px] font-medium truncate">{label}</p>
-                                    <p className="text-[10.5px] text-[var(--yt-muted)] truncate">
-                                      {hint}
-                                    </p>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    role="switch"
-                                    aria-checked={checked}
-                                    aria-label={`Toggle ${label}`}
-                                    onClick={() => setHeroActionVisible(actionId, !checked)}
-                                    className={`m3-switch relative h-6 w-10 rounded-full transition-colors shrink-0 ${
-                                      checked ? 'bg-[var(--yt-accent)]' : 'bg-[var(--yt-surface-2)]'
-                                    }`}
-                                  >
-                                    <span
-                                      className={`m3-switch-thumb absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                                        checked ? 'translate-x-4 m3-switch-thumb-on' : ''
-                                      }`}
-                                    />
-                                  </button>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div>
-                          <SettingsToggleRow
-                            title="Tap hero to watch"
-                            subtitle="Open playback when tapping anywhere on the banner"
-                            checked={heroTapToWatch}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroTapToWatch: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Blend into first row"
-                            subtitle="Fade full-bleed hero directly into the first shelf"
-                            checked={heroBlendToRow}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroBlendToRow: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Featured eyebrow"
-                            subtitle="Show MOVIE / SERIES label above the title"
-                            checked={heroShowEyebrow}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowEyebrow: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Clearlogo artwork"
-                            subtitle="Show title logo image when available"
-                            checked={heroShowLogo}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowLogo: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Year, rating & genres"
-                            subtitle="Show inline metadata line below the title"
-                            checked={heroShowMeta}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowMeta: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Synopsis"
-                            subtitle="Show short description text on the banner"
-                            checked={heroShowSynopsis}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowSynopsis: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Slide indicators"
-                            subtitle="Show carousel progress bars for featured titles"
-                            checked={heroShowIndicators}
-                            onChange={(v) =>
-                              setLayoutPrefs((p) => ({ ...p, heroShowIndicators: v }))
-                            }
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setLayoutPrefs((p) => ({
-                                ...p,
-                                heroStyle: DEFAULT_NUVIO_LAYOUT.heroStyle,
-                                heroBlendToRow: DEFAULT_NUVIO_LAYOUT.heroBlendToRow,
-                                heroTapToWatch: DEFAULT_NUVIO_LAYOUT.heroTapToWatch,
-                                heroShowEyebrow: DEFAULT_NUVIO_LAYOUT.heroShowEyebrow,
-                                heroShowLogo: DEFAULT_NUVIO_LAYOUT.heroShowLogo,
-                                heroShowMeta: DEFAULT_NUVIO_LAYOUT.heroShowMeta,
-                                heroShowSynopsis: DEFAULT_NUVIO_LAYOUT.heroShowSynopsis,
-                                heroShowIndicators: DEFAULT_NUVIO_LAYOUT.heroShowIndicators,
-                                heroShowWatch: DEFAULT_NUVIO_LAYOUT.heroShowWatch,
-                                heroShowSave: DEFAULT_NUVIO_LAYOUT.heroShowSave,
-                                heroShowDetails: DEFAULT_NUVIO_LAYOUT.heroShowDetails,
-                                heroButtonOrder: [...(DEFAULT_NUVIO_LAYOUT.heroButtonOrder ?? ['watch', 'save', 'details'])],
-                              }))
-                            }
-                            className="w-full py-2.5 text-left"
-                          >
-                            <p className="text-[13px] font-medium">Reset hero</p>
-                            <p className="text-[11px] text-[var(--yt-muted)]">
-                              Restore default style, visibility, and button order
-                            </p>
-                          </button>
-                        </div>
-                      </SettingsCard>
                     </>
                   )}
 
@@ -5107,6 +4638,85 @@ export function MobilePreview({
                             onChange={(val) => setLayoutPrefs((p) => ({ ...p, shelfRows: val }))}
                           />
                         </div>
+
+                        <div className="space-y-1.5">
+                          <p className="text-[13px] font-bold">Hero style</p>
+                          <div className="space-y-1.5" role="radiogroup" aria-label="Hero style">
+                            {HERO_STYLE_OPTIONS.map((opt) => {
+                              const active = heroStyle === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  onClick={() =>
+                                    setLayoutPrefs((p) => ({ ...p, heroStyle: opt.id }))
+                                  }
+                                  className={`w-full px-3 py-2 rounded-[10px] border text-left flex items-center justify-between gap-2 transition-colors ${
+                                    active
+                                      ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/10'
+                                      : 'border-[var(--yt-border)] bg-[var(--yt-bg)] hover:bg-[var(--yt-surface-2)]'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-[12.5px] font-semibold truncate">
+                                      {opt.label}
+                                    </p>
+                                    <p className="text-[11px] text-[var(--yt-muted)] line-clamp-1">
+                                      {opt.description}
+                                    </p>
+                                  </div>
+                                  {active && (
+                                    <Check className="h-4 w-4 text-[var(--yt-accent)] shrink-0" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="h-px bg-[var(--yt-border)]" />
+
+                        <div className="space-y-0.5">
+                          <p className="text-[13px] font-bold pb-0.5">Hero elements</p>
+                          <SettingsToggleRow
+                            title="Watch button"
+                            subtitle="Primary play action in hero"
+                            checked={heroVisibility.showWatch}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowWatch: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Save button"
+                            subtitle="Add or remove from library in hero"
+                            checked={heroVisibility.showSave}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowSave: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Info button"
+                            subtitle="Open full title details from hero"
+                            checked={heroVisibility.showInfo}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowInfo: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Description"
+                            subtitle="Short synopsis text inside hero"
+                            checked={heroVisibility.showDescription}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowDescription: v }))}
+                          />
+                          <div className="h-px bg-[var(--yt-border)]" />
+                          <SettingsToggleRow
+                            title="Slide dots"
+                            subtitle="Carousel slide indicators in hero"
+                            checked={heroVisibility.showDots}
+                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowDots: v }))}
+                          />
+                        </div>
+
+                        <div className="h-px bg-[var(--yt-border)]" />
 
                         <div>
                           <SettingsToggleRow
@@ -6742,204 +6352,306 @@ export function MobilePreview({
             </div>
           )}
 
-          {/* DETAILS VIEW — Full-bleed backdrop hero matching Android renderDetailsPage */}
-          {hostView === 'stremio' && selectedPreview && activeMeta && (
-            <div className="space-y-0">
-              {/* Full-bleed Hero Backdrop */}
-              <div className="relative h-[268px] w-full overflow-hidden bg-[var(--yt-surface)]">
-                <PosterImage
-                  src={activeMeta.background || activeMeta.poster}
-                  alt={activeMeta.name}
-                  className="w-full h-full object-center"
-                />
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{
-                    background:
-                      'linear-gradient(to bottom, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.14) 32%, color-mix(in srgb, var(--yt-bg) 62%, transparent) 66%, color-mix(in srgb, var(--yt-bg) 92%, transparent) 86%, var(--yt-bg) 100%)',
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPreview(null);
-                    setStreamSheetTarget(null);
-                  }}
-                  aria-label="Back"
-                  className="absolute top-3 left-3 h-10 w-10 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75 transition-colors active:scale-95 z-20"
-                >
-                  <ArrowLeft className="h-5 w-5" />
-                </button>
-                <div className="absolute bottom-2 inset-x-3.5 flex items-end gap-3 z-10">
-                  <div className="w-[96px] aspect-[2/3] rounded-[12px] overflow-hidden bg-[var(--yt-surface-2)] shrink-0 shadow-lg">
-                    <PosterImage src={activeMeta.poster} alt={activeMeta.name} className="w-full h-full" />
+          {/* DETAILS VIEW — Exact match to latest Android DetailsSheet */}
+          {hostView === 'stremio' && selectedPreview && activeMeta && (() => {
+            const currentRating = detailsUserRatings[activeMeta.id] ?? 0;
+            const isWatched = Boolean(watchedIds[activeMeta.id]);
+            return (
+              <div className="relative h-full w-full overflow-hidden bg-[var(--yt-bg)]">
+                {/* Full-bleed top artwork (35% height + 34px card radius overlap) */}
+                <div className="relative h-[calc(35%+34px)] w-full overflow-hidden bg-[var(--yt-surface)]">
+                  <div
+                    className="w-full h-full transition-transform duration-300 ease-out"
+                    style={{
+                      transform: detailsSheetOpen ? 'scale(1.07)' : 'scale(1)',
+                    }}
+                  >
+                    <PosterImage
+                      src={activeMeta.background || activeMeta.poster}
+                      alt={activeMeta.name}
+                      className="w-full h-full object-center"
+                    />
                   </div>
-                  <div className="min-w-0 flex-1 space-y-1 pb-0.5">
-                    <h2 className="font-display text-[19px] font-bold leading-tight tracking-[-0.02em] line-clamp-2 text-[var(--yt-text)]">
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background:
+                        'linear-gradient(to bottom, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.08) 34%, color-mix(in srgb, var(--yt-bg) 52%, transparent) 68%, var(--yt-bg) 100%)',
+                    }}
+                  />
+
+                  <p className="absolute top-3 left-1/2 -translate-x-1/2 h-11 flex items-center text-[13px] font-bold text-white drop-shadow-[0_0_6px_rgba(0,0,0,0.65)] pointer-events-none whitespace-nowrap z-20">
+                    {activeMeta.type === 'series' ? 'Series Details' : 'Movie Details'}
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPreview(null);
+                      setStreamSheetTarget(null);
+                    }}
+                    aria-label="Back"
+                    className="absolute top-3 left-3 h-11 w-11 rounded-full bg-[#0C0C10]/[0.47] hover:bg-[#0C0C10]/65 backdrop-blur-sm text-white flex items-center justify-center transition-[background-color,transform] duration-150 active:scale-95 z-20"
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+
+                  <div className="absolute bottom-[46px] inset-x-7 z-10">
+                    <h2
+                      className="font-display text-[32px] font-bold leading-[1.04] tracking-[-0.03em] line-clamp-2 text-[var(--yt-text)]"
+                      style={{
+                        textShadow: '0 4px 14px color-mix(in srgb, var(--yt-bg) 68%, transparent)',
+                      }}
+                    >
                       {activeMeta.name}
                     </h2>
-                    <p className="text-[11.5px] text-[var(--yt-muted)] tabular-nums">
+                    <p className="pt-[10px] text-[12px] text-[var(--yt-muted)] tabular-nums truncate">
                       {[
                         activeMeta.type === 'series' ? 'Series' : 'Movie',
                         extractYear(activeMeta.releaseInfo, activeMeta.year),
                         activeMeta.imdbRating ? `IMDb ${activeMeta.imdbRating}` : '',
                       ]
                         .filter(Boolean)
-                        .join(' · ')}
+                        .join('  ·  ')}
                     </p>
-                    {activeMeta.genres && activeMeta.genres.length > 0 && (
-                      <p className="text-[10.5px] text-[var(--yt-muted)] truncate">
-                        {activeMeta.genres.slice(0, 3).join(' · ')}
-                      </p>
-                    )}
                   </div>
                 </div>
-              </div>
 
-              <div className="px-3.5 pt-2.5 pb-4 space-y-3.5">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeMeta.type === 'movie') {
-                        openStreamPicker(activeMeta.id, activeMeta.name);
-                      } else if (seasonEpisodes.length > 0) {
-                        const first = seasonEpisodes[0];
-                        const epNum = first.episode ?? first.number ?? 1;
-                        openStreamPicker(
-                          first.id,
-                          `S${selectedSeason}E${epNum} · ${first.title || first.name || `Episode ${epNum}`}`,
-                          selectedSeason,
-                          epNum
-                        );
-                      } else {
-                        setDetailsSectionTab('sources');
-                      }
-                    }}
-                    className="m3-pill flex-1 h-10 rounded-[10px] bg-[var(--yt-accent)] hover:opacity-90 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98]"
-                  >
-                    <Play className="h-4 w-4 fill-white" />
-                    {activeMeta.type === 'movie' ? 'Play' : 'Watch'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleSaved(activeMeta)}
-                    className={`m3-pill h-10 px-3 rounded-[10px] text-[11.5px] font-semibold flex items-center gap-1.5 shrink-0 ${
-                      isSaved
-                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-[#0F0F12]'
-                        : 'bg-[var(--yt-surface)] text-[var(--yt-text)] border border-[var(--yt-border)]'
+                {/* Revealable info panel sitting behind the rounded sheet card */}
+                <div
+                  className="absolute top-[35%] inset-x-0 px-7 pt-5 pb-[18px] overflow-hidden transition-[clip-path,opacity] duration-300 ease-out"
+                  style={{
+                    clipPath: detailsSheetOpen ? 'inset(0 0 0 0)' : 'inset(0 0 100% 0)',
+                    opacity: detailsSheetOpen ? 1 : 0,
+                  }}
+                >
+                  {(activeMeta.imdbRating || currentRating > 0) && (
+                    <div className="flex items-center gap-2 pb-2 text-[12px] tabular-nums">
+                      {activeMeta.imdbRating && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[var(--yt-text)]">
+                          <Star className="h-3.5 w-3.5 text-[#FBBF24] fill-[#FBBF24]" />
+                          {activeMeta.imdbRating}
+                        </span>
+                      )}
+                      {currentRating > 0 && (
+                        <span className="text-[var(--yt-accent)] font-semibold">
+                          Your rating: {currentRating}/10
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <p
+                    onClick={() => setDetailsSynopsisExpanded((prev) => !prev)}
+                    className={`text-[13.5px] leading-[1.45] text-[var(--yt-text)]/80 cursor-pointer ${
+                      detailsSynopsisExpanded ? 'line-clamp-[16]' : 'line-clamp-5'
                     }`}
                   >
-                    <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
-                    {isSaved ? 'Saved' : 'Save'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSheetCollectionName('');
-                      setShowCollectionSheet(true);
-                    }}
-                    aria-label="Add to collection"
-                    className="m3-pill h-10 w-10 rounded-[10px] bg-[var(--yt-surface)] border border-[var(--yt-border)] text-[var(--yt-text)] flex items-center justify-center shrink-0"
-                  >
-                    <FolderPlus className="h-4 w-4" />
-                  </button>
-                  {activeMeta.type === 'movie' && (
-                    <button
-                      type="button"
-                      onClick={() => toggleWatched(activeMeta.id)}
-                      aria-label="Toggle watched"
-                      className={`m3-pill h-10 w-10 rounded-[10px] border flex items-center justify-center shrink-0 ${
-                        watchedIds[activeMeta.id]
-                          ? 'bg-[var(--yt-accent)]/14 border-[var(--yt-accent)]/40 text-[var(--yt-accent)]'
-                          : 'bg-[var(--yt-surface)] border-[var(--yt-border)] text-[var(--yt-muted)]'
-                      }`}
-                    >
-                      <Check className="h-4 w-4" />
-                    </button>
+                    {activeMeta.description ||
+                      (metaLoading ? 'Loading details…' : 'No description available.')}
+                  </p>
+                  {activeMeta.genres && activeMeta.genres.length > 0 && (
+                    <p className="pt-[10px] text-[12px] text-[var(--yt-accent)]">
+                      {activeMeta.genres.join('  ·  ')}
+                    </p>
                   )}
                 </div>
 
-                {metaLoading && (
-                  <div className="flex items-center gap-2 text-xs text-[var(--yt-muted)]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--yt-accent)]" />
-                    <span>Loading full details...</span>
-                  </div>
-                )}
-
-                {metaErrors.length > 0 && (
-                  <p className="text-[11px] text-[#FF4E45]">{metaErrors[0]}</p>
-                )}
-
-                {activeMeta.description && (
-                  <p className="text-[12.5px] text-[var(--yt-text)]/92 leading-relaxed">
-                    {activeMeta.description}
-                  </p>
-                )}
-
-                {activeMeta.cast && activeMeta.cast.length > 0 && (
-                  <p className="text-[11px] text-[var(--yt-muted)] leading-relaxed">
-                    <span className="font-semibold text-[var(--yt-text)]">Cast · </span>
-                    {activeMeta.cast.slice(0, 5).join(', ')}
-                  </p>
-                )}
-
-                {enabledCsPlugins.length > 0 && (
+                {/* Draggable/tappable rounded-top DetailsSheet card */}
+                <div
+                  className="absolute top-[35%] inset-x-0 bottom-0 rounded-t-[34px] border-t border-x border-[var(--yt-text)]/[0.16] flex flex-col overflow-hidden transition-transform duration-300 ease-out"
+                  style={{
+                    background:
+                      'linear-gradient(to bottom, color-mix(in srgb, var(--yt-bg) 89%, var(--yt-text) 11%) 0%, color-mix(in srgb, var(--yt-bg) 95.5%, var(--yt-text) 4.5%) 18%, color-mix(in srgb, var(--yt-bg) 95.5%, var(--yt-text) 4.5%) 100%)',
+                    transform: detailsSheetOpen ? 'translate3d(0, 178px, 0)' : 'translate3d(0, 0, 0)',
+                  }}
+                >
                   <button
                     type="button"
-                    onClick={() => setShowRefineMatch(true)}
-                    className="m3-pill w-full min-h-[38px] px-3 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[12px] font-medium flex items-center justify-center gap-1.5"
+                    onClick={() => setDetailsSheetOpen((open) => !open)}
+                    aria-label="Show or hide details"
+                    className="h-[34px] w-full flex items-center justify-center shrink-0"
                   >
-                    <Search className="h-3.5 w-3.5 text-[var(--yt-muted)]" />
-                    Refine Cloudstream match ({enabledCsPlugins.length})
+                    <span className="h-[4px] w-[38px] rounded-[2px] bg-[var(--yt-text)]/40" />
                   </button>
-                )}
 
-                {activeMeta.type === 'series' && (
-                  <SettingsSegmentedRow
-                    options={[
-                      { id: 'episodes', label: 'Episodes' },
-                      { id: 'sources', label: 'Sources' },
-                    ] as const}
-                    value={detailsSectionTab}
-                    onChange={setDetailsSectionTab}
-                  />
-                )}
-
-                {activeMeta.type === 'series' && detailsSectionTab === 'sources' && (
-                  <SettingsCard className="p-3.5 space-y-2">
-                    <p className="text-[12.5px] font-semibold">Pick an episode to load sources</p>
-                    <p className="text-[11.5px] text-[var(--yt-muted)]">
-                      Switch back to Episodes and tap any episode to fetch matching HTTP, CloudStream, and Telegram streams.
-                    </p>
-                  </SettingsCard>
-                )}
-
-                {activeMeta.type === 'series' && detailsSectionTab === 'episodes' && seasonList.length > 0 && (
-                  <div className="space-y-2.5 pt-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-                        {seasonList.map((s) => (
-                          <button
-                            key={s}
-                            onClick={() => setSelectedSeason(s)}
-                            className={`m3-pill h-8 px-3 rounded-[8px] text-[11px] font-semibold whitespace-nowrap shrink-0 transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
-                              selectedSeason === s
-                                ? 'bg-neutral-900 text-white dark:bg-white dark:text-[#0F0F12]'
-                                : 'bg-[var(--yt-surface)] text-[var(--yt-muted)] hover:bg-[var(--yt-surface-2)]'
-                            }`}
-                          >
-                            {s === 0 ? 'Specials' : `Season ${s}`}
-                          </button>
-                        ))}
-                      </div>
-                      {seasonEpisodes.length > 0 && (
-                        <button
-                          onClick={() => markSeasonWatched(seasonEpisodes)}
-                          className="h-8 px-2.5 rounded-[8px] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[10.5px] font-medium inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
-                          title="Toggle all episodes in this season watched"
+                  <div
+                    className={`flex-1 overflow-y-auto thin-scrollbar px-4 ${
+                      navNarrow ? 'pb-20' : 'pb-24'
+                    }`}
+                  >
+                    {/* Play pill + circular action tiles */}
+                    <div className="flex items-center px-1 pb-5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeMeta.type === 'movie') {
+                            openStreamPicker(activeMeta.id, activeMeta.name);
+                          } else if (seasonEpisodes.length > 0) {
+                            const first = seasonEpisodes[0];
+                            const epNum = first.episode ?? first.number ?? 1;
+                            openStreamPicker(
+                              first.id,
+                              `S${selectedSeason}E${epNum} · ${first.title || first.name || `Episode ${epNum}`}`,
+                              selectedSeason,
+                              epNum
+                            );
+                          } else {
+                            openStreamPicker(activeMeta.id, activeMeta.name);
+                          }
+                        }}
+                        className="flex-1 min-w-0 h-[46px] pl-[5px] pr-[6px] rounded-full bg-[#342621]/[0.91] hover:bg-[#3e2e28] border border-[#E8C98E]/[0.28] flex items-center transition-[background-color,transform] duration-150 active:scale-[0.98]"
+                      >
+                        <span
+                          className="h-[36px] w-[36px] rounded-full flex items-center justify-center shrink-0"
+                          style={{
+                            background: 'linear-gradient(135deg, #F8E7C0 0%, #D2AE72 100%)',
+                          }}
                         >
-                          <CheckCheck className="h-3.5 w-3.5 text-[var(--yt-accent)]" />
+                          <Play className="h-[18px] w-[18px] fill-[#241812] text-[#241812] ml-0.5" />
+                        </span>
+                        <span className="flex-1 text-center text-[15px] font-bold text-white truncate px-1">
+                          Play
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleSaved(activeMeta)}
+                        aria-label={isSaved ? 'Saved' : 'Save'}
+                        className={`ml-2 h-[46px] w-[46px] rounded-full flex items-center justify-center shrink-0 border transition-[background-color,color,transform] duration-150 active:scale-95 ${
+                          isSaved
+                            ? 'bg-[var(--yt-accent)] border-[var(--yt-text)]/25 text-white'
+                            : 'bg-[var(--yt-text)]/[0.12] border-[var(--yt-accent)]/35 text-[var(--yt-text)]'
+                        }`}
+                      >
+                        <Bookmark className={`h-[19px] w-[19px] ${isSaved ? 'fill-current' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleWatched(activeMeta.id)}
+                        aria-label={isWatched ? 'Watched' : 'Mark watched'}
+                        className={`ml-2 h-[46px] w-[46px] rounded-full flex items-center justify-center shrink-0 border transition-[background-color,color,transform] duration-150 active:scale-95 ${
+                          isWatched
+                            ? 'bg-[var(--yt-accent)] border-[var(--yt-text)]/25 text-white'
+                            : 'bg-[var(--yt-text)]/[0.12] border-[var(--yt-accent)]/35 text-[var(--yt-text)]'
+                        }`}
+                      >
+                        <Check className="h-[19px] w-[19px]" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowRatingPicker((prev) => !prev)}
+                        aria-label={currentRating > 0 ? `${currentRating}/10` : 'Rate'}
+                        className={`ml-2 h-[46px] w-[46px] rounded-full flex items-center justify-center shrink-0 border text-[14px] font-bold tabular-nums transition-[background-color,color,transform] duration-150 active:scale-95 ${
+                          currentRating > 0
+                            ? 'bg-[var(--yt-accent)] border-[var(--yt-text)]/25 text-white'
+                            : 'bg-[var(--yt-text)]/[0.12] border-[var(--yt-accent)]/35 text-[var(--yt-text)]'
+                        }`}
+                      >
+                        {currentRating > 0 ? (
+                          currentRating
+                        ) : (
+                          <Star className="h-[19px] w-[19px]" />
+                        )}
+                      </button>
+
+                      {enabledCsPlugins.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowRefineMatch(true)}
+                          aria-label="Fix match"
+                          className="ml-2 h-[46px] w-[46px] rounded-full bg-[var(--yt-text)]/[0.12] border border-[var(--yt-accent)]/35 text-[var(--yt-text)] flex items-center justify-center shrink-0 transition-[background-color,transform] duration-150 active:scale-95"
+                        >
+                          <Search className="h-[19px] w-[19px]" />
+                        </button>
+                      )}
+                    </div>
+
+                    {showRatingPicker && (
+                      <div className="mb-4 p-3 rounded-2xl bg-[var(--yt-surface)] border border-[var(--yt-border)] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[12px] font-semibold">Rate {activeMeta.name}</p>
+                          {currentRating > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDetailsUserRatings((prev) => {
+                                  const next = { ...prev };
+                                  delete next[activeMeta.id];
+                                  return next;
+                                });
+                                setShowRatingPicker(false);
+                              }}
+                              className="text-[11px] text-[var(--yt-muted)] hover:text-[var(--yt-text)]"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((score) => (
+                            <button
+                              key={score}
+                              type="button"
+                              onClick={() => {
+                                setDetailsUserRatings((prev) => ({
+                                  ...prev,
+                                  [activeMeta.id]: score,
+                                }));
+                                setShowRatingPicker(false);
+                              }}
+                              className={`h-8 rounded-lg text-[12px] font-semibold tabular-nums ${
+                                currentRating === score
+                                  ? 'bg-[var(--yt-accent)] text-white'
+                                  : 'bg-[var(--yt-surface-2)] text-[var(--yt-text)] hover:opacity-85'
+                              }`}
+                            >
+                              {score}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {metaLoading && (
+                      <div className="flex items-center gap-2 text-xs text-[var(--yt-muted)] px-1 pb-3">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--yt-accent)]" />
+                        <span>Loading full details...</span>
+                      </div>
+                    )}
+
+                    {metaErrors.length > 0 && (
+                      <p className="text-[11px] text-[#FF4E45] px-1 pb-3">{metaErrors[0]}</p>
+                    )}
+
+                    {/* Series Episodes first, Sources header below — exact Android order */}
+                    {activeMeta.type === 'series' && seasonList.length > 0 && (
+                      <div className="space-y-2.5 pb-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                            {seasonList.map((s) => (
+                              <button
+                                key={s}
+                                onClick={() => setSelectedSeason(s)}
+                                className={`m3-pill h-8 px-3 rounded-[8px] text-[11px] font-semibold whitespace-nowrap shrink-0 transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
+                                  selectedSeason === s
+                                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-[#0F0F12]'
+                                    : 'bg-[var(--yt-surface)] text-[var(--yt-muted)] hover:bg-[var(--yt-surface-2)]'
+                                }`}
+                              >
+                                {s === 0 ? 'Specials' : `Season ${s}`}
+                              </button>
+                            ))}
+                          </div>
+                          {seasonEpisodes.length > 0 && (
+                            <button
+                              onClick={() => markSeasonWatched(seasonEpisodes)}
+                              className="h-8 px-2.5 rounded-[8px] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[10.5px] font-medium inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+                              title="Toggle all episodes in this season watched"
+                            >
+                              <CheckCheck className="h-3.5 w-3.5 text-[var(--yt-accent)]" />
                           {seasonEpisodes.every((ep) => watchedIds[ep.id]) ? 'Unmark all' : 'Mark season'}
                         </button>
                       )}
@@ -6990,11 +6702,48 @@ export function MobilePreview({
                         );
                       })}
                     </div>
+                      </div>
+                    )}
+
+                    {/* Sources section header matching Android renderDetailsPage */}
+                    <div className="pt-1 space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <h3 className="text-[19px] font-bold tracking-[-0.02em] text-[var(--yt-text)]">
+                          Sources
+                        </h3>
+                        <span className="text-[12px] text-[var(--yt-muted)]">
+                          {activeMeta.type === 'series' ? 'Tap an episode' : 'Tap Play'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeMeta.type === 'movie') {
+                            openStreamPicker(activeMeta.id, activeMeta.name);
+                          } else if (seasonEpisodes.length > 0) {
+                            const first = seasonEpisodes[0];
+                            const epNum = first.episode ?? first.number ?? 1;
+                            openStreamPicker(
+                              first.id,
+                              `S${selectedSeason}E${epNum} · ${first.title || first.name || `Episode ${epNum}`}`,
+                              selectedSeason,
+                              epNum
+                            );
+                          }
+                        }}
+                        className="w-full p-3 rounded-2xl bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] border border-[var(--yt-border)] text-left transition-colors"
+                      >
+                        <p className="text-[12.5px] font-semibold">Load available streams</p>
+                        <p className="text-[11px] text-[var(--yt-muted)] pt-0.5">
+                          Fetch HTTP, CloudStream, and Telegram sources for this title.
+                        </p>
+                      </button>
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Add to Collection Bottom Sheet */}
@@ -7849,6 +7598,7 @@ export function MobilePreview({
           }}
         />
       )}
+      </div>
     </div>
   );
 }

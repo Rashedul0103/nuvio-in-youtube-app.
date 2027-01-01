@@ -613,3 +613,63 @@ test('dynamic TubeStream long-press shortcut uses a safe trampoline and adaptive
   assert.match(genPatch, /TubeStreamShortcutActivity/);
   assert.match(genPatch, /exported = true/);
 });
+
+test('Android and Web share 4 demo hero presets, 50% height cap, and 5 element toggles', () => {
+  const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
+  const byName = (name: string) => {
+    const found = files.find((f) => f.path.endsWith(`/${name}`));
+    assert.ok(found, `${name} should exist`);
+    return found.content;
+  };
+
+  const store = byName('LibraryStore.java');
+  for (const fn of [
+    'getHeroStyle',
+    'setHeroStyle',
+    'getHeroShowWatch',
+    'setHeroShowWatch',
+    'getHeroShowSave',
+    'setHeroShowSave',
+    'getHeroShowInfo',
+    'setHeroShowInfo',
+    'getHeroShowDescription',
+    'setHeroShowDescription',
+    'getHeroShowDots',
+    'setHeroShowDots',
+  ]) {
+    assert.ok(store.includes(`${fn}(`), `LibraryStore.java should define ${fn}`);
+  }
+  for (const key of [
+    '"heroStyle"',
+    '"heroShowWatch"',
+    '"heroShowSave"',
+    '"heroShowInfo"',
+    '"heroShowDescription"',
+    '"heroShowDots"',
+  ]) {
+    assert.ok(store.includes(key), `LibraryStore.java backup JSON should include ${key}`);
+  }
+
+  const activity = byName('StremioActivity.java');
+  for (const preset of ['"centered-peek"', '"portrait-fade"', '"portrait-rounded"', '"fanned-deck"']) {
+    assert.ok(activity.includes(preset), `StremioActivity.java should implement ${preset}`);
+  }
+  assert.match(activity, /screenH \* 0\.50f/);
+  assert.match(activity, /class HeroRingDotView/);
+  assert.match(activity, /class HeroSwipeFrameLayout/);
+
+  const preview = readFileSync(join(process.cwd(), 'src/components/MobilePreview.tsx'), 'utf8');
+  for (const label of [
+    'Hero style',
+    'Hero elements',
+    'Watch button',
+    'Save button',
+    'Info button',
+    'Description',
+    'Slide dots',
+  ]) {
+    assert.ok(activity.includes(`"${label}"`), `StremioActivity.java should expose "${label}"`);
+    assert.ok(preview.includes(label), `MobilePreview.tsx should expose "${label}"`);
+  }
+});
+

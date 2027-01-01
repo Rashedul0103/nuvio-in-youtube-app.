@@ -184,12 +184,21 @@ export type NavPillStyle = 'glass' | 'accent';
 export type NavTintMode = 'auto' | 'dark';
 export type NavOpacityMode = 'subtle' | 'balanced' | 'solid';
 export type NavLabelMode = 'show' | 'active' | 'hide';
-export type HeroStyleMode = 'immersive' | 'spotlight' | 'compact';
-export type HeroActionId = 'watch' | 'save' | 'details';
+export type HeroStylePreset =
+  | 'centered-peek'
+  | 'portrait-fade'
+  | 'portrait-rounded'
+  | 'fanned-deck';
 
 export interface NuvioLayoutPrefs {
   shelfRows: 1 | 2 | 3 | 4;
   autoRotateHero: boolean;
+  heroStyle?: HeroStylePreset;
+  heroShowWatch?: boolean;
+  heroShowSave?: boolean;
+  heroShowInfo?: boolean;
+  heroShowDescription?: boolean;
+  heroShowDots?: boolean;
   hostTheme: HostYouTubeTheme;
   themeMode?: AppThemeMode;
   customAccent?: string;
@@ -236,18 +245,6 @@ export interface NuvioLayoutPrefs {
   navHideTelegram?: boolean;
   navHideLibrary?: boolean;
   navHideSearch?: boolean;
-  heroStyle?: HeroStyleMode;
-  heroBlendToRow?: boolean;
-  heroTapToWatch?: boolean;
-  heroShowEyebrow?: boolean;
-  heroShowLogo?: boolean;
-  heroShowMeta?: boolean;
-  heroShowSynopsis?: boolean;
-  heroShowIndicators?: boolean;
-  heroShowWatch?: boolean;
-  heroShowSave?: boolean;
-  heroShowDetails?: boolean;
-  heroButtonOrder?: HeroActionId[];
 }
 
 export interface PatchConfig {

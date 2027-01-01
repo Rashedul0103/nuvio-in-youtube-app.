@@ -311,48 +311,6 @@ public final class StremioActivity extends Activity {
         renderHeroCard();
     }
 
-    /** Horizontal drags change the hero; taps still open it and vertical drags still scroll. */
-    private void attachHeroSwipe(View card) {
-        final float[] down = new float[2];
-        final boolean[] swiping = {false};
-        final int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
-        card.setOnTouchListener((v, ev) -> {
-            float dx = ev.getRawX() - down[0];
-            switch (ev.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    down[0] = ev.getRawX();
-                    down[1] = ev.getRawY();
-                    swiping[0] = false;
-                    heroTouched = true;
-                    return false;
-                case MotionEvent.ACTION_MOVE:
-                    if (!swiping[0] && heroItems.size() > 1 && Math.abs(dx) > slop
-                            && Math.abs(dx) > Math.abs(ev.getRawY() - down[1])) {
-                        swiping[0] = true;
-                        v.getParent().requestDisallowInterceptTouchEvent(true);
-                        v.setPressed(false);
-                        v.cancelLongPress();
-                    }
-                    if (swiping[0]) v.setTranslationX(dx * 0.35f);
-                    return swiping[0];
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    heroTouched = false;
-                    restartHeroTimer();
-                    if (!swiping[0]) return false;
-                    if (ev.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > dp(48)) {
-                        int dir = dx < 0 ? 1 : -1;
-                        showHero(heroIndex + dir, dir);
-                    } else {
-                        v.animate().translationX(0f).setDuration(150).start();
-                    }
-                    return true;
-                default:
-                    return false;
-            }
-        });
-    }
-
     private static final class LoadedAddon {
         final String manifestUrl;
         final String name;
@@ -2429,7 +2387,7 @@ public final class StremioActivity extends Activity {
         // Hero slot (populated when first catalog loads)
         heroSlot = new FrameLayout(this);
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroLp.setMargins(-dp(12), 0, -dp(12), dp(10));
+        heroLp.setMargins(-dp(12), 0, -dp(12), -dp(4));
         bodyContainer.addView(heroSlot, heroLp);
 
         // Offline / stale cache banner slot (below the hero, clear of the status bar)
@@ -2590,7 +2548,7 @@ public final class StremioActivity extends Activity {
             continueSlot = sectionSlot;
             renderContinueWatching(sectionSlot, libraryStore.getContinueWatching());
         } else if (row.group != null) {
-            sectionSlot.addView(sectionHeader(row.title));
+            sectionSlot.addView(homeSectionHeader(row.title));
             renderAddonCollectionFolderRow(sectionSlot, row.group.folders);
         } else if (isCollectionType(row.ref.type)) {
             loadCollectionCatalogShelf(sectionSlot, row.ref);
@@ -2704,7 +2662,7 @@ public final class StremioActivity extends Activity {
         if (savedMetas != null) {
             showHomeShelf(sectionSlot, ref, visibleMetas(savedMetas), seedHero);
         } else {
-            sectionSlot.addView(sectionHeader(ref.label));
+            sectionSlot.addView(homeSectionHeader(ref.label));
             int posterH = libraryStore.getCompactPosters() ? 158 : 182;
             sectionSlot.addView(skeleton(4, posterH * 2 / 3, posterH, true), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(posterH)));
@@ -2762,7 +2720,7 @@ public final class StremioActivity extends Activity {
             }
         }
         if (!detectedFolders.isEmpty() && detectedFolders.size() * 2 >= items.size()) {
-            sectionSlot.addView(sectionHeader(ref.label));
+            sectionSlot.addView(homeSectionHeader(ref.label));
             renderAddonCollectionFolderRow(sectionSlot, detectedFolders);
         } else {
             sectionSlot.addView(openableRowHeader(ref));
@@ -2774,16 +2732,16 @@ public final class StremioActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, dp(10), 0, dp(5));
+        header.setPadding(0, dp(6), 0, dp(4));
         TextView title = sectionHeader(ref.label);
         title.setPadding(dp(2), 0, dp(8), 0);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView arrow = label("\u203A", 20, false, textSecondary);
+        TextView arrow = label("\u203A", 17, false, textSecondary);
         arrow.setGravity(Gravity.CENTER);
         arrow.setIncludeFontPadding(false);
-        arrow.setPadding(dp(2), 0, 0, dp(3));
-        arrow.setBackground(roundedBg(surfaceColor, 16, 0, 0));
-        header.addView(arrow, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        arrow.setPadding(dp(1), 0, 0, dp(2));
+        arrow.setBackground(roundedBg(surfaceColor, 12, 0, 0));
+        header.addView(arrow, new LinearLayout.LayoutParams(dp(24), dp(24)));
         header.setContentDescription("See all of " + ref.label);
         header.setOnClickListener(v -> {
             activeRowPage = new RowPage(ref);
@@ -2980,11 +2938,359 @@ public final class StremioActivity extends Activity {
         if (next != flags) decor.setSystemUiVisibility(next);
     }
 
+    private static final int[] HERO_AMBIENT_WASH = {
+        Color.argb(148, 54, 75, 110),
+        Color.argb(148, 110, 58, 66),
+        Color.argb(148, 44, 89, 73),
+        Color.argb(148, 99, 76, 45),
+        Color.argb(148, 75, 62, 112)
+    };
+
+    private static final int[][] HERO_WORDMARK_PALETTES = {
+        {Color.rgb(224, 195, 252), Color.rgb(245, 183, 200), Color.rgb(255, 216, 181)},
+        {Color.rgb(186, 230, 253), Color.rgb(199, 210, 254), Color.rgb(245, 208, 254)},
+        {Color.rgb(253, 230, 138), Color.rgb(252, 165, 165), Color.rgb(249, 168, 212)},
+        {Color.rgb(167, 243, 208), Color.rgb(165, 243, 252), Color.rgb(191, 219, 254)},
+        {Color.rgb(254, 215, 170), Color.rgb(253, 164, 175), Color.rgb(221, 214, 254)}
+    };
+
+    /** Container that intercepts horizontal hero swipes even over clickable deck/peek cards. */
+    private final class HeroSwipeFrameLayout extends FrameLayout {
+        private float downX;
+        private float downY;
+        private boolean intercepting;
+        private final int slop;
+
+        HeroSwipeFrameLayout(Context ctx) {
+            super(ctx);
+            this.slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getRawX();
+                    downY = ev.getRawY();
+                    intercepting = false;
+                    heroTouched = true;
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = ev.getRawX() - downX;
+                    float dy = ev.getRawY() - downY;
+                    if (!intercepting && heroItems.size() > 1 && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                        intercepting = true;
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    }
+                    return intercepting;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    heroTouched = false;
+                    restartHeroTimer();
+                    intercepting = false;
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            float dx = ev.getRawX() - downX;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getRawX();
+                    downY = ev.getRawY();
+                    heroTouched = true;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (heroItems.size() > 1) {
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                        setTranslationX(dx * 0.35f);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    heroTouched = false;
+                    restartHeroTimer();
+                    if (ev.getActionMasked() == MotionEvent.ACTION_UP && heroItems.size() > 1 && Math.abs(dx) > dp(48)) {
+                        int dir = dx < 0 ? 1 : -1;
+                        showHero(heroIndex + dir, dir);
+                    } else {
+                        animate().translationX(0f).setDuration(150).start();
+                    }
+                    intercepting = false;
+                    return true;
+                default:
+                    return super.onTouchEvent(ev);
+            }
+        }
+    }
+
+    /** Lightweight Canvas countdown dot used by Portrait Rounded hero preset. */
+    private final class HeroRingDotView extends View {
+        private final boolean active;
+        private final boolean running;
+        private final long durationMs;
+        private float progress;
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF oval = new RectF();
+        private android.animation.ValueAnimator animator;
+
+        HeroRingDotView(Context ctx, boolean active, boolean running, long durationMs) {
+            super(ctx);
+            this.active = active;
+            this.running = running;
+            this.durationMs = durationMs;
+            this.progress = running ? 0f : 1f;
+            dotPaint.setStyle(Paint.Style.FILL);
+            dotPaint.setColor(active ? Color.WHITE : Color.argb(88, 255, 255, 255));
+            trackPaint.setStyle(Paint.Style.STROKE);
+            trackPaint.setStrokeWidth(1.5f * density);
+            trackPaint.setColor(Color.argb(56, 255, 255, 255));
+            arcPaint.setStyle(Paint.Style.STROKE);
+            arcPaint.setStrokeWidth(1.7f * density);
+            arcPaint.setStrokeCap(Paint.Cap.ROUND);
+            arcPaint.setColor(Color.WHITE);
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (active && running) {
+                if (animator != null) animator.cancel();
+                animator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                animator.setDuration(durationMs);
+                animator.setInterpolator(new android.view.animation.LinearInterpolator());
+                animator.addUpdateListener(a -> {
+                    progress = (float) a.getAnimatedValue();
+                    invalidate();
+                });
+                animator.start();
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            canvas.drawCircle(cx, cy, (active ? 2.4f : 2.1f) * density, dotPaint);
+            if (active) {
+                float r = 6.2f * density;
+                oval.set(cx - r, cy - r, cx + r, cy + r);
+                canvas.drawOval(oval, trackPaint);
+                canvas.drawArc(oval, -90f, 360f * Math.max(0f, Math.min(1f, progress)), false, arcPaint);
+            }
+        }
+    }
+
+    private int computeHeroViewportHeightPx(
+        String heroStyle, boolean showWatch, boolean showSave, boolean showInfo,
+        boolean showDescription, boolean showDots
+    ) {
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int maxH = Math.max(dp(340), Math.round(screenH * 0.50f));
+        boolean hasActions = showWatch || showSave || showInfo;
+        int shrinkDp = 0;
+        if (!hasActions) shrinkDp += 34;
+        boolean portraitOverlay = "portrait-fade".equals(heroStyle) || "portrait-rounded".equals(heroStyle);
+        if (portraitOverlay) {
+            if (!showDescription && !showDots) shrinkDp += 34;
+            else if (!showDescription) shrinkDp += 14;
+            else if (!showDots) shrinkDp += 8;
+        } else {
+            if (!showDescription) shrinkDp += 22;
+            if (!showDots) shrinkDp += 16;
+        }
+        int minH = Math.max(dp(280), maxH - dp(72));
+        return Math.max(minH, Math.min(maxH, maxH - dp(shrinkDp)));
+    }
+
+    private TextView buildHeroFrostedPill(String text, boolean isRating) {
+        TextView pill = new TextView(this);
+        if (isRating) {
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder("★ ");
+            sb.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(251, 191, 36)),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.append(text);
+            pill.setText(sb);
+        } else {
+            pill.setText(text);
+        }
+        pill.setTextSize(10.5f);
+        pill.setTypeface(null, Typeface.BOLD);
+        pill.setTextColor(Color.argb(235, 255, 255, 255));
+        pill.setFontFeatureSettings("tnum");
+        pill.setSingleLine(true);
+        pill.setIncludeFontPadding(false);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(9), dp(4), dp(9), dp(4));
+        pill.setBackground(roundedBg(Color.argb(32, 255, 255, 255), 999, Color.argb(36, 255, 255, 255), 1));
+        return pill;
+    }
+
+    private LinearLayout buildHeroActionRow(
+        JSONObject item, String id, String type, String title, String poster,
+        String year, String rating, boolean showWatch, boolean showSave, boolean showInfo,
+        boolean centered
+    ) {
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(centered ? Gravity.CENTER : (Gravity.START | Gravity.CENTER_VERTICAL));
+
+        if (showWatch) {
+            Button watchBtn = new Button(this);
+            watchBtn.setText("▶  Watch");
+            watchBtn.setAllCaps(false);
+            watchBtn.setTextSize(12f);
+            watchBtn.setTypeface(null, Typeface.BOLD);
+            watchBtn.setTextColor(Color.rgb(12, 12, 16));
+            watchBtn.setIncludeFontPadding(false);
+            watchBtn.setGravity(Gravity.CENTER);
+            watchBtn.setMinHeight(0);
+            watchBtn.setMinimumHeight(0);
+            watchBtn.setMinWidth(0);
+            watchBtn.setMinimumWidth(0);
+            watchBtn.setPadding(dp(16), 0, dp(18), 0);
+            watchBtn.setBackground(roundedBg(Color.WHITE, 999, 0, 0));
+            watchBtn.setElevation(dp(4));
+            watchBtn.setOnClickListener(v -> openCardTarget(id, type, title, poster, item, false, null, null));
+            actions.addView(watchBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        }
+
+        if (showSave) {
+            boolean saved = libraryStore.isSaved(id, type);
+            Button saveBtn = new Button(this);
+            saveBtn.setText(saved ? "✓  Saved" : "+  Save");
+            saveBtn.setAllCaps(false);
+            saveBtn.setTextSize(12f);
+            saveBtn.setTypeface(null, Typeface.BOLD);
+            saveBtn.setTextColor(saved ? Color.rgb(12, 12, 16) : Color.WHITE);
+            saveBtn.setIncludeFontPadding(false);
+            saveBtn.setGravity(Gravity.CENTER);
+            saveBtn.setMinHeight(0);
+            saveBtn.setMinimumHeight(0);
+            saveBtn.setMinWidth(0);
+            saveBtn.setMinimumWidth(0);
+            saveBtn.setPadding(dp(14), 0, dp(14), 0);
+            saveBtn.setBackground(roundedBg(
+                saved ? Color.argb(242, 255, 255, 255) : Color.argb(44, 255, 255, 255),
+                999,
+                saved ? Color.WHITE : Color.argb(66, 255, 255, 255),
+                1
+            ));
+            saveBtn.setOnClickListener(v -> {
+                LibraryStore.SavedItem si = new LibraryStore.SavedItem();
+                si.id = id; si.type = type; si.name = title; si.poster = poster; si.year = year;
+                si.rating = rating.isEmpty() ? "" : "IMDb " + rating;
+                libraryStore.toggleSaved(si);
+                renderHeroCard();
+            });
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+            if (showWatch) slp.setMargins(dp(8), 0, 0, 0);
+            actions.addView(saveBtn, slp);
+        }
+
+        if (showInfo) {
+            ImageView infoBtn = new ImageView(this);
+            infoBtn.setScaleType(ImageView.ScaleType.CENTER);
+            infoBtn.setImageDrawable(UiIcons.get("info", Color.WHITE));
+            infoBtn.setBackground(roundedBg(Color.argb(42, 255, 255, 255), 999, Color.argb(66, 255, 255, 255), 1));
+            infoBtn.setContentDescription("More details for " + title);
+            infoBtn.setOnClickListener(v -> openDetailsDialog(id, type, title, poster, item));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            if (showWatch || showSave) ilp.setMargins(dp(8), 0, 0, 0);
+            actions.addView(infoBtn, ilp);
+        }
+
+        return actions;
+    }
+
+    private LinearLayout buildHeroDotsRow(int count, int activeIdx, String dotMode) {
+        LinearLayout dots = new LinearLayout(this);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setGravity(Gravity.CENTER);
+        boolean autoRotate = libraryStore.getAutoRotateHero();
+        for (int i = 0; i < count; i++) {
+            final int idx = i;
+            boolean active = i == activeIdx;
+            if ("ring".equals(dotMode)) {
+                HeroRingDotView ringDot = new HeroRingDotView(this, active, autoRotate, HERO_INTERVAL_MS);
+                ringDot.setContentDescription("Show slide " + (i + 1));
+                ringDot.setOnClickListener(v -> {
+                    showHero(idx, idx > heroIndex ? 1 : -1);
+                    restartHeroTimer();
+                });
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(dp(17), dp(17));
+                if (i < count - 1) rlp.setMargins(0, 0, dp(3), 0);
+                dots.addView(ringDot, rlp);
+            } else {
+                View dot = new View(this);
+                int activeW = "dash".equals(dotMode) ? dp(18) : dp(16);
+                int inactiveW = "dash".equals(dotMode) ? dp(10) : dp(5);
+                int hDp = "dash".equals(dotMode) ? 3 : 5;
+                dot.setBackground(roundedBg(active ? Color.WHITE : Color.argb(88, 255, 255, 255), 999, 0, 0));
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(active ? activeW : inactiveW, dp(hDp));
+                if (i < count - 1) dlp.setMargins(0, 0, dp(5), 0);
+                dot.setContentDescription("Show slide " + (i + 1));
+                dot.setOnClickListener(v -> {
+                    showHero(idx, idx > heroIndex ? 1 : -1);
+                    restartHeroTimer();
+                });
+                dots.addView(dot, dlp);
+            }
+        }
+        return dots;
+    }
+
+    private TextView buildHeroWordmark(String title, int textSp, int paletteIdx, boolean centered) {
+        TextView tv = label(title.toUpperCase(Locale.US), textSp, false, Color.WHITE);
+        tv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        tv.setLetterSpacing(centered ? 0.12f : 0.06f);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        if (centered) tv.setGravity(Gravity.CENTER);
+        tv.setShadowLayer(12f, 0f, 3f, Color.argb(145, 0, 0, 0));
+        final int[] pal = HERO_WORDMARK_PALETTES[Math.floorMod(paletteIdx, HERO_WORDMARK_PALETTES.length)];
+        tv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int w = r - l;
+            if (w > 0) {
+                tv.getPaint().setShader(new LinearGradient(
+                    0f, 0f, (float) w, 0f, pal, null, Shader.TileMode.CLAMP
+                ));
+                tv.invalidate();
+            }
+        });
+        return tv;
+    }
+
     private void renderHeroCard() {
         if (heroSlot == null || heroItems.isEmpty()) return;
         heroSlot.removeAllViews();
 
-        JSONObject item = heroItems.get(heroIndex % heroItems.size());
+        int safeCount = heroItems.size();
+        int safeIdx = Math.floorMod(heroIndex, safeCount);
+        JSONObject item = heroItems.get(safeIdx);
+        String heroStyle = libraryStore.getHeroStyle();
+        boolean showWatch = libraryStore.getHeroShowWatch();
+        boolean showSave = libraryStore.getHeroShowSave();
+        boolean showInfo = libraryStore.getHeroShowInfo();
+        boolean showDescription = libraryStore.getHeroShowDescription();
+        boolean showDots = libraryStore.getHeroShowDots();
+        boolean hasActions = showWatch || showSave || showInfo;
+
         String id = item.optString("id", "");
         String type = item.optString("type", "movie");
         String title = item.optString("name", "Featured");
@@ -2992,255 +3298,576 @@ public final class StremioActivity extends Activity {
         String bgUrl = item.optString("background", poster);
         String logoUrl = item.optString("logo", "");
         String year = item.optString("releaseInfo", "");
+        if (year.length() > 4) year = year.substring(0, 4);
         String rating = item.optString("imdbRating", "");
         String description = item.optString("description", "").trim();
-        StringBuilder genreStr = new StringBuilder();
+        String duration = item.optString("runtime", "series".equals(type) ? "Series" : "2h 08m").trim();
+        if (duration.isEmpty()) duration = "series".equals(type) ? "Series" : "2h 08m";
+        String typeLabel = "series".equals(type) ? "Series" : "Movie";
+        String kicker = safeIdx == 0
+            ? ("series".equals(type) ? "New Season" : "Featured")
+            : ("Featured · " + typeLabel);
+
+        List<String> genres = new ArrayList<>();
         org.json.JSONArray genresArr = item.optJSONArray("genres");
         if (genresArr != null) {
-            int gLimit = Math.min(genresArr.length(), 2);
-            for (int g = 0; g < gLimit; g++) {
+            for (int g = 0; g < Math.min(genresArr.length(), 2); g++) {
                 String gn = genresArr.optString(g, "").trim();
-                if (!gn.isEmpty()) {
-                    if (genreStr.length() > 0) genreStr.append(" · ");
-                    genreStr.append(gn);
-                }
+                if (!gn.isEmpty()) genres.add(gn);
             }
         }
+        String primaryGenre = !genres.isEmpty() ? genres.get(0) : typeLabel;
 
-        FrameLayout card = new FrameLayout(this);
-        card.setBackgroundColor(surfaceColor);
-        card.setClipChildren(true);
-        card.setClipToPadding(true);
-        int screenH = getResources().getDisplayMetrics().heightPixels;
-        int targetH = statusBarHeight() + dp(404);
-        int maxH = Math.max(dp(340), (int) (screenH * 0.56f));
-        int cardH = Math.min(targetH, maxH);
+        int cardH = computeHeroViewportHeightPx(heroStyle, showWatch, showSave, showInfo, showDescription, showDots);
         heroCardHeight = cardH;
+        heroBackdropView = null;
 
-        ImageView backdrop = new ImageView(this);
-        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        heroBackdropView = backdrop;
-        card.addView(backdrop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH + dp(24)));
-        // Center-cropped 16:9 art is wider than the screen at this height, so size the decode by it
-        int heroW = Math.max(getResources().getDisplayMetrics().widthPixels, cardH * 16 / 9);
-        PosterLoader.load(backdrop, !bgUrl.isEmpty() ? bgUrl : poster, Math.min(heroW, 1280));
-
-        // Top-to-bottom cinematic multi-stop scrim so artwork breathes while typography stays effortless to read
-        View scrim = new View(this);
-        scrim.setBackground(new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{
-                Color.argb(148, 0, 0, 0),
-                Color.argb(16, 0, 0, 0),
-                Color.argb(0, 0, 0, 0),
-                Color.argb(96, 8, 8, 12),
-                Color.argb(208, 8, 8, 12),
-                Color.argb(242, 8, 8, 12)
+        ViewGroup.LayoutParams slotLp = heroSlot.getLayoutParams();
+        if (slotLp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams hl = (LinearLayout.LayoutParams) slotLp;
+            int targetBottom = "portrait-fade".equals(heroStyle) ? -dp(16)
+                : ("portrait-rounded".equals(heroStyle) ? dp(8) : -dp(4));
+            if (hl.bottomMargin != targetBottom) {
+                hl.bottomMargin = targetBottom;
+                heroSlot.setLayoutParams(hl);
             }
-        ));
-        card.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
-
-        // Subtle side vignette for theatrical depth
-        View sideVignette = new View(this);
-        sideVignette.setBackground(new GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[]{
-                Color.argb(92, 0, 0, 0),
-                Color.argb(0, 0, 0, 0),
-                Color.argb(46, 0, 0, 0)
-            }
-        ));
-        card.addView(sideVignette, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
-
-        // Ambient melt into the page background for seamless dark & light theme transition
-        boolean melt = HostUiBridge.isColorDark(bgColor);
-        View fade = new View(this);
-        fade.setBackground(new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            melt
-                ? new int[]{bgColor & 0x00FFFFFF, Color.argb(140, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor)), bgColor}
-                : new int[]{bgColor & 0x00FFFFFF, bgColor}
-        ));
-        card.addView(fade, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(melt ? 104 : 52), Gravity.BOTTOM
-        ));
-
-        LinearLayout overlay = new LinearLayout(this);
-        overlay.setOrientation(LinearLayout.VERTICAL);
-        overlay.setGravity(Gravity.BOTTOM);
-        overlay.setPadding(dp(18), dp(16), dp(18), dp(melt ? 18 : 16));
-
-        // Editorial eyebrow (zero-pill micro-typography)
-        TextView eyebrow = label("FEATURED  ·  " + ("series".equals(type) ? "SERIES" : "MOVIE"), 10, true, Color.argb(210, 255, 255, 255));
-        eyebrow.setLetterSpacing(0.14f);
-        eyebrow.setPadding(0, 0, 0, dp(6));
-        eyebrow.setShadowLayer(6f, 0f, 1f, Color.argb(140, 0, 0, 0));
-        overlay.addView(eyebrow);
-
-        // Title logo artwork when available, falling back to bold display title
-        TextView tView = label(title, 26, true, Color.WHITE);
-        tView.setLetterSpacing(-0.03f);
-        tView.setLineSpacing(0f, 1.05f);
-        tView.setMaxLines(2);
-        tView.setEllipsize(TextUtils.TruncateAt.END);
-        tView.setShadowLayer(16f, 0f, 3f, Color.argb(165, 0, 0, 0));
-        if (!logoUrl.isEmpty()) {
-            ImageView logoView = new ImageView(this);
-            logoView.setScaleType(ImageView.ScaleType.FIT_START);
-            logoView.setAdjustViewBounds(true);
-            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(220), dp(58));
-            llp.bottomMargin = dp(4);
-            overlay.addView(logoView, llp);
-            PosterLoader.load(logoView, logoUrl, dp(420));
-        } else {
-            overlay.addView(tView);
         }
 
-        // Inline metadata line: year · ★ rating · genres
-        android.text.SpannableStringBuilder metaSb = new android.text.SpannableStringBuilder();
-        if (!year.isEmpty()) metaSb.append(year);
-        if (!rating.isEmpty()) {
-            if (metaSb.length() > 0) metaSb.append("  ·  ");
-            int starStart = metaSb.length();
-            metaSb.append("★ ").append(rating);
-            metaSb.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(251, 191, 36)),
-                starStart, starStart + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        if (genreStr.length() > 0) {
-            if (metaSb.length() > 0) metaSb.append("  ·  ");
-            metaSb.append(genreStr.toString());
-        }
-        if (metaSb.length() == 0) metaSb.append("series".equals(type) ? "Series" : "Movie");
-        TextView mView = new TextView(this);
-        mView.setText(metaSb);
-        mView.setTextSize(12f);
-        mView.setTextColor(Color.argb(232, 244, 244, 248));
-        mView.setFontFeatureSettings("tnum");
-        mView.setSingleLine(true);
-        mView.setEllipsize(TextUtils.TruncateAt.END);
-        mView.setShadowLayer(8f, 0f, 1f, Color.argb(140, 0, 0, 0));
-        mView.setPadding(0, dp(5), 0, dp(description.isEmpty() ? 14 : 6));
-        overlay.addView(mView);
+        HeroSwipeFrameLayout root = new HeroSwipeFrameLayout(this);
+        root.setClipChildren(true);
+        root.setClipToPadding(true);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int topSafe = statusBarHeight();
 
-        // Optional 2-line editorial synopsis
-        if (!description.isEmpty()) {
-            TextView dView = label(description, 12, false, Color.argb(198, 240, 242, 248));
-            dView.setMaxLines(2);
-            dView.setEllipsize(TextUtils.TruncateAt.END);
-            dView.setLineSpacing(dp(2), 1.0f);
-            dView.setShadowLayer(8f, 0f, 1f, Color.argb(120, 0, 0, 0));
-            dView.setPadding(0, 0, 0, dp(14));
-            overlay.addView(dView);
-        }
+        boolean darkBg = HostUiBridge.isColorDark(bgColor);
 
-        // Glassmorphic action row matching the floating Liquid Glass dock
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
+        if ("centered-peek".equals(heroStyle)) {
+            root.setBackgroundColor(Color.rgb(17, 20, 23));
 
-        int btnRadius = materialMode ? 999 : 12;
-        Button watchBtn = new Button(this);
-        watchBtn.setText("▶   Watch");
-        watchBtn.setAllCaps(false);
-        watchBtn.setTextSize(13f);
-        watchBtn.setTypeface(null, Typeface.BOLD);
-        watchBtn.setTextColor(Color.rgb(12, 12, 16));
-        watchBtn.setIncludeFontPadding(false);
-        watchBtn.setGravity(Gravity.CENTER);
-        watchBtn.setMinHeight(0);
-        watchBtn.setMinimumHeight(0);
-        watchBtn.setMinWidth(0);
-        watchBtn.setMinimumWidth(0);
-        watchBtn.setPadding(dp(22), 0, dp(24), 0);
-        watchBtn.setBackground(roundedBg(Color.WHITE, btnRadius, 0, 0));
-        watchBtn.setElevation(dp(4));
-        watchBtn.setOnClickListener(v -> openCardTarget(id, type, title, poster, item, false, null, null));
-        actions.addView(watchBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+            View radialWash = new View(this);
+            int washColor = HERO_AMBIENT_WASH[Math.floorMod(safeIdx, HERO_AMBIENT_WASH.length)];
+            GradientDrawable washBg = new GradientDrawable();
+            washBg.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            washBg.setGradientCenter(0.5f, 0.34f);
+            washBg.setGradientRadius(dp(240));
+            washBg.setColors(new int[]{washColor, Color.argb(0, Color.red(washColor), Color.green(washColor), Color.blue(washColor))});
+            radialWash.setBackground(washBg);
+            root.addView(radialWash, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
 
-        boolean saved = libraryStore.isSaved(id, type);
-        Button saveBtn = new Button(this);
-        saveBtn.setText(saved ? "✓  Saved" : "+  Save");
-        saveBtn.setAllCaps(false);
-        saveBtn.setTextSize(13f);
-        saveBtn.setTypeface(null, Typeface.BOLD);
-        saveBtn.setTextColor(Color.WHITE);
-        saveBtn.setIncludeFontPadding(false);
-        saveBtn.setGravity(Gravity.CENTER);
-        saveBtn.setMinHeight(0);
-        saveBtn.setMinimumHeight(0);
-        saveBtn.setMinWidth(0);
-        saveBtn.setMinimumWidth(0);
-        saveBtn.setPadding(dp(18), 0, dp(18), 0);
-        saveBtn.setBackground(roundedBg(
-            saved ? Color.argb(218, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-                  : Color.argb(54, 255, 255, 255),
-            btnRadius,
-            saved ? Color.argb(90, 255, 255, 255) : Color.argb(82, 255, 255, 255),
-            1
-        ));
-        saveBtn.setOnClickListener(v -> {
-            LibraryStore.SavedItem si = new LibraryStore.SavedItem();
-            si.id = id; si.type = type; si.name = title; si.poster = poster; si.year = year;
-            si.rating = rating.isEmpty() ? "" : "IMDb " + rating;
-            libraryStore.toggleSaved(si);
-            renderHeroCard();
-        });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
-        slp.setMargins(dp(10), 0, 0, 0);
-        actions.addView(saveBtn, slp);
+            int midBg = Color.argb(darkBg ? 140 : 96, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor));
+            View bottomBlend = new View(this);
+            bottomBlend.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{bgColor & 0x00FFFFFF, midBg, bgColor}
+            ));
+            root.addView(bottomBlend, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(darkBg ? 46 : 22), Gravity.BOTTOM
+            ));
 
-        ImageView infoBtn = new ImageView(this);
-        infoBtn.setScaleType(ImageView.ScaleType.CENTER);
-        infoBtn.setImageDrawable(UiIcons.get("info", Color.WHITE));
-        infoBtn.setBackground(roundedBg(Color.argb(54, 255, 255, 255), 999, Color.argb(82, 255, 255, 255), 1));
-        infoBtn.setContentDescription("More details");
-        infoBtn.setOnClickListener(v -> openDetailsDialog(id, type, title, poster, item));
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        ilp.setMargins(dp(10), 0, 0, 0);
-        actions.addView(infoBtn, ilp);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setClipChildren(false);
+            col.setClipToPadding(false);
+            col.setPadding(0, topSafe + dp(10), 0, dp(darkBg ? 10 : 18));
 
-        overlay.addView(actions);
+            int stageH = Math.max(dp(160), Math.round(cardH * 0.49f));
+            int cardW = Math.min(screenW - dp(88), dp(292));
+            int peekCardH = stageH - dp(6);
 
-        // Sleek centered segmented progress indicators
-        if (heroItems.size() > 1) {
-            LinearLayout dots = new LinearLayout(this);
-            dots.setOrientation(LinearLayout.HORIZONTAL);
-            dots.setGravity(Gravity.CENTER);
-            dots.setPadding(0, dp(14), 0, 0);
-            for (int i = 0; i < heroItems.size(); i++) {
-                View dot = new View(this);
-                boolean active = i == (heroIndex % heroItems.size());
-                dot.setBackground(roundedBg(active ? Color.WHITE : Color.argb(88, 255, 255, 255), 999, 0, 0));
-                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(active ? dp(22) : dp(10), dp(3));
-                if (i < heroItems.size() - 1) dlp.setMargins(0, 0, dp(5), 0);
-                final int idx = i;
-                dot.setOnClickListener(v -> {
-                    showHero(idx, idx > heroIndex ? 1 : -1);
-                    restartHeroTimer();
+            FrameLayout stage = new FrameLayout(this);
+            stage.setClipChildren(false);
+            stage.setClipToPadding(false);
+
+            int[] offsets = safeCount >= 3 ? new int[]{-1, 1, 0} : (safeCount == 2 ? new int[]{1, 0} : new int[]{0});
+            for (int off : offsets) {
+                final int idx = Math.floorMod(safeIdx + off, safeCount);
+                JSONObject sItem = heroItems.get(idx);
+                String sId = sItem.optString("id", "");
+                String sType = sItem.optString("type", "movie");
+                String sTitle = sItem.optString("name", "Featured");
+                String sPoster = sItem.optString("poster", "");
+                String sBg = sItem.optString("background", sPoster);
+                String sKicker = idx == 0 ? ("series".equals(sType) ? "New Season" : "Featured")
+                    : ("Featured · " + ("series".equals(sType) ? "Series" : "Movie"));
+                boolean isCenter = off == 0;
+
+                FrameLayout peekCard = new FrameLayout(this);
+                peekCard.setBackground(roundedBg(Color.rgb(28, 33, 38), 20, Color.argb(38, 255, 255, 255), 1));
+                peekCard.setClipToOutline(true);
+                peekCard.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, android.graphics.Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(20));
+                    }
                 });
-                dots.addView(dot, dlp);
+
+                ImageView img = new ImageView(this);
+                img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                peekCard.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                PosterLoader.load(img, !sBg.isEmpty() ? sBg : sPoster, Math.min(cardW * 2, 960));
+
+                View cardShade = new View(this);
+                cardShade.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.argb(72, 0, 0, 0), Color.TRANSPARENT, Color.argb(66, 0, 0, 0)}
+                ));
+                peekCard.addView(cardShade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                if (isCenter) {
+                    TextView kTv = label(sKicker.toUpperCase(Locale.US), 9, true, Color.argb(242, 255, 255, 255));
+                    kTv.setLetterSpacing(0.11f);
+                    kTv.setShadowLayer(6f, 0f, 1f, Color.argb(180, 0, 0, 0));
+                    FrameLayout.LayoutParams klp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+                    klp.setMargins(dp(12), dp(10), 0, 0);
+                    peekCard.addView(kTv, klp);
+                }
+
+                peekCard.setTranslationX(off * (cardW + dp(12)));
+                peekCard.setScaleX(isCenter ? 1f : 0.87f);
+                peekCard.setScaleY(isCenter ? 1f : 0.87f);
+                peekCard.setAlpha(isCenter ? 1f : 0.72f);
+                peekCard.setElevation(isCenter ? dp(10) : dp(2));
+                peekCard.setOnClickListener(v -> {
+                    if (isCenter) openCardTarget(sId, sType, sTitle, sPoster, sItem, false, null, null);
+                    else showHero(idx, off);
+                });
+
+                FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, peekCardH, Gravity.CENTER);
+                stage.addView(peekCard, clp);
             }
-            overlay.addView(dots, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            col.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH));
+
+            LinearLayout infoCol = new LinearLayout(this);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            infoCol.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+            infoCol.setPadding(dp(20), dp(4), dp(20), 0);
+
+            if (!logoUrl.isEmpty()) {
+                ImageView logoView = new ImageView(this);
+                logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                logoView.setAdjustViewBounds(true);
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(180), dp(28));
+                llp.bottomMargin = dp(3);
+                infoCol.addView(logoView, llp);
+                PosterLoader.load(logoView, logoUrl, dp(360));
+            } else {
+                TextView tView = label(title.toUpperCase(Locale.US), 19, false, Color.WHITE);
+                tView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+                tView.setLetterSpacing(0.14f);
+                tView.setGravity(Gravity.CENTER);
+                tView.setSingleLine(true);
+                tView.setEllipsize(TextUtils.TruncateAt.END);
+                tView.setShadowLayer(12f, 0f, 2f, Color.argb(145, 0, 0, 0));
+                infoCol.addView(tView);
+            }
+
+            android.text.SpannableStringBuilder metaSb = new android.text.SpannableStringBuilder();
+            if (!year.isEmpty()) metaSb.append(year);
+            if (!rating.isEmpty()) {
+                if (metaSb.length() > 0) metaSb.append("  ·  ");
+                int sStart = metaSb.length();
+                metaSb.append("★ ").append(rating);
+                metaSb.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(251, 191, 36)),
+                    sStart, sStart + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (!primaryGenre.isEmpty()) {
+                if (metaSb.length() > 0) metaSb.append("  ·  ");
+                metaSb.append(primaryGenre);
+            }
+            TextView mView = new TextView(this);
+            mView.setText(metaSb);
+            mView.setTextSize(11f);
+            mView.setTextColor(Color.argb(215, 226, 232, 240));
+            mView.setFontFeatureSettings("tnum");
+            mView.setSingleLine(true);
+            mView.setGravity(Gravity.CENTER);
+            mView.setPadding(0, dp(2), 0, dp(3));
+            infoCol.addView(mView);
+
+            if (showDescription && !description.isEmpty()) {
+                TextView dView = label(description, 11, false, Color.argb(190, 226, 232, 240));
+                dView.setMaxLines(1);
+                dView.setEllipsize(TextUtils.TruncateAt.END);
+                dView.setGravity(Gravity.CENTER);
+                dView.setPadding(0, 0, 0, dp(5));
+                infoCol.addView(dView);
+            }
+
+            if (hasActions) {
+                LinearLayout actions = buildHeroActionRow(item, id, type, title, poster, year, rating, showWatch, showSave, showInfo, true);
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                alp.bottomMargin = dp(showDots && safeCount > 1 ? 6 : 0);
+                infoCol.addView(actions, alp);
+            }
+
+            if (showDots && safeCount > 1) {
+                infoCol.addView(buildHeroDotsRow(safeCount, safeIdx, "dash"));
+            }
+
+            col.addView(infoCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
+
+        } else if ("fanned-deck".equals(heroStyle)) {
+            root.setBackgroundColor(Color.rgb(11, 17, 20));
+            String activeArt = !poster.isEmpty() ? poster : bgUrl;
+
+            ImageView glowImg = new ImageView(this);
+            glowImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            glowImg.setAlpha(0.38f);
+            glowImg.setScaleX(1.25f);
+            glowImg.setScaleY(1.25f);
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                glowImg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                    48f, 48f, Shader.TileMode.CLAMP
+                ));
+            }
+            root.addView(glowImg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
+            if (!activeArt.isEmpty()) PosterLoader.load(glowImg, activeArt, 360);
+
+            View deckScrim = new View(this);
+            if (darkBg) {
+                int midBg = Color.argb(150, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor));
+                deckScrim.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{
+                        Color.argb(176, 11, 17, 20),
+                        Color.argb(60, 11, 17, 20),
+                        Color.argb(220, 11, 17, 20),
+                        midBg,
+                        bgColor
+                    }
+                ));
+            } else {
+                deckScrim.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{
+                        Color.argb(176, 11, 17, 20),
+                        Color.argb(60, 11, 17, 20),
+                        Color.argb(224, 11, 17, 20),
+                        Color.argb(242, 11, 17, 20)
+                    }
+                ));
+            }
+            root.addView(deckScrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
+
+            if (!darkBg) {
+                View deckEdgeFade = new View(this);
+                deckEdgeFade.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{bgColor & 0x00FFFFFF, Color.argb(110, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor)), bgColor}
+                ));
+                root.addView(deckEdgeFade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22), Gravity.BOTTOM));
+            }
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setClipChildren(false);
+            col.setClipToPadding(false);
+            col.setPadding(0, topSafe + dp(10), 0, dp(darkBg ? 8 : 18));
+
+            int stageH = Math.max(dp(168), Math.round(cardH * 0.50f));
+            int deckH = stageH - dp(6);
+            int deckW = Math.round(deckH * 0.78f);
+
+            FrameLayout deckStage = new FrameLayout(this);
+            deckStage.setClipChildren(false);
+            deckStage.setClipToPadding(false);
+
+            int[] offsets = safeCount >= 5 ? new int[]{-2, 2, -1, 1, 0}
+                : (safeCount >= 3 ? new int[]{-1, 1, 0} : (safeCount == 2 ? new int[]{1, 0} : new int[]{0}));
+            for (int off : offsets) {
+                final int idx = Math.floorMod(safeIdx + off, safeCount);
+                JSONObject sItem = heroItems.get(idx);
+                String sId = sItem.optString("id", "");
+                String sType = sItem.optString("type", "movie");
+                String sTitle = sItem.optString("name", "Featured");
+                String sPoster = sItem.optString("poster", "");
+                String sBg = sItem.optString("background", sPoster);
+                boolean isCenter = off == 0;
+                int abs = Math.abs(off);
+
+                FrameLayout deckCard = new FrameLayout(this);
+                deckCard.setBackground(roundedBg(
+                    Color.rgb(26, 35, 40),
+                    18,
+                    isCenter ? Color.argb(68, 255, 255, 255) : Color.argb(36, 255, 255, 255),
+                    1
+                ));
+                deckCard.setClipToOutline(true);
+                deckCard.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, android.graphics.Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(18));
+                    }
+                });
+
+                ImageView img = new ImageView(this);
+                img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                deckCard.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                PosterLoader.load(img, !sPoster.isEmpty() ? sPoster : sBg, Math.min(deckW * 2, 720));
+
+                View sheen = new View(this);
+                sheen.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.argb(24, 255, 255, 255), Color.TRANSPARENT, Color.argb(122, 0, 0, 0)}
+                ));
+                deckCard.addView(sheen, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                deckCard.setPivotX(deckW * 0.5f);
+                deckCard.setPivotY(deckH * 0.75f);
+                deckCard.setTranslationX(off * deckW * 0.46f);
+                deckCard.setTranslationY(Math.min(abs * dp(7), dp(16)));
+                deckCard.setScaleX(Math.max(0.68f, 1f - abs * 0.14f));
+                deckCard.setScaleY(Math.max(0.68f, 1f - abs * 0.14f));
+                deckCard.setRotation(off * 7f);
+                deckCard.setAlpha(Math.max(0.32f, 1f - abs * 0.26f));
+                deckCard.setElevation(isCenter ? dp(12) : dp(Math.max(1, 6 - abs * 2)));
+                deckCard.setOnClickListener(v -> {
+                    if (isCenter) openCardTarget(sId, sType, sTitle, sPoster, sItem, false, null, null);
+                    else showHero(idx, off);
+                });
+
+                deckStage.addView(deckCard, new FrameLayout.LayoutParams(deckW, deckH, Gravity.CENTER));
+            }
+            col.addView(deckStage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH));
+
+            LinearLayout infoCol = new LinearLayout(this);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            infoCol.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+            infoCol.setPadding(dp(20), dp(2), dp(20), 0);
+
+            if (!year.isEmpty()) {
+                TextView yView = label(year, 10, true, Color.argb(145, 255, 255, 255));
+                yView.setFontFeatureSettings("tnum");
+                yView.setGravity(Gravity.CENTER);
+                infoCol.addView(yView);
+            }
+
+            TextView tView = label(title, 17, true, Color.WHITE);
+            tView.setLetterSpacing(-0.02f);
+            tView.setGravity(Gravity.CENTER);
+            tView.setSingleLine(true);
+            tView.setEllipsize(TextUtils.TruncateAt.END);
+            infoCol.addView(tView);
+
+            BadgeWrapLayout pills = new BadgeWrapLayout(this, dp(6), dp(4));
+            pills.setPadding(0, dp(3), 0, dp(3));
+            pills.addView(buildHeroFrostedPill(primaryGenre, false));
+            pills.addView(buildHeroFrostedPill(duration, false));
+            if (!rating.isEmpty()) pills.addView(buildHeroFrostedPill(rating, true));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp.gravity = Gravity.CENTER_HORIZONTAL;
+            infoCol.addView(pills, plp);
+
+            if (showDescription && !description.isEmpty()) {
+                TextView dView = label(description, 10, false, Color.argb(182, 255, 255, 255));
+                dView.setMaxLines(1);
+                dView.setEllipsize(TextUtils.TruncateAt.END);
+                dView.setGravity(Gravity.CENTER);
+                dView.setPadding(0, 0, 0, dp(4));
+                infoCol.addView(dView);
+            }
+
+            if (hasActions) {
+                LinearLayout actions = buildHeroActionRow(item, id, type, title, poster, year, rating, showWatch, showSave, showInfo, true);
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                alp.bottomMargin = dp(showDots && safeCount > 1 ? 5 : 0);
+                infoCol.addView(actions, alp);
+            }
+
+            if (showDots && safeCount > 1) {
+                infoCol.addView(buildHeroDotsRow(safeCount, safeIdx, "pill"));
+            }
+
+            col.addView(infoCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
+
+        } else {
+            // 2. PORTRAIT FADE (seamless borderless fade into rows) vs 3. PORTRAIT ROUNDED (curved-bottom card + countdown rings)
+            boolean isRounded = "portrait-rounded".equals(heroStyle);
+            if (isRounded) {
+                root.setPadding(0, 0, 0, dp(10));
+                View halo = new View(this);
+                int haloTop = Color.argb(60, 92, 72, 152);
+                halo.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{haloTop, bgColor}
+                ));
+                root.addView(halo, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(52), Gravity.BOTTOM
+                ));
+            } else {
+                root.setBackgroundColor(Color.rgb(8, 7, 12));
+            }
+
+            FrameLayout card = new FrameLayout(this);
+            if (isRounded) {
+                card.setBackgroundColor(Color.rgb(23, 19, 38));
+                card.setElevation(dp(10));
+                card.setClipToOutline(true);
+                card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, android.graphics.Outline outline) {
+                        outline.setRoundRect(0, -dp(28), view.getWidth(), view.getHeight(), dp(28));
+                    }
+                });
+            }
+
+            ImageView backdrop = new ImageView(this);
+            backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            heroBackdropView = backdrop;
+            card.addView(backdrop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            String portraitArt = !poster.isEmpty() ? poster : bgUrl;
+            int heroW = Math.max(screenW, cardH * 16 / 9);
+            PosterLoader.load(backdrop, portraitArt, Math.min(heroW, 1280));
+
+            View scrim = new View(this);
+            if (isRounded) {
+                scrim.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{
+                        Color.argb(122, 16, 13, 28),
+                        Color.argb(12, 16, 13, 28),
+                        Color.argb(132, 18, 14, 32),
+                        Color.argb(224, 24, 18, 40),
+                        Color.argb(246, 26, 20, 44)
+                    }
+                ));
+            } else if (darkBg) {
+                int midBg = Color.argb(188, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor));
+                scrim.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{
+                        Color.argb(130, 8, 7, 12),
+                        Color.argb(20, 8, 7, 12),
+                        Color.argb(148, 8, 7, 12),
+                        Color.argb(226, 8, 7, 12),
+                        midBg,
+                        bgColor
+                    }
+                ));
+            } else {
+                scrim.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{
+                        Color.argb(130, 8, 7, 12),
+                        Color.argb(20, 8, 7, 12),
+                        Color.argb(152, 8, 7, 12),
+                        Color.argb(236, 8, 7, 12)
+                    }
+                ));
+            }
+            card.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            if (!isRounded && !darkBg) {
+                View fadeEdge = new View(this);
+                fadeEdge.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{bgColor & 0x00FFFFFF, Color.argb(115, Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor)), bgColor}
+                ));
+                card.addView(fadeEdge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24), Gravity.BOTTOM));
+            }
+
+            if (isRounded) {
+                View rim = new View(this);
+                GradientDrawable rimBg = new GradientDrawable();
+                rimBg.setColor(Color.TRANSPARENT);
+                rimBg.setCornerRadii(new float[]{0f, 0f, 0f, 0f, dp(28), dp(28), dp(28), dp(28)});
+                rimBg.setStroke(dp(1), Color.argb(44, 255, 255, 255));
+                rim.setBackground(rimBg);
+                card.addView(rim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+
+            // Top-right frosted status pill
+            TextView kickerPill = label(kicker, 10, true, Color.argb(235, 255, 255, 255));
+            kickerPill.setPadding(dp(11), dp(4), dp(11), dp(4));
+            kickerPill.setBackground(roundedBg(Color.argb(176, 18, 16, 26), 999, Color.argb(38, 255, 255, 255), 1));
+            FrameLayout.LayoutParams kLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+            kLp.setMargins(0, topSafe + dp(10), dp(14), 0);
+            card.addView(kickerPill, kLp);
+
+            LinearLayout overlay = new LinearLayout(this);
+            overlay.setOrientation(LinearLayout.VERTICAL);
+            overlay.setGravity(Gravity.BOTTOM);
+            overlay.setPadding(dp(18), dp(16), dp(18), dp(isRounded ? 16 : (darkBg ? 24 : 28)));
+
+            if (!logoUrl.isEmpty()) {
+                ImageView logoView = new ImageView(this);
+                logoView.setScaleType(ImageView.ScaleType.FIT_START);
+                logoView.setAdjustViewBounds(true);
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(200), dp(44));
+                llp.bottomMargin = dp(6);
+                overlay.addView(logoView, llp);
+                PosterLoader.load(logoView, logoUrl, dp(420));
+            } else {
+                TextView wordmark = buildHeroWordmark(title, title.length() > 14 ? 24 : 30, safeIdx, false);
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                wlp.bottomMargin = dp(6);
+                overlay.addView(wordmark, wlp);
+            }
+
+            BadgeWrapLayout pills = new BadgeWrapLayout(this, dp(6), dp(4));
+            pills.setPadding(0, 0, 0, dp(8));
+            if (!year.isEmpty()) pills.addView(buildHeroFrostedPill(year, false));
+            pills.addView(buildHeroFrostedPill(typeLabel, false));
+            if (!primaryGenre.isEmpty()) pills.addView(buildHeroFrostedPill(primaryGenre, false));
+            if (!rating.isEmpty()) pills.addView(buildHeroFrostedPill(rating, true));
+            overlay.addView(pills);
+
+            if (hasActions) {
+                LinearLayout actions = buildHeroActionRow(item, id, type, title, poster, year, rating, showWatch, showSave, showInfo, false);
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (showDescription || (showDots && safeCount > 1)) alp.bottomMargin = dp(8);
+                overlay.addView(actions, alp);
+            }
+
+            if (showDescription || (showDots && safeCount > 1)) {
+                LinearLayout bottomRow = new LinearLayout(this);
+                bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+                bottomRow.setGravity(Gravity.BOTTOM);
+                if (showDescription) {
+                    String descText = !description.isEmpty() ? description : ("Stream " + title + " on TubeStream.");
+                    TextView dView = label(descText, 11, false, Color.argb(208, 240, 242, 248));
+                    dView.setMaxLines(2);
+                    dView.setEllipsize(TextUtils.TruncateAt.END);
+                    dView.setLineSpacing(dp(2), 1.0f);
+                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    dlp.setMargins(0, 0, dp(10), 0);
+                    bottomRow.addView(dView, dlp);
+                } else {
+                    bottomRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+                }
+                if (showDots && safeCount > 1) {
+                    bottomRow.addView(buildHeroDotsRow(safeCount, safeIdx, isRounded ? "ring" : "pill"));
+                }
+                overlay.addView(bottomRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            card.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            card.setOnClickListener(v -> openCardTarget(id, type, title, poster, item, false, null, null));
+            card.setOnLongClickListener(v -> {
+                openDetailsDialog(id, type, title, poster, item);
+                return true;
+            });
+            root.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                isRounded ? Math.max(dp(200), cardH - dp(10)) : cardH
+            ));
         }
 
-        card.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
-        card.setOnClickListener(v -> openCardTarget(id, type, title, poster, item, false, null, null));
-        card.setOnLongClickListener(v -> {
-            openDetailsDialog(id, type, title, poster, item);
-            return true;
-        });
-        attachHeroSwipe(card);
-        heroSlot.addView(card);
+        heroSlot.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
         // Every new card gets a full interval, and the timer never depends on onResume alone
         restartHeroTimer();
         if (heroSlot.getParent() == bodyContainer) setHomeFullBleed(true);
 
         if (heroSlideDir != 0) {
-            backdrop.setScaleX(1.045f);
-            backdrop.setScaleY(1.045f);
-            card.setAlpha(0.38f);
-            card.animate().alpha(1f).setDuration(320).start();
-            backdrop.animate().scaleX(1f).scaleY(1f).setDuration(520).start();
+            root.setAlpha(0.72f);
+            root.animate().alpha(1f).setDuration(240).start();
+            if (heroBackdropView != null) {
+                heroBackdropView.setScaleX(1.045f);
+                heroBackdropView.setScaleY(1.045f);
+                heroBackdropView.animate().scaleX(1f).scaleY(1f).setDuration(480).start();
+            }
             heroSlideDir = 0;
         }
     }
@@ -3791,7 +4418,7 @@ public final class StremioActivity extends Activity {
     // ==================== LIBRARY TAB ====================
     private void renderContinueWatching(LinearLayout parent, List<LibraryStore.ProgressItem> cw) {
         if (cw.isEmpty()) return;
-        parent.addView(sectionHeader("Continue watching"));
+        parent.addView(homeSectionHeader("Continue watching"));
         HorizontalScrollView hsv = new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
@@ -5136,7 +5763,70 @@ public final class StremioActivity extends Activity {
             String.valueOf(libraryStore.getShelfRows()),
             val -> libraryStore.setShelfRows(Integer.parseInt(val))
         ));
+        layoutCard.addView(spacer(10));
+        layoutCard.addView(divider());
+        layoutCard.addView(spacer(10));
+        layoutCard.addView(label("Hero style", 13, true, textPrimary));
         layoutCard.addView(spacer(6));
+        String activeHeroStyle = libraryStore.getHeroStyle();
+        String[][] heroPresets = {
+            {"centered-peek", "Centered Peek", "Horizontal peek cards with ambient wash and centered wordmark"},
+            {"portrait-fade", "Portrait Fade", "Full-bleed portrait hero fading seamlessly into catalog rows"},
+            {"portrait-rounded", "Portrait Rounded", "Rounded portrait card hero with circular countdown ring dots"},
+            {"fanned-deck", "Fanned Deck", "3D fanned poster stack with blurred ambient backdrop glow"}
+        };
+        for (int i = 0; i < heroPresets.length; i++) {
+            final String presetId = heroPresets[i][0];
+            boolean selected = presetId.equals(activeHeroStyle);
+            LinearLayout optRow = new LinearLayout(this);
+            optRow.setOrientation(LinearLayout.HORIZONTAL);
+            optRow.setGravity(Gravity.CENTER_VERTICAL);
+            optRow.setPadding(dp(12), dp(9), dp(12), dp(9));
+            int selTint = Color.argb(28, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+            optRow.setBackground(roundedBg(selected ? selTint : bgColor, 10, selected ? accentColor : dividerColor, 1));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.addView(label(heroPresets[i][1], 13, true, textPrimary));
+            TextView descTv = label(heroPresets[i][2], 11, false, textSecondary);
+            descTv.setSingleLine(true);
+            descTv.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(descTv);
+            optRow.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (selected) {
+                TextView checkTv = label("✓", 14, true, accentColor);
+                checkTv.setPadding(dp(8), 0, 0, 0);
+                optRow.addView(checkTv);
+            }
+            optRow.setOnClickListener(v -> {
+                if (!presetId.equals(libraryStore.getHeroStyle())) {
+                    libraryStore.setHeroStyle(presetId);
+                    renderActiveTab();
+                }
+            });
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            olp.bottomMargin = dp(i < heroPresets.length - 1 ? 6 : 2);
+            layoutCard.addView(optRow, olp);
+        }
+        layoutCard.addView(spacer(8));
+        layoutCard.addView(divider());
+        layoutCard.addView(spacer(8));
+        layoutCard.addView(label("Hero elements", 13, true, textPrimary));
+        layoutCard.addView(spacer(4));
+        layoutCard.addView(toggleRow("Watch button", "Primary play action in hero",
+            libraryStore.getHeroShowWatch(), v -> libraryStore.setHeroShowWatch(v)));
+        layoutCard.addView(divider());
+        layoutCard.addView(toggleRow("Save button", "Add or remove from library in hero",
+            libraryStore.getHeroShowSave(), v -> libraryStore.setHeroShowSave(v)));
+        layoutCard.addView(divider());
+        layoutCard.addView(toggleRow("Info button", "Open full title details from hero",
+            libraryStore.getHeroShowInfo(), v -> libraryStore.setHeroShowInfo(v)));
+        layoutCard.addView(divider());
+        layoutCard.addView(toggleRow("Description", "Short synopsis text inside hero",
+            libraryStore.getHeroShowDescription(), v -> libraryStore.setHeroShowDescription(v)));
+        layoutCard.addView(divider());
+        layoutCard.addView(toggleRow("Slide dots", "Carousel slide indicators in hero",
+            libraryStore.getHeroShowDots(), v -> libraryStore.setHeroShowDots(v)));
+        layoutCard.addView(divider());
         layoutCard.addView(toggleRow("Hide watched titles", "Skip completed items on Home",
             libraryStore.getHideWatched(), v -> libraryStore.setHideWatched(v)));
         layoutCard.addView(divider());
@@ -9379,7 +10069,7 @@ public final class StremioActivity extends Activity {
 
     private void loadCollectionCatalogShelf(LinearLayout slot, CatalogRef colRef) {
         slot.removeAllViews();
-        slot.addView(sectionHeader(colRef.label));
+        slot.addView(homeSectionHeader(colRef.label));
         safeCatalogExec(() -> {
             StremioClient.Result<JSONObject> res = client.fetchCatalog(colRef.addon.manifestUrl, colRef.type, colRef.id, null, null);
             JSONArray metas = (res != null && res.data != null) ? res.data.optJSONArray("metas") : null;
@@ -13001,7 +13691,7 @@ public final class StremioActivity extends Activity {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.setMargins(0, 0, 0, dp(isTabletWidth() ? 14 : 10));
+                rlp.setMargins(0, 0, 0, dp(isTabletWidth() ? 12 : 8));
                 parent.addView(row, rlp);
             }
             JSONObject item = items.get(i);
@@ -13103,6 +13793,7 @@ public final class StremioActivity extends Activity {
             TextView t = label(name, 11, true, textPrimary);
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setIncludeFontPadding(false);
             t.setPadding(dp(1), dp(4), dp(1), 0);
             card.addView(t);
         }
@@ -13111,7 +13802,8 @@ public final class StremioActivity extends Activity {
             TextView s = label(sub, 10, false, textSecondary);
             s.setSingleLine(true);
             s.setEllipsize(TextUtils.TruncateAt.END);
-            s.setPadding(dp(1), libraryStore.getShowPosterTitles() ? 0 : dp(4), dp(1), 0);
+            s.setIncludeFontPadding(false);
+            s.setPadding(dp(1), libraryStore.getShowPosterTitles() ? dp(1) : dp(4), dp(1), 0);
             card.addView(s);
         }
 
@@ -13408,6 +14100,13 @@ public final class StremioActivity extends Activity {
         TextView tv = label(text, 13, true, textPrimary);
         tv.setLetterSpacing(-0.015f);
         tv.setPadding(dp(2), dp(16), 0, dp(7));
+        return tv;
+    }
+
+    private TextView homeSectionHeader(String text) {
+        TextView tv = label(text, 13, true, textPrimary);
+        tv.setLetterSpacing(-0.015f);
+        tv.setPadding(dp(2), dp(6), 0, dp(4));
         return tv;
     }
 

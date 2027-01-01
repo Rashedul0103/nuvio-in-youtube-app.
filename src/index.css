@@ -274,10 +274,26 @@
   animation: heroProgressFill 6500ms linear forwards;
 }
 
+@keyframes heroRingFill {
+  from {
+    stroke-dashoffset: var(--hero-ring-circ, 37.7);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-hero-ring {
+  stroke-dasharray: var(--hero-ring-circ, 37.7);
+  stroke-dashoffset: var(--hero-ring-circ, 37.7);
+  animation: heroRingFill var(--hero-slide-ms, 5200ms) linear forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up,
   .animate-hero-slide,
-  .animate-hero-progress {
+  .animate-hero-progress,
+  .animate-hero-ring {
     animation: none;
   }
   html {
