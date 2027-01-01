@@ -1,6 +1,15 @@
 package app.tubestream.extension.telegram
 
 import android.app.Activity
+import android.widget.Switch
+import android.widget.ProgressBar
+import android.widget.FrameLayout
+import android.view.inputmethod.EditorInfo
+import android.text.TextWatcher
+import android.text.Editable
+import android.net.Uri
+import android.content.res.ColorStateList
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -12,8 +21,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -80,6 +87,28 @@ object TelegramModule {
 
     // ==================== SETTINGS → TELEGRAM ====================
 
+    private var settingsWatcher: TelegramSessionManager.StateListener? = null
+    private var settingsChannelQuery = ""
+    private var editingKeys = false
+
+    private class Palette(
+        val surface: Int,
+        val surface2: Int,
+        val text: Int,
+        val muted: Int,
+        val accent: Int
+    ) {
+        val onAccent: Int =
+            if (0.299 * Color.red(accent) + 0.587 * Color.green(accent) + 0.114 * Color.blue(accent) > 150) {
+                Color.parseColor("#0A0A0C")
+            } else Color.WHITE
+        val line: Int = Color.argb(28, Color.red(text), Color.green(text), Color.blue(text))
+    }
+
+    private val green = Color.parseColor("#22C55E")
+    private val red = Color.parseColor("#EF4444")
+    private val amber = Color.parseColor("#F5C518")
+
     @JvmStatic
     fun renderSettingsPage(
         activity: Activity,
@@ -92,372 +121,347 @@ object TelegramModule {
         accentColor: Int,
         onRerender: Runnable
     ) {
+        val p = Palette(surfaceColor, surface2Color, textPrimary, textSecondary, accentColor)
         val mgr = TelegramSessionManager.getInstance(activity)
         TelegramSessionManager.ensureStartedIfConfigured(activity)
         val state = mgr.state
         val mode = if (state.mode != TelegramMode.NONE) state.mode else mgr.getActiveMode()
 
-        // 1. Header summary card
-        val intro = card(activity, surfaceColor, surface2Color)
-        intro.addView(label(activity, "Zero-Host Telegram Streaming", 16, true, textPrimary))
-        val sub = label(
-            activity,
-            "Connects directly inside the app over encrypted MTProto — no server, Docker, or proxy needed. Only one mode (Account Login or Bot Token) runs at a time.",
-            12,
-            false,
-            textSecondary
-        )
-        sub.setPadding(0, dp(activity, 4), 0, 0)
-        intro.addView(sub)
-
-        val statusLine = when {
-            state.isReady -> "Connected: ${state.displayName.ifBlank { mode.label }}${if (state.username.isNotBlank()) " (@${state.username})" else ""}"
-            state.statusMessage.isNotBlank() -> state.statusMessage
-            else -> "Disconnected"
+        addStatusCard(activity, container, p, mgr, state, mode, onRerender)
+        addKeysSection(activity, container, p, mgr, onRerender)
+        if (mgr.hasCredentials() && !state.isReady) {
+            addSignInSection(activity, container, p, mgr, state, mode, onRerender)
         }
-        val statusColor = when {
-            state.isReady -> Color.parseColor("#22C55E")
-            state.errorMessage.isNotBlank() -> Color.parseColor("#EF4444")
-            else -> textSecondary
-        }
-        val statusTv = label(activity, statusLine, 12, true, statusColor)
-        statusTv.setPadding(0, dp(activity, 8), 0, 0)
-        intro.addView(statusTv)
-        if (state.errorMessage.isNotBlank()) {
-            val errTv = label(activity, state.errorMessage, 12, false, Color.parseColor("#EF4444"))
-            errTv.setPadding(0, dp(activity, 4), 0, 0)
-            intro.addView(errTv)
-        }
-        container.addView(intro, cardMargin(activity))
+        if (mode != TelegramMode.NONE) addChannelsSection(activity, container, p, mgr, mode)
+        addStorageSection(activity, container, p, mgr, onRerender)
 
-        // 2. API Credentials card (my.telegram.org)
-        val credCard = card(activity, surfaceColor, surface2Color)
-        credCard.addView(label(activity, "API Credentials (my.telegram.org)", 14, true, textPrimary))
-        val credHint = label(
-            activity,
-            "Stored encrypted on this device with Android Keystore. Never included in Drive backups or JSON exports.",
-            11,
-            false,
-            textSecondary
-        )
-        credHint.setPadding(0, dp(activity, 3), 0, dp(activity, 8))
-        credCard.addView(credHint)
-
-        val apiIdField = field(
-            activity,
-            "API ID (numeric)",
-            if (mgr.getApiId() > 0) mgr.getApiId().toString() else "",
-            InputType.TYPE_CLASS_NUMBER,
-            surface2Color,
-            textPrimary,
-            textSecondary
-        )
-        credCard.addView(apiIdField, rowMargin(activity))
-
-        val apiHashField = field(
-            activity,
-            "API Hash",
-            mgr.getApiHash(),
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            surface2Color,
-            textPrimary,
-            textSecondary
-        )
-        credCard.addView(apiHashField, rowMargin(activity))
-
-        val credBtnRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        credBtnRow.addView(
-            actionButton(activity, "Save Credentials", accentColor, Color.WHITE) {
-                val err = mgr.saveCredentials(apiIdField.text.toString(), apiHashField.text.toString())
-                if (err != null) Toast.makeText(activity, err, Toast.LENGTH_LONG).show()
-                else Toast.makeText(activity, "API credentials saved securely.", Toast.LENGTH_SHORT).show()
-                onRerender.run()
-            },
-            LinearLayout.LayoutParams(0, dp(activity, 38), 1f).apply { marginEnd = dp(activity, 6) }
-        )
-        if (mgr.hasCredentials()) {
-            credBtnRow.addView(
-                actionButton(activity, "Remove", surface2Color, textPrimary) {
-                    mgr.clearCredentials()
-                    TelegramAddonBridge.removeFromAddonStore(activity)
-                    Toast.makeText(activity, "Telegram credentials and session wiped.", Toast.LENGTH_SHORT).show()
-                    onRerender.run()
-                },
-                LinearLayout.LayoutParams(dp(activity, 100), dp(activity, 38))
-            )
-        }
-        credCard.addView(credBtnRow, rowMargin(activity))
-        container.addView(credCard, cardMargin(activity))
-
-        // 3. Connection Mode (Mutually Exclusive: Account Login vs Bot Token)
-        val authCard = card(activity, surfaceColor, surface2Color)
-        authCard.addView(label(activity, "Connection Mode", 14, true, textPrimary))
-        val modeRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        val accountSelected = mode == TelegramMode.ACCOUNT
-        val botSelected = mode == TelegramMode.BOT
-        modeRow.addView(
-            actionButton(
-                activity,
-                "Account Login",
-                if (accountSelected) accentColor else surface2Color,
-                if (accountSelected) Color.WHITE else textPrimary
-            ) {
-                mgr.startMode(TelegramMode.ACCOUNT)
-                onRerender.run()
-            },
-            LinearLayout.LayoutParams(0, dp(activity, 38), 1f).apply { marginEnd = dp(activity, 6) }
-        )
-        modeRow.addView(
-            actionButton(
-                activity,
-                "Bot Token",
-                if (botSelected) accentColor else surface2Color,
-                if (botSelected) Color.WHITE else textPrimary
-            ) {
-                mgr.startMode(TelegramMode.BOT)
-                onRerender.run()
-            },
-            LinearLayout.LayoutParams(0, dp(activity, 38), 1f)
-        )
-        authCard.addView(modeRow, rowMargin(activity))
-
-        // Explicit Bot Mode limitation notice
-        if (mode == TelegramMode.BOT || state.step == TelegramAuthState.Step.WAIT_BOT_TOKEN) {
-            val botNotice = label(
-                activity,
-                "Bot Mode limit: Telegram bots cannot fetch historical channel messages retroactively. In Bot Mode, videos are indexed only from live updateNewMessage events received while the app is connected.",
-                11,
-                false,
-                Color.parseColor("#F5C518")
-            )
-            botNotice.setPadding(0, dp(activity, 6), 0, dp(activity, 4))
-            authCard.addView(botNotice)
-        }
-
-        // Dynamic auth step inputs
-        when (state.step) {
-            TelegramAuthState.Step.WAIT_PHONE -> {
-                val phoneField = field(
-                    activity,
-                    "Phone number (+15551234567)",
-                    "",
-                    InputType.TYPE_CLASS_PHONE,
-                    surface2Color,
-                    textPrimary,
-                    textSecondary
-                )
-                authCard.addView(phoneField, rowMargin(activity))
-                authCard.addView(
-                    actionButton(activity, "Send Verification Code", accentColor, Color.WHITE) {
-                        mgr.submitPhoneNumber(phoneField.text.toString())
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 38))
-                )
-            }
-            TelegramAuthState.Step.WAIT_CODE -> {
-                val codeField = field(
-                    activity,
-                    "Telegram login code",
-                    "",
-                    InputType.TYPE_CLASS_NUMBER,
-                    surface2Color,
-                    textPrimary,
-                    textSecondary
-                )
-                authCard.addView(codeField, rowMargin(activity))
-                authCard.addView(
-                    actionButton(activity, "Verify Code", accentColor, Color.WHITE) {
-                        mgr.submitAuthCode(codeField.text.toString())
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 38))
-                )
-            }
-            TelegramAuthState.Step.WAIT_PASSWORD -> {
-                val hint = if (state.passwordHint.isNotBlank()) " (Hint: ${state.passwordHint})" else ""
-                val pwdField = field(
-                    activity,
-                    "2FA cloud password$hint",
-                    "",
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-                    surface2Color,
-                    textPrimary,
-                    textSecondary
-                )
-                authCard.addView(pwdField, rowMargin(activity))
-                authCard.addView(
-                    actionButton(activity, "Unlock Account", accentColor, Color.WHITE) {
-                        mgr.submitPassword(pwdField.text.toString())
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 38))
-                )
-            }
-            TelegramAuthState.Step.WAIT_BOT_TOKEN -> {
-                val tokField = field(
-                    activity,
-                    "BotFather Token (123456:ABC...)",
-                    "",
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-                    surface2Color,
-                    textPrimary,
-                    textSecondary
-                )
-                authCard.addView(tokField, rowMargin(activity))
-                authCard.addView(
-                    actionButton(activity, "Connect Bot via MTProto", accentColor, Color.WHITE) {
-                        mgr.submitBotToken(tokField.text.toString())
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 38))
-                )
-            }
-            TelegramAuthState.Step.READY -> {
-                val readyRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-                if (mode == TelegramMode.ACCOUNT) {
-                    readyRow.addView(
-                        actionButton(activity, "Sync & Index Now", accentColor, Color.WHITE) {
-                            Toast.makeText(activity, "Refreshing channels and video index…", Toast.LENGTH_SHORT).show()
-                            mgr.syncDialogsAndIndexIfAllowed {
-                                activity.runOnUiThread { onRerender.run() }
-                            }
-                        },
-                        LinearLayout.LayoutParams(0, dp(activity, 38), 1f).apply { marginEnd = dp(activity, 6) }
-                    )
-                }
-                readyRow.addView(
-                    actionButton(activity, "Sign Out & Wipe", surface2Color, Color.parseColor("#EF4444")) {
-                        mgr.logoutAndWipe(clearApiCredentials = false)
-                        TelegramAddonBridge.removeFromAddonStore(activity)
-                        onRerender.run()
-                    },
-                    LinearLayout.LayoutParams(0, dp(activity, 38), 1f)
-                )
-                authCard.addView(readyRow, rowMargin(activity))
-            }
-            else -> {
-                if (mgr.hasCredentials()) {
-                    authCard.addView(
-                        actionButton(activity, "Refresh Status", surface2Color, textPrimary) {
-                            onRerender.run()
-                        },
-                        rowMargin(activity)
-                    )
-                }
-            }
-        }
-        container.addView(authCard, cardMargin(activity))
-
-        // 4. Channel Picker card (Browse + Auto-Match toggles)
-        if (mode != TelegramMode.NONE) {
-            val chCard = card(activity, surfaceColor, surface2Color)
-            val channels = mgr.indexDb.getChannels(mode.id)
-            chCard.addView(label(activity, "Channels & Chats (${channels.size})", 14, true, textPrimary))
-            if (channels.isEmpty()) {
-                val emptyText = if (mode == TelegramMode.BOT) {
-                    "No bot chats seen yet. Add your bot to a channel or forward a video to it while the app is open."
-                } else {
-                    "No channels loaded yet. Tap Sync & Index Now once signed in."
-                }
-                val emptyTv = label(activity, emptyText, 12, false, textSecondary)
-                emptyTv.setPadding(0, dp(activity, 6), 0, 0)
-                chCard.addView(emptyTv)
-            } else {
-                for (ch in channels.take(60)) {
-                    val row = LinearLayout(activity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(0, dp(activity, 8), 0, dp(activity, 8))
-                    }
-                    val title = ch.title + if (ch.username.isNotBlank()) " (@${ch.username})" else ""
-                    row.addView(label(activity, title, 13, true, textPrimary))
-                    row.addView(label(activity, "${ch.indexedCount} indexed videos", 11, false, textSecondary))
-
-                    val toggles = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-                    val browseCb = CheckBox(activity).apply {
-                        text = "Browse tab"
-                        textSize = 11f
-                        setTextColor(textSecondary)
-                        isChecked = ch.browseEnabled
-                    }
-                    val matchCb = CheckBox(activity).apply {
-                        text = "Auto-match Sources"
-                        textSize = 11f
-                        setTextColor(textSecondary)
-                        isChecked = ch.autoMatchEnabled
-                    }
-                    val listener = {
-                        mgr.indexDb.setChannelToggles(ch.chatId, browseCb.isChecked, matchCb.isChecked)
-                    }
-                    browseCb.setOnCheckedChangeListener { _, _ -> listener() }
-                    matchCb.setOnCheckedChangeListener { _, _ -> listener() }
-                    toggles.addView(browseCb)
-                    toggles.addView(matchCb)
-                    row.addView(toggles)
-                    chCard.addView(row)
-                    chCard.addView(divider(activity, surface2Color))
-                }
-            }
-            container.addView(chCard, cardMargin(activity))
-        }
-
-        // 5. Single Disk Cache card (TDLib Only — NO Media3 SimpleCache)
-        val cacheCard = card(activity, surfaceColor, surface2Color)
-        cacheCard.addView(label(activity, "TDLib Cache Storage Cap", 14, true, textPrimary))
-        val usedMb = mgr.getCacheSizeBytes() / (1024L * 1024L)
-        val cap = mgr.getCacheCap()
-        val cacheInfo = label(
-            activity,
-            "Single cache on disk (TDLib only, no double-caching). Used: $usedMb MB / ${cap.label}",
-            11,
-            false,
-            textSecondary
-        )
-        cacheInfo.setPadding(0, dp(activity, 3), 0, dp(activity, 8))
-        cacheCard.addView(cacheInfo)
-
-        val capRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        TelegramCacheCap.values().forEachIndexed { idx, preset ->
-            val selected = preset == cap
-            val btn = actionButton(
-                activity,
-                preset.label,
-                if (selected) accentColor else surface2Color,
-                if (selected) Color.WHITE else textPrimary
-            ) {
-                mgr.setCacheCap(preset)
-                onRerender.run()
-            }
-            val lp = LinearLayout.LayoutParams(0, dp(activity, 36), 1f)
-            if (idx < TelegramCacheCap.values().lastIndex) lp.marginEnd = dp(activity, 6)
-            capRow.addView(btn, lp)
-        }
-        cacheCard.addView(capRow, rowMargin(activity))
-        cacheCard.addView(
-            actionButton(activity, "Clear Cached Video Files", surface2Color, textPrimary) {
-                mgr.clearAllMediaCache {
-                    Toast.makeText(activity, "Telegram video cache cleared.", Toast.LENGTH_SHORT).show()
-                    onRerender.run()
-                }
-            },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 38))
-        )
-        container.addView(cacheCard, cardMargin(activity))
-
-        // Live state update listener while Settings → Telegram is visible
-        val previousStep = state.step
+        // Redraw when sign-in moves on. Only one watcher at a time.
+        settingsWatcher?.let { mgr.removeStateListener(it) }
         val watcher = object : TelegramSessionManager.StateListener {
-            override fun onStateChanged(next: TelegramAuthState) {
+            override fun onStateChanged(state: TelegramAuthState) {
                 if (activity.isFinishing || activity.isDestroyed || !container.isAttachedToWindow) {
                     mgr.removeStateListener(this)
                     return
                 }
-                if (next.step != previousStep || next.errorMessage != state.errorMessage) {
+                if (state.step != mgrStep || state.errorMessage != mgrError) {
                     mgr.removeStateListener(this)
                     onRerender.run()
                 }
             }
+
+            private val mgrStep = mgr.state.step
+            private val mgrError = mgr.state.errorMessage
         }
+        settingsWatcher = watcher
         mgr.addStateListener(watcher)
     }
 
+    private fun addStatusCard(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        state: TelegramAuthState,
+        mode: TelegramMode,
+        onRerender: Runnable
+    ) {
+        val box = panel(activity, p)
+        val top = horizontal(activity)
+        val name = if (state.isReady) state.displayName.ifBlank { mode.label } else "Telegram"
+        top.addView(avatar(activity, p, name))
+        val texts = vertical(activity).apply { setPadding(dp(activity, 12), 0, 0, 0) }
+        texts.addView(label(activity, name, 16, true, p.text))
+        val status = when {
+            state.isReady -> "Connected · ${mode.label}" + if (state.username.isNotBlank()) " · @${state.username}" else ""
+            state.statusMessage.isNotBlank() -> state.statusMessage
+            else -> "Not connected"
+        }
+        texts.addView(label(activity, status, 12, false, if (state.isReady) green else p.muted))
+        top.addView(texts, weighted())
+        box.addView(top)
+        if (state.errorMessage.isNotBlank()) {
+            box.addView(note(activity, state.errorMessage, red))
+        }
+        if (state.isReady) {
+            val actions = horizontal(activity).apply { setPadding(0, dp(activity, 8), 0, 0) }
+            if (mode == TelegramMode.ACCOUNT) {
+                actions.addView(chip(activity, p, "Sync now", true) { sync(activity, mgr, onRerender) }, chipLp(activity))
+            }
+            val other = if (mode == TelegramMode.ACCOUNT) TelegramMode.BOT else TelegramMode.ACCOUNT
+            actions.addView(chip(activity, p, "Use ${other.label}", false) {
+                confirm(activity, "Switch to ${other.label}?", "You may need to sign in again.", "Switch") {
+                    mgr.startMode(other)
+                    onRerender.run()
+                }
+            }, chipLp(activity))
+            actions.addView(chip(activity, p, "Sign out", false) {
+                confirm(activity, "Sign out of Telegram?", "The session and its video list are removed from this phone.", "Sign out") {
+                    mgr.logoutAndWipe(clearApiCredentials = false)
+                    TelegramAddonBridge.removeFromAddonStore(activity)
+                    onRerender.run()
+                }
+            }, chipLp(activity))
+            box.addView(scrolling(activity, actions))
+        }
+        container.addView(box, cardMargin(activity))
+    }
+
+    private fun addKeysSection(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        onRerender: Runnable
+    ) {
+        container.addView(heading(activity, p, "API keys"))
+        val box = panel(activity, p)
+        if (mgr.hasCredentials() && !editingKeys) {
+            val row = horizontal(activity)
+            row.addView(label(activity, "Saved on this phone", 14, false, p.text), weighted())
+            row.addView(chip(activity, p, "Change", false) {
+                editingKeys = true
+                onRerender.run()
+            }, chipLp(activity))
+            row.addView(chip(activity, p, "Remove", false) {
+                confirm(activity, "Remove API keys?", "This also signs you out of Telegram.", "Remove") {
+                    mgr.clearCredentials()
+                    TelegramAddonBridge.removeFromAddonStore(activity)
+                    onRerender.run()
+                }
+            })
+            box.addView(row)
+        } else {
+            box.addView(note(activity, "Create them at my.telegram.org. They are stored encrypted and never backed up.", p.muted))
+            val id = field(activity, "API ID", if (mgr.getApiId() > 0) mgr.getApiId().toString() else "",
+                InputType.TYPE_CLASS_NUMBER, p.surface2, p.text, p.muted)
+            box.addView(id, rowMargin(activity))
+            val hash = field(activity, "API hash", mgr.getApiHash(),
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, p.surface2, p.text, p.muted)
+            box.addView(hash, rowMargin(activity))
+            val actions = horizontal(activity)
+            actions.addView(chip(activity, p, "Save", true) {
+                val error = mgr.saveCredentials(id.text.toString(), hash.text.toString())
+                if (error != null) {
+                    Toast.makeText(activity, error, Toast.LENGTH_LONG).show()
+                } else {
+                    editingKeys = false
+                    onRerender.run()
+                }
+            }, chipLp(activity))
+            actions.addView(chip(activity, p, "Get keys", false) {
+                runCatching {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://my.telegram.org")))
+                }
+            }, chipLp(activity))
+            if (mgr.hasCredentials()) {
+                actions.addView(chip(activity, p, "Cancel", false) {
+                    editingKeys = false
+                    onRerender.run()
+                })
+            }
+            box.addView(actions)
+        }
+        container.addView(box, cardMargin(activity))
+    }
+
+    private fun addSignInSection(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        state: TelegramAuthState,
+        mode: TelegramMode,
+        onRerender: Runnable
+    ) {
+        container.addView(heading(activity, p, "Sign in"))
+        val box = panel(activity, p)
+        val modes = horizontal(activity)
+        listOf(TelegramMode.ACCOUNT, TelegramMode.BOT).forEach { option ->
+            modes.addView(chip(activity, p, option.label, mode == option) {
+                mgr.startMode(option)
+                onRerender.run()
+            }, LinearLayout.LayoutParams(0, dp(activity, 36), 1f).apply { marginEnd = dp(activity, 8) })
+        }
+        box.addView(modes)
+        box.addView(note(activity, when (mode) {
+            TelegramMode.BOT -> "A bot only sees videos that arrive while it is connected, not older ones."
+            TelegramMode.ACCOUNT -> "Gives this app your whole account. CloudStream extensions run in the same app, so use a spare account."
+            else -> "Choose how to connect."
+        }, if (mode == TelegramMode.NONE) p.muted else amber))
+
+        fun step(hint: String, type: Int, action: String, submit: (String) -> Unit) {
+            val input = field(activity, hint, "", type, p.surface2, p.text, p.muted)
+            box.addView(input, rowMargin(activity))
+            box.addView(chip(activity, p, action, true) { submit(input.text.toString()) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 40)))
+        }
+        val secret = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        when (state.step) {
+            TelegramAuthState.Step.WAIT_PHONE ->
+                step("Phone number with country code", InputType.TYPE_CLASS_PHONE, "Send code") { mgr.submitPhoneNumber(it) }
+            TelegramAuthState.Step.WAIT_CODE ->
+                step("Code from Telegram", InputType.TYPE_CLASS_NUMBER, "Verify") { mgr.submitAuthCode(it) }
+            TelegramAuthState.Step.WAIT_PASSWORD -> {
+                val hint = if (state.passwordHint.isNotBlank()) " (hint: ${state.passwordHint})" else ""
+                step("Two-step password$hint", secret, "Unlock") { mgr.submitPassword(it) }
+            }
+            TelegramAuthState.Step.WAIT_BOT_TOKEN ->
+                step("Bot token from @BotFather", secret, "Connect bot") { mgr.submitBotToken(it) }
+            TelegramAuthState.Step.INITIALIZING ->
+                box.addView(ProgressBar(activity).apply { indeterminateTintList = ColorStateList.valueOf(p.accent) },
+                    LinearLayout.LayoutParams(dp(activity, 28), dp(activity, 28)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            else -> Unit
+        }
+        container.addView(box, cardMargin(activity))
+    }
+
+    private fun addChannelsSection(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        mode: TelegramMode
+    ) {
+        val total = mgr.indexDb.getChannels(mode.id).size
+        container.addView(heading(activity, p, "Channels ($total)"))
+        if (total == 0) {
+            val box = panel(activity, p)
+            box.addView(label(activity, if (mode == TelegramMode.BOT) {
+                "No chats yet. Add your bot to a channel, or send it a video while the app is open."
+            } else {
+                "No channels yet. Sign in, then tap Sync now."
+            }, 12, false, p.muted))
+            container.addView(box, cardMargin(activity))
+            return
+        }
+        val search = field(activity, "Search channels", settingsChannelQuery,
+            InputType.TYPE_CLASS_TEXT, p.surface, p.text, p.muted)
+        container.addView(search, rowMargin(activity))
+        val bulk = horizontal(activity)
+        val list = vertical(activity)
+
+        fun matches(): List<TelegramChannel> {
+            val query = settingsChannelQuery.trim().lowercase(Locale.US)
+            return mgr.indexDb.getChannels(mode.id).filter {
+                query.isEmpty() || it.title.lowercase(Locale.US).contains(query)
+                    || it.username.lowercase(Locale.US).contains(query)
+            }
+        }
+
+        fun fill() {
+            list.removeAllViews()
+            val found = matches()
+            found.take(80).forEach { list.addView(channelCard(activity, p, mgr, it), cardMargin(activity)) }
+            if (found.isEmpty()) list.addView(note(activity, "No channel matches.", p.muted))
+            if (found.size > 80) list.addView(note(activity, "Showing 80 of ${found.size}. Search to find the rest.", p.muted))
+        }
+
+        fun setAll(on: Boolean) {
+            matches().forEach { mgr.indexDb.setChannelToggles(it.chatId, on, on) }
+            fill()
+        }
+        bulk.addView(chip(activity, p, "Turn all on", false) { setAll(true) }, chipLp(activity))
+        bulk.addView(chip(activity, p, "Turn all off", false) { setAll(false) })
+        container.addView(bulk, rowMargin(activity))
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                settingsChannelQuery = s?.toString().orEmpty()
+                fill()
+            }
+        })
+        fill()
+        container.addView(list)
+    }
+
+    private fun channelCard(
+        activity: Activity,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        channel: TelegramChannel
+    ): View {
+        val box = panel(activity, p)
+        val top = horizontal(activity)
+        top.addView(avatar(activity, p, channel.title))
+        val texts = vertical(activity).apply { setPadding(dp(activity, 12), 0, 0, 0) }
+        texts.addView(oneLine(label(activity, channel.title, 14, true, p.text)))
+        texts.addView(label(activity, "${channel.indexedCount} videos", 11, false, p.muted))
+        top.addView(texts, weighted())
+        box.addView(top)
+        var browse = channel.browseEnabled
+        var match = channel.autoMatchEnabled
+        box.addView(switchRow(activity, p, "Show in Telegram tab", browse) {
+            browse = it
+            mgr.indexDb.setChannelToggles(channel.chatId, browse, match)
+        })
+        box.addView(switchRow(activity, p, "Use as a video source", match) {
+            match = it
+            mgr.indexDb.setChannelToggles(channel.chatId, browse, match)
+        })
+        return box
+    }
+
+    private fun addStorageSection(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        onRerender: Runnable
+    ) {
+        container.addView(heading(activity, p, "Storage"))
+        val box = panel(activity, p)
+        val used = mgr.getCacheSizeBytes()
+        val cap = mgr.getCacheCap()
+        box.addView(label(activity, "${formatBytes(used).ifBlank { "0 MB" }} used · limit ${cap.label}", 14, false, p.text))
+        box.addView(ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = (used.toDouble() / cap.bytes * 1000).toInt().coerceIn(0, 1000)
+            progressTintList = ColorStateList.valueOf(p.accent)
+        }, rowMargin(activity))
+        val caps = horizontal(activity)
+        TelegramCacheCap.values().forEach { preset ->
+            caps.addView(chip(activity, p, preset.label, preset == cap) {
+                mgr.setCacheCap(preset)
+                onRerender.run()
+            }, LinearLayout.LayoutParams(0, dp(activity, 36), 1f).apply { marginEnd = dp(activity, 8) })
+        }
+        box.addView(caps)
+        box.addView(note(activity, "The limit is applied after playback, so one large video can exceed it while playing.", p.muted))
+        box.addView(chip(activity, p, "Clear cached videos", false) {
+            confirm(activity, "Clear cached videos?", "They will download again when you play them.", "Clear") {
+                mgr.clearAllMediaCache { onRerender.run() }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 40)))
+        container.addView(box, cardMargin(activity))
+    }
+
+    private fun sync(activity: Activity, mgr: TelegramSessionManager, onRerender: Runnable) {
+        Toast.makeText(activity, "Syncing channels…", Toast.LENGTH_SHORT).show()
+        mgr.syncDialogsAndIndexIfAllowed {
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed) onRerender.run()
+            }
+        }
+    }
+
     // ==================== DEDICATED TELEGRAM BROWSE TAB ====================
+
+    private var typeFilter = "all"
+    private var sortBy = "newest"
+    private var openSeries: String? = null
+
+    /** Steps out of a series, channel or search. False when the tab is already at its start. */
+    @JvmStatic
+    fun handleBack(): Boolean {
+        when {
+            openSeries != null -> openSeries = null
+            selectedBrowseChatId != null -> selectedBrowseChatId = null
+            lastBrowseQuery.isNotEmpty() -> lastBrowseQuery = ""
+            else -> return false
+        }
+        return true
+    }
 
     @JvmStatic
     fun renderBrowseTab(
@@ -472,180 +476,367 @@ object TelegramModule {
         openSettingsCallback: Runnable,
         onRerender: Runnable
     ) {
+        val p = Palette(surfaceColor, surface2Color, textPrimary, textSecondary, accentColor)
         val mgr = TelegramSessionManager.getInstance(activity)
         TelegramSessionManager.ensureStartedIfConfigured(activity)
         val mode = mgr.getActiveMode()
 
         if (mode == TelegramMode.NONE || !mgr.hasCredentials()) {
-            val emptyCard = card(activity, surfaceColor, surface2Color)
-            emptyCard.addView(label(activity, "Connect Telegram", 16, true, textPrimary))
-            val msg = label(
-                activity,
-                "Sign in with your Telegram account or Bot Token directly inside TubeStream — no external server needed. Browse your indexed channels here and get automatic matching sources inside Details.",
-                12,
-                false,
-                textSecondary
-            )
-            msg.setPadding(0, dp(activity, 6), 0, dp(activity, 12))
-            emptyCard.addView(msg)
-            emptyCard.addView(
-                actionButton(activity, "Open Telegram Settings", accentColor, Color.WHITE) {
-                    openSettingsCallback.run()
-                },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 40))
-            )
-            container.addView(emptyCard, cardMargin(activity))
+            emptyState(activity, container, p, "Connect Telegram",
+                "Sign in to watch videos from your channels here.", "Set up Telegram") { openSettingsCallback.run() }
             return
         }
 
-        // Search row
-        val searchRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val queryField = field(
-            activity,
-            "Search Telegram videos…",
-            lastBrowseQuery,
-            InputType.TYPE_CLASS_TEXT,
-            surfaceColor,
-            textPrimary,
-            textSecondary
-        )
-        searchRow.addView(queryField, LinearLayout.LayoutParams(0, dp(activity, 42), 1f).apply { marginEnd = dp(activity, 6) })
-        searchRow.addView(
-            actionButton(activity, "Search", accentColor, Color.WHITE) {
-                lastBrowseQuery = queryField.text.toString().trim()
-                onRerender.run()
-            },
-            LinearLayout.LayoutParams(dp(activity, 80), dp(activity, 42))
-        )
-        container.addView(searchRow, cardMargin(activity))
-
-        // Bot mode live-only banner
-        if (mode == TelegramMode.BOT) {
-            val banner = card(activity, surfaceColor, surface2Color)
-            banner.addView(
-                label(
-                    activity,
-                    "Bot Mode: showing videos received via live updateNewMessage events while connected (historical messages cannot be fetched by bots).",
-                    11,
-                    false,
-                    Color.parseColor("#F5C518")
-                )
-            )
-            container.addView(banner, cardMargin(activity))
+        val series = openSeries
+        if (series != null) {
+            renderSeries(activity, container, p, mgr, mode, series, onRerender)
+            return
         }
 
-        // Channel filter strip
         val channels = mgr.indexDb.getChannels(mode.id).filter { it.browseEnabled }
-        if (channels.isNotEmpty()) {
-            val scroll = HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false }
-            val strip = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            val allSelected = selectedBrowseChatId == null
-            strip.addView(
-                chipButton(activity, "All (${channels.sumOf { it.indexedCount }})", allSelected, surfaceColor, accentColor, textPrimary) {
+        val chosen = channels.firstOrNull { it.chatId == selectedBrowseChatId }
+        if (chosen == null) selectedBrowseChatId = null
+
+        val search = field(activity, "Search Telegram videos", lastBrowseQuery,
+            InputType.TYPE_CLASS_TEXT, p.surface, p.text, p.muted)
+        search.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        search.setOnEditorActionListener { _, _, _ ->
+            lastBrowseQuery = search.text.toString().trim()
+            onRerender.run()
+            true
+        }
+        container.addView(search, rowMargin(activity))
+
+        val filters = horizontal(activity)
+        if (lastBrowseQuery.isNotEmpty()) {
+            filters.addView(chip(activity, p, "✕ Clear search", false) {
+                lastBrowseQuery = ""
+                onRerender.run()
+            }, chipLp(activity))
+        }
+        listOf("all" to "All", "movies" to "Movies", "series" to "Series").forEach { (id, title) ->
+            filters.addView(chip(activity, p, title, typeFilter == id) {
+                typeFilter = id
+                onRerender.run()
+            }, chipLp(activity))
+        }
+        val sorts = listOf("newest" to "Newest", "size" to "Largest", "quality" to "Best quality")
+        val sortTitle = sorts.first { it.first == sortBy }.second
+        filters.addView(chip(activity, p, "Sort: $sortTitle ▾", sortBy != "newest") {
+            choose(activity, "Sort by", sorts.map { it.second }) {
+                sortBy = sorts[it].first
+                onRerender.run()
+            }
+        }, chipLp(activity))
+        if (channels.size > 1) {
+            filters.addView(chip(activity, p, "${chosen?.title ?: "All channels"} ▾", chosen != null) {
+                choose(activity, "Channel", listOf("All channels") + channels.map { it.title }) {
+                    selectedBrowseChatId = if (it == 0) null else channels[it - 1].chatId
+                    onRerender.run()
+                }
+            }, chipLp(activity))
+        }
+        container.addView(scrolling(activity, filters), rowMargin(activity))
+
+        var items = mgr.indexDb.browseMedia(mode.id, selectedBrowseChatId, lastBrowseQuery, limit = 500)
+        items = when (typeFilter) {
+            "movies" -> items.filter { !it.isEpisode }
+            "series" -> items.filter { it.isEpisode }
+            else -> items
+        }
+        items = when (sortBy) {
+            "size" -> items.sortedByDescending { it.sizeBytes }
+            "quality" -> items.sortedByDescending { qualityRank(it.quality) }
+            else -> items
+        }
+
+        if (items.isEmpty()) {
+            val filtered = lastBrowseQuery.isNotEmpty() || typeFilter != "all" || chosen != null
+            if (filtered) {
+                emptyState(activity, container, p, "Nothing found", "Try another search or filter.", "Show everything") {
+                    lastBrowseQuery = ""
+                    typeFilter = "all"
                     selectedBrowseChatId = null
                     onRerender.run()
-                },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 32)).apply { marginEnd = dp(activity, 6) }
-            )
-            for (ch in channels) {
-                val active = selectedBrowseChatId == ch.chatId
-                strip.addView(
-                    chipButton(activity, "${ch.title} (${ch.indexedCount})", active, surfaceColor, accentColor, textPrimary) {
-                        selectedBrowseChatId = ch.chatId
-                        onRerender.run()
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 32)).apply { marginEnd = dp(activity, 6) }
-                )
-            }
-            scroll.addView(strip)
-            container.addView(scroll, cardMargin(activity))
-        }
-
-        val items = mgr.indexDb.browseMedia(mode.id, selectedBrowseChatId, lastBrowseQuery, limit = 120)
-        if (items.isEmpty()) {
-            val emptyCard = card(activity, surfaceColor, surface2Color)
-            emptyCard.addView(label(activity, "No indexed videos yet", 14, true, textPrimary))
-            val hint = if (mode == TelegramMode.BOT) {
-                "Send or forward a video to your bot channel while the app is open."
+                }
             } else {
-                "Open Settings → Telegram and tap Sync & Index Now."
+                emptyState(activity, container, p, "No videos yet", if (mode == TelegramMode.BOT) {
+                    "Send your bot a video while the app is open."
+                } else {
+                    "Sync your channels in Telegram settings."
+                }, "Telegram settings") { openSettingsCallback.run() }
             }
-            val tv = label(activity, hint, 12, false, textSecondary)
-            tv.setPadding(0, dp(activity, 4), 0, dp(activity, 10))
-            emptyCard.addView(tv)
-            emptyCard.addView(
-                actionButton(activity, "Telegram Settings", surface2Color, textPrimary) { openSettingsCallback.run() },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 38))
-            )
-            container.addView(emptyCard, cardMargin(activity))
             return
         }
 
-        for (item in items) {
-            val rowCard = card(activity, surfaceColor, surface2Color).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-
-            // Lazy thumbnail
-            val thumb = ImageView(activity).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(surface2Color)
-            }
-            rowCard.addView(thumb, LinearLayout.LayoutParams(dp(activity, 88), dp(activity, 56)).apply { marginEnd = dp(activity, 10) })
-            if (item.thumbnailFileId > 0) {
-                val expectedId = item.thumbnailFileId
-                thumb.tag = expectedId
-                mgr.downloadThumbnail(expectedId) { file: File ->
-                    if (thumb.tag == expectedId && file.exists()) {
-                        val bmp = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
-                        if (bmp != null) thumb.setImageBitmap(bmp)
-                    }
+        val overview = lastBrowseQuery.isEmpty() && chosen == null && sortBy == "newest"
+        if (overview) {
+            addShelf(activity, container, p, mgr, "Recently added", group(items), null, onRerender)
+            channels.take(12).forEach { channel ->
+                val own = items.filter { it.chatId == channel.chatId }
+                if (own.isNotEmpty() && channels.size > 1) {
+                    addShelf(activity, container, p, mgr, channel.title, group(own), channel.chatId, onRerender)
                 }
             }
+        } else {
+            addGrid(activity, container, p, mgr, group(items), onRerender)
+        }
+    }
 
-            val metaCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            val titleTv = label(activity, item.displayTitle, 13, true, textPrimary).apply {
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            metaCol.addView(titleTv)
+    private fun qualityRank(quality: String): Int = when (quality) {
+        "4K" -> 4
+        "1080p" -> 3
+        "720p" -> 2
+        "480p" -> 1
+        else -> 0
+    }
 
-            val parts = ArrayList<String>()
-            if (item.isEpisode) parts.add("S${item.season}E${item.episode}")
-            if (item.year > 0) parts.add(item.year.toString())
-            if (item.quality.isNotBlank()) parts.add(item.quality)
-            if (item.sizeBytes > 0L) parts.add(formatBytes(item.sizeBytes))
-            if (item.chatTitle.isNotBlank()) parts.add(item.chatTitle)
-            val metaTv = label(activity, parts.joinToString(" · "), 11, false, textSecondary).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, dp(activity, 2), 0, 0)
+    private fun seriesKey(item: TelegramMediaItem) = item.displayTitle.lowercase(Locale.US)
+
+    /** Episodes of one series become a single entry; movies stay on their own. */
+    private fun group(items: List<TelegramMediaItem>): List<List<TelegramMediaItem>> {
+        val groups = LinkedHashMap<String, MutableList<TelegramMediaItem>>()
+        items.forEach {
+            val key = if (it.isEpisode) "s:" + seriesKey(it) else "m:${it.chatId}:${it.messageId}"
+            groups.getOrPut(key) { ArrayList() }.add(it)
+        }
+        return groups.values.toList()
+    }
+
+    private fun addShelf(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        title: String,
+        groups: List<List<TelegramMediaItem>>,
+        chatId: Long?,
+        onRerender: Runnable
+    ) {
+        val header = horizontal(activity)
+        header.addView(oneLine(label(activity, title, 16, true, p.text)), weighted())
+        if (chatId != null) {
+            header.addView(label(activity, "See all ›", 12, true, p.accent))
+            header.setOnClickListener {
+                selectedBrowseChatId = chatId
+                onRerender.run()
             }
-            metaCol.addView(metaTv)
-            if (item.tags.isNotBlank()) {
-                val tagTv = label(activity, item.tags, 10, false, accentColor).apply {
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
+        }
+        header.setPadding(0, dp(activity, 6), 0, dp(activity, 8))
+        container.addView(header)
+        val row = horizontal(activity).apply { gravity = Gravity.TOP }
+        val width = dp(activity, 172)
+        groups.take(15).forEach {
+            row.addView(videoCard(activity, p, mgr, it, width, onRerender),
+                LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(activity, 10) })
+        }
+        container.addView(scrolling(activity, row), cardMargin(activity))
+    }
+
+    private fun addGrid(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        groups: List<List<TelegramMediaItem>>,
+        onRerender: Runnable
+    ) {
+        val width = (activity.resources.displayMetrics.widthPixels - dp(activity, 42)) / 2
+        val grid = vertical(activity)
+        var shown = 0
+        lateinit var more: TextView
+        fun showMore() {
+            val next = groups.drop(shown).take(30)
+            next.chunked(2).forEach { pair ->
+                val row = horizontal(activity).apply { gravity = Gravity.TOP }
+                pair.forEachIndexed { index, entry ->
+                    row.addView(videoCard(activity, p, mgr, entry, width, onRerender),
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            .apply { if (index == 0) marginEnd = dp(activity, 10) })
                 }
-                metaCol.addView(tagTv)
+                if (pair.size == 1) row.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+                grid.addView(row, cardMargin(activity))
             }
+            shown += next.size
+            more.visibility = if (shown < groups.size) View.VISIBLE else View.GONE
+        }
+        more = chip(activity, p, "Show more", false) { showMore() }
+        container.addView(grid)
+        container.addView(more, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 40)))
+        showMore()
+    }
 
-            rowCard.addView(metaCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            rowCard.setOnClickListener {
+    private fun videoCard(
+        activity: Activity,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        entry: List<TelegramMediaItem>,
+        width: Int,
+        onRerender: Runnable
+    ): View {
+        val item = entry.first()
+        val isSeries = item.isEpisode
+        val card = vertical(activity)
+        val badge = if (isSeries) "${entry.size} ep" else item.quality
+        card.addView(thumbnail(activity, p, mgr, item, badge), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, width * 9 / 16))
+        val under = horizontal(activity).apply { gravity = Gravity.TOP }
+        val texts = vertical(activity).apply { setPadding(0, dp(activity, 6), 0, 0) }
+        texts.addView(label(activity, item.displayTitle, 13, true, p.text).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        val meta = if (isSeries) {
+            val seasons = entry.map { it.season }.distinct().size
+            "Series · $seasons ${if (seasons == 1) "season" else "seasons"}"
+        } else {
+            listOf(if (item.year > 0) item.year.toString() else "", formatBytes(item.sizeBytes))
+                .filter { it.isNotBlank() }.joinToString(" · ")
+        }
+        texts.addView(oneLine(label(activity, meta, 11, false, p.muted)))
+        under.addView(texts, weighted())
+        if (!isSeries) under.addView(moreButton(activity, p, mgr, item))
+        card.addView(under)
+        card.setOnClickListener {
+            if (isSeries) {
+                openSeries = seriesKey(item)
+                onRerender.run()
+            } else {
                 launchTelegramPlayer(activity, item)
             }
-            rowCard.setOnLongClickListener {
-                Toast.makeText(activity, "Exporting video from Telegram cache…", Toast.LENGTH_SHORT).show()
-                mgr.exportMediaToDownloads(item.chatId, item.messageId) { status ->
-                    Toast.makeText(activity, status, Toast.LENGTH_LONG).show()
-                }
-                true
+        }
+        if (!isSeries) card.setOnLongClickListener {
+            showVideoMenu(activity, mgr, item)
+            true
+        }
+        return card
+    }
+
+    private fun renderSeries(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        mode: TelegramMode,
+        key: String,
+        onRerender: Runnable
+    ) {
+        val episodes = mgr.indexDb.browseMedia(mode.id, selectedBrowseChatId, "", limit = 500)
+            .filter { it.isEpisode && seriesKey(it) == key }
+            .sortedWith(compareBy<TelegramMediaItem>({ it.season }, { it.episode }))
+        val header = horizontal(activity)
+        header.addView(chip(activity, p, "‹ Back", false) {
+            openSeries = null
+            onRerender.run()
+        }, chipLp(activity))
+        header.addView(oneLine(label(activity, episodes.firstOrNull()?.displayTitle ?: "Series", 17, true, p.text)), weighted())
+        container.addView(header, cardMargin(activity))
+        if (episodes.isEmpty()) {
+            container.addView(note(activity, "No episodes left in this series.", p.muted))
+            return
+        }
+        var season = -1
+        episodes.forEach { item ->
+            if (item.season != season) {
+                season = item.season
+                container.addView(heading(activity, p, "Season $season"))
             }
-            container.addView(rowCard, cardMargin(activity))
+            val row = panel(activity, p).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 4), dp(activity, 8))
+            }
+            row.addView(thumbnail(activity, p, mgr, item, item.quality),
+                LinearLayout.LayoutParams(dp(activity, 112), dp(activity, 63)))
+            val texts = vertical(activity).apply { setPadding(dp(activity, 10), 0, 0, 0) }
+            texts.addView(label(activity, "Episode ${item.episode}", 14, true, p.text))
+            texts.addView(oneLine(label(activity, listOf(formatBytes(item.sizeBytes), item.chatTitle)
+                .filter { it.isNotBlank() }.joinToString(" · "), 11, false, p.muted)))
+            row.addView(texts, weighted())
+            row.addView(moreButton(activity, p, mgr, item))
+            row.setOnClickListener { launchTelegramPlayer(activity, item) }
+            container.addView(row, cardMargin(activity))
+        }
+    }
+
+    private fun thumbnail(
+        activity: Activity,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        item: TelegramMediaItem,
+        badge: String
+    ): View {
+        val box = FrameLayout(activity).apply {
+            background = rounded(activity, p.surface2, 12)
+            clipToOutline = true
+        }
+        box.addView(label(activity, "▶", 20, false, p.muted).apply { gravity = Gravity.CENTER },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val image = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        box.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (item.thumbnailFileId > 0) {
+            mgr.downloadThumbnail(item.thumbnailFileId) { file: File ->
+                runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let(image::setImageBitmap)
+            }
+        }
+        fun corner(value: String, gravity: Int) {
+            if (value.isBlank()) return
+            val tag = label(activity, value, 10, true, Color.WHITE).apply {
+                background = rounded(activity, Color.argb(190, 0, 0, 0), 6)
+                setPadding(dp(activity, 6), dp(activity, 2), dp(activity, 6), dp(activity, 2))
+            }
+            box.addView(tag, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity
+            ).apply { setMargins(dp(activity, 6), dp(activity, 6), dp(activity, 6), dp(activity, 6)) })
+        }
+        corner(badge, Gravity.TOP or Gravity.START)
+        corner(formatDuration(item.durationSec), Gravity.BOTTOM or Gravity.END)
+        return box
+    }
+
+    private fun moreButton(
+        activity: Activity,
+        p: Palette,
+        mgr: TelegramSessionManager,
+        item: TelegramMediaItem
+    ): View = label(activity, "⋮", 20, true, p.muted).apply {
+        gravity = Gravity.CENTER
+        contentDescription = "More actions"
+        minWidth = dp(activity, 36)
+        minHeight = dp(activity, 40)
+        setOnClickListener { showVideoMenu(activity, mgr, item) }
+    }
+
+    private fun showVideoMenu(activity: Activity, mgr: TelegramSessionManager, item: TelegramMediaItem) {
+        choose(activity, item.displayTitle, listOf("Play", "Download to phone", "Details")) { which ->
+            when (which) {
+                0 -> launchTelegramPlayer(activity, item)
+                1 -> {
+                    Toast.makeText(activity, "Downloading to Downloads/TubeStream…", Toast.LENGTH_SHORT).show()
+                    mgr.exportMediaToDownloads(item.chatId, item.messageId) { status ->
+                        Toast.makeText(activity, status, Toast.LENGTH_LONG).show()
+                    }
+                }
+                else -> {
+                    val details = listOf(
+                        "File" to item.fileName,
+                        "Channel" to item.chatTitle,
+                        "Size" to formatBytes(item.sizeBytes),
+                        "Length" to formatDuration(item.durationSec),
+                        "Resolution" to if (item.width > 0) "${item.width} × ${item.height}" else "",
+                        "Tags" to item.tags,
+                        "Posted" to if (item.postedAtSec > 0) {
+                            java.text.DateFormat.getDateInstance().format(java.util.Date(item.postedAtSec * 1000))
+                        } else "",
+                        "Caption" to item.caption
+                    ).filter { it.second.isNotBlank() }.joinToString("\n\n") { "${it.first}: ${it.second}" }
+                    AlertDialog.Builder(activity)
+                        .setTitle(item.displayTitle)
+                        .setMessage(details)
+                        .setPositiveButton("Close", null)
+                        .show()
+                }
+            }
         }
     }
 
@@ -666,14 +857,23 @@ object TelegramModule {
 
     // ==================== SMALL UI HELPERS ====================
 
-    private fun card(ctx: Context, bg: Int, stroke: Int): LinearLayout = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL
+    private fun vertical(ctx: Context) = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun horizontal(ctx: Context) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    private fun weighted() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+    private fun rounded(ctx: Context, color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(ctx, radius).toFloat()
+    }
+
+    private fun panel(ctx: Context, p: Palette): LinearLayout = vertical(ctx).apply {
+        background = rounded(ctx, p.surface, 16).apply { setStroke(dp(ctx, 1), p.line) }
         setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 12))
-        background = GradientDrawable().apply {
-            setColor(bg)
-            cornerRadius = dp(ctx, 12).toFloat()
-            setStroke(dp(ctx, 1), stroke)
-        }
     }
 
     private fun label(ctx: Context, text: String, sp: Int, bold: Boolean, color: Int): TextView = TextView(ctx).apply {
@@ -683,69 +883,118 @@ object TelegramModule {
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
+    private fun oneLine(view: TextView) = view.apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    private fun note(ctx: Context, text: String, color: Int) = label(ctx, text, 12, false, color).apply {
+        setPadding(0, dp(ctx, 8), 0, dp(ctx, 8))
+    }
+
+    private fun heading(ctx: Context, p: Palette, text: String) = label(ctx, text, 14, true, p.text).apply {
+        setPadding(dp(ctx, 4), dp(ctx, 6), 0, dp(ctx, 8))
+    }
+
+    private fun chip(ctx: Context, p: Palette, title: String, selected: Boolean, onClick: () -> Unit): TextView =
+        label(ctx, title, 12, true, if (selected) p.onAccent else p.text).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(ctx, 220)
+            minHeight = dp(ctx, 34)
+            background = rounded(ctx, if (selected) p.accent else p.surface2, 18)
+            setPadding(dp(ctx, 14), dp(ctx, 6), dp(ctx, 14), dp(ctx, 6))
+            setOnClickListener { onClick() }
+        }
+
+    private fun chipLp(ctx: Context) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { marginEnd = dp(ctx, 8) }
+
+    private fun scrolling(ctx: Context, row: LinearLayout) = HorizontalScrollView(ctx).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(row)
+    }
+
+    private fun avatar(ctx: Context, p: Palette, name: String): View =
+        label(ctx, name.trim().take(1).uppercase(Locale.US).ifEmpty { "?" }, 16, true, p.text).apply {
+            gravity = Gravity.CENTER
+            background = rounded(ctx, p.surface2, 21)
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 42), dp(ctx, 42))
+        }
+
+    private fun switchRow(ctx: Context, p: Palette, title: String, checked: Boolean, onChange: (Boolean) -> Unit): View {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        return Switch(ctx).apply {
+            text = title
+            textSize = 13f
+            setTextColor(p.text)
+            isChecked = checked
+            thumbTintList = ColorStateList(states, intArrayOf(p.accent, p.muted))
+            trackTintList = ColorStateList(states, intArrayOf(p.accent, p.muted))
+            setPadding(0, dp(ctx, 10), 0, 0)
+            setOnCheckedChangeListener { _, value -> onChange(value) }
+        }
+    }
+
+    private fun emptyState(
+        activity: Activity,
+        container: LinearLayout,
+        p: Palette,
+        title: String,
+        message: String,
+        action: String,
+        onClick: () -> Unit
+    ) {
+        val box = vertical(activity).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(activity, 24), dp(activity, 48), dp(activity, 24), dp(activity, 24))
+        }
+        box.addView(label(activity, title, 18, true, p.text).apply { gravity = Gravity.CENTER })
+        box.addView(label(activity, message, 13, false, p.muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(activity, 8), 0, dp(activity, 16))
+        })
+        box.addView(chip(activity, p, action, true, onClick), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        container.addView(box)
+    }
+
+    private fun choose(activity: Activity, title: String, options: List<String>, onPick: (Int) -> Unit) {
+        AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setItems(options.toTypedArray()) { _, which -> onPick(which) }
+            .show()
+    }
+
+    private fun confirm(activity: Activity, title: String, message: String, action: String, onYes: () -> Unit) {
+        AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton(action) { _, _ -> onYes() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun field(
         ctx: Context,
         hint: String,
         value: String,
         inputType: Int,
         bg: Int,
-        textColor: Int,
-        hintColor: Int
+        fg: Int,
+        muted: Int
     ): EditText = EditText(ctx).apply {
         this.hint = hint
-        setText(value)
         this.inputType = inputType
-        setTextColor(textColor)
-        setHintTextColor(hintColor)
-        textSize = 13f
-        isSingleLine = true
-        setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8))
-        background = GradientDrawable().apply {
-            setColor(bg)
-            cornerRadius = dp(ctx, 8).toFloat()
-        }
-    }
-
-    private fun actionButton(ctx: Context, title: String, bg: Int, fg: Int, onClick: () -> Unit): Button =
-        Button(ctx).apply {
-            text = title
-            isAllCaps = false
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(fg)
-            setPadding(dp(ctx, 10), 0, dp(ctx, 10), 0)
-            background = GradientDrawable().apply {
-                setColor(bg)
-                cornerRadius = dp(ctx, 8).toFloat()
-            }
-            setOnClickListener { onClick() }
-        }
-
-    private fun chipButton(
-        ctx: Context,
-        title: String,
-        active: Boolean,
-        bg: Int,
-        accent: Int,
-        textPrimary: Int,
-        onClick: () -> Unit
-    ): Button = Button(ctx).apply {
-        text = title
-        isAllCaps = false
-        textSize = 11f
-        typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        setTextColor(if (active) Color.WHITE else textPrimary)
-        setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0)
-        background = GradientDrawable().apply {
-            setColor(if (active) accent else bg)
-            cornerRadius = dp(ctx, 16).toFloat()
-        }
-        setOnClickListener { onClick() }
-    }
-
-    private fun divider(ctx: Context, color: Int): View = View(ctx).apply {
-        setBackgroundColor(color)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1))
+        setText(value)
+        setSingleLine(true)
+        textSize = 14f
+        setTextColor(fg)
+        setHintTextColor(muted)
+        background = rounded(ctx, bg, 14)
+        setPadding(dp(ctx, 14), dp(ctx, 11), dp(ctx, 14), dp(ctx, 11))
     }
 
     private fun cardMargin(ctx: Context): LinearLayout.LayoutParams =
@@ -755,9 +1004,15 @@ object TelegramModule {
 
     private fun rowMargin(ctx: Context): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(ctx, 8)
-            bottomMargin = dp(ctx, 6)
+            bottomMargin = dp(ctx, 8)
         }
+
+    private fun formatDuration(seconds: Int): String {
+        if (seconds <= 0) return ""
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        return if (h > 0) "${h}h ${m}m" else "${m}m"
+    }
 
     private fun formatBytes(bytes: Long): String {
         if (bytes < 1024L * 1024L) return "${bytes / 1024L} KB"

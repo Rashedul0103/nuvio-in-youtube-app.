@@ -772,6 +772,10 @@ public final class StremioActivity extends Activity {
             renderActiveTab();
             return;
         }
+        if ("telegram".equals(activeTab) && telegramHandledBack()) {
+            renderActiveTab();
+            return;
+        }
         if ("settings".equals(activeTab) && "home".equals(settingsPage) && selectedRows != null) {
             selectedRows = null;
             renderActiveTab();
@@ -7861,6 +7865,14 @@ public final class StremioActivity extends Activity {
             msg.setPadding(0, dp(6), 0, 0);
             card.addView(msg);
             bodyContainer.addView(card, cardSpacing());
+        }
+    }
+
+    private boolean telegramHandledBack() {
+        try {
+            return (Boolean) Class.forName(TELEGRAM_MODULE_CLASS).getMethod("handleBack").invoke(null);
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
