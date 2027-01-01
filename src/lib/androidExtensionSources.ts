@@ -232,5 +232,11 @@ export function buildAndroidExtensionSources(
       summary: 'Programmatic 24x24 vector Drawable icon set with zero resource dependencies.',
       content: applyPackage(ANDROID_SOURCES_SNAPSHOT['SlidingHighlight.java'], pkg),
     },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/DetailsSheet.java`,
+      language: 'java',
+      summary: 'Details page layout: artwork with a draggable card that reveals the synopsis behind it.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['DetailsSheet.java'], pkg),
+    },
   ];
 }
