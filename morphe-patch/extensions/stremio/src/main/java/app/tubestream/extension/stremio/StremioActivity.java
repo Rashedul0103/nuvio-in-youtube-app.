@@ -259,6 +259,7 @@ public final class StremioActivity extends Activity {
     private FrameLayout navSearchFab;
     private ImageView navSearchFabIcon;
     private boolean navSearchOpen = false;
+    private boolean sourceButtonWasShown = false;
     private boolean navHiddenByScroll = false;
     private int lastNavScrollY = 0;
     private boolean navSearchSuppressWatcher = false;
@@ -1392,6 +1393,47 @@ public final class StremioActivity extends Activity {
         int hMargin = dp(isTabletWidth() ? 24 : 12);
         dockLp.setMargins(hMargin, 0, hMargin, navDockBottomMarginPx());
         parent.addView(navDockContainer, dockLp);
+
+        // The window doesn't always resize for the keyboard (full-bleed Home), so lift the dock ourselves
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        parent.getViewTreeObserver().addOnGlobalLayoutListener(this::liftSearchAboveKeyboard);
+    }
+
+    private void liftSearchAboveKeyboard() {
+        if (navDockContainer == null || bottomNav == null) return;
+        if (!(navDockContainer.getParent() instanceof View)) return;
+        int overlap = 0;
+        if (navSearchOpen) {
+            View parent = (View) navDockContainer.getParent();
+            int[] location = new int[2];
+            parent.getLocationOnScreen(location);
+            int keyboardTop = keyboardTopOnScreen();
+            if (keyboardTop > 0) overlap = Math.max(0, location[1] + parent.getHeight() - keyboardTop);
+        }
+        // Only the search field is useful while typing
+        int dockRow = overlap > 0 ? View.GONE : View.VISIBLE;
+        if (bottomNav.getVisibility() != dockRow) bottomNav.setVisibility(dockRow);
+        int margin = overlap > 0 ? overlap : navDockBottomMarginPx();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) navDockContainer.getLayoutParams();
+        if (lp.bottomMargin != margin) {
+            lp.bottomMargin = margin;
+            navDockContainer.setLayoutParams(lp);
+        }
+    }
+
+    /** 0 while the keyboard is closed. */
+    private int keyboardTopOnScreen() {
+        View decor = getWindow().getDecorView();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsets insets = decor.getRootWindowInsets();
+            if (insets == null || !insets.isVisible(WindowInsets.Type.ime())) return 0;
+            int[] location = new int[2];
+            decor.getLocationOnScreen(location);
+            return location[1] + decor.getHeight() - insets.getInsets(WindowInsets.Type.ime()).bottom;
+        }
+        android.graphics.Rect visible = new android.graphics.Rect();
+        decor.getWindowVisibleDisplayFrame(visible);
+        return decor.getRootView().getHeight() - visible.bottom > dp(120) ? visible.bottom : 0;
     }
 
     private void triggerNavSearch(String q, boolean hideIme) {
@@ -1425,6 +1467,16 @@ public final class StremioActivity extends Activity {
         if (open && libraryStore.getNavHideSearch()) return;
         if (navSearchOpen == open) return;
         navSearchOpen = open;
+        if (sourceButton != null) {
+            if (open) {
+                sourceButtonWasShown = sourceButton.getVisibility() == View.VISIBLE;
+                sourceButton.setVisibility(View.GONE);
+            } else {
+                if (sourceButtonWasShown && "home".equals(activeTab)) sourceButton.setVisibility(View.VISIBLE);
+                sourceButtonWasShown = false;
+                main.post(this::liftSearchAboveKeyboard);
+            }
+        }
         if (navSearchDebounceRunnable != null) {
             main.removeCallbacks(navSearchDebounceRunnable);
             navSearchDebounceRunnable = null;
@@ -2371,7 +2423,7 @@ public final class StremioActivity extends Activity {
         sourceLabel.setText(current);
         sourceButton.setContentDescription("Choose what Home shows. Now: " + current);
         sourceButton.setOnClickListener(v -> showSourceChooser(tags, names, chosen));
-        sourceButton.setVisibility(View.VISIBLE);
+        sourceButton.setVisibility(navSearchOpen ? View.GONE : View.VISIBLE);
         return true;
     }
 
