@@ -1402,18 +1402,19 @@ public final class StremioActivity extends Activity {
     private void liftSearchAboveKeyboard() {
         if (navDockContainer == null || bottomNav == null) return;
         if (!(navDockContainer.getParent() instanceof View)) return;
-        int overlap = 0;
-        if (navSearchOpen) {
+        int keyboardTop = keyboardTopOnScreen();
+        boolean typing = keyboardTop > 0;
+        // The tabs never ride on top of the keyboard; only the search field does
+        int dockRow = typing ? View.GONE : View.VISIBLE;
+        if (bottomNav.getVisibility() != dockRow) bottomNav.setVisibility(dockRow);
+        int margin = navDockBottomMarginPx();
+        if (typing) {
             View parent = (View) navDockContainer.getParent();
             int[] location = new int[2];
             parent.getLocationOnScreen(location);
-            int keyboardTop = keyboardTopOnScreen();
-            if (keyboardTop > 0) overlap = Math.max(0, location[1] + parent.getHeight() - keyboardTop);
+            // Zero when the window already shrank to fit the keyboard
+            margin = Math.max(0, location[1] + parent.getHeight() - keyboardTop);
         }
-        // Only the search field is useful while typing
-        int dockRow = overlap > 0 ? View.GONE : View.VISIBLE;
-        if (bottomNav.getVisibility() != dockRow) bottomNav.setVisibility(dockRow);
-        int margin = overlap > 0 ? overlap : navDockBottomMarginPx();
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) navDockContainer.getLayoutParams();
         if (lp.bottomMargin != margin) {
             lp.bottomMargin = margin;
@@ -1426,10 +1427,11 @@ public final class StremioActivity extends Activity {
         View decor = getWindow().getDecorView();
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             WindowInsets insets = decor.getRootWindowInsets();
-            if (insets == null || !insets.isVisible(WindowInsets.Type.ime())) return 0;
-            int[] location = new int[2];
-            decor.getLocationOnScreen(location);
-            return location[1] + decor.getHeight() - insets.getInsets(WindowInsets.Type.ime()).bottom;
+            if (insets != null && insets.isVisible(WindowInsets.Type.ime())) {
+                int[] location = new int[2];
+                decor.getLocationOnScreen(location);
+                return location[1] + decor.getHeight() - insets.getInsets(WindowInsets.Type.ime()).bottom;
+            }
         }
         android.graphics.Rect visible = new android.graphics.Rect();
         decor.getWindowVisibleDisplayFrame(visible);
