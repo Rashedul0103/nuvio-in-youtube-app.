@@ -281,9 +281,11 @@ public final class StremioActivity extends Activity {
     private LinearLayout homeBannerSlot;
 
     private static final long HERO_INTERVAL_MS = 5000L;
-    // +1 / -1 while the next hero card should slide in from that side
+    // +1 / -1 while the next portrait hero card should crossfade
     private int heroSlideDir;
     private boolean heroTouched;
+    private HeroCarouselState heroCarouselState;
+    private android.animation.ValueAnimator heroCardAnimator;
 
     // Keeps ticking from onResume to onPause, so a re-render can never leave the hero frozen
     private final Runnable heroAutoAdvance = new Runnable() {
@@ -304,9 +306,31 @@ public final class StremioActivity extends Activity {
         main.postDelayed(heroAutoAdvance, HERO_INTERVAL_MS);
     }
 
+    private void cancelHeroCardAnimator() {
+        if (heroCardAnimator != null) {
+            heroCardAnimator.cancel();
+            heroCardAnimator = null;
+        }
+    }
+
+    private int circularHeroOffset(int idx, int centerIdx, int count) {
+        if (count <= 0) return 0;
+        int diff = (idx - centerIdx + count) % count;
+        if (diff > count / 2) diff -= count;
+        return diff;
+    }
+
     private void showHero(int index, int direction) {
         if (heroItems.isEmpty()) return;
-        heroIndex = Math.floorMod(index, heroItems.size());
+        int count = heroItems.size();
+        int nextIdx = Math.floorMod(index, count);
+        String style = libraryStore.getHeroStyle();
+        if (heroCarouselState != null
+                && heroCarouselState.matches(style, heroItems, currentHeroVisibilityKey(), heroSlot)) {
+            transitionHeroCarouselInPlace(nextIdx, direction);
+            return;
+        }
+        heroIndex = nextIdx;
         heroSlideDir = direction;
         renderHeroCard();
     }
@@ -2954,16 +2978,21 @@ public final class StremioActivity extends Activity {
         {Color.rgb(254, 215, 170), Color.rgb(253, 164, 175), Color.rgb(221, 214, 254)}
     };
 
-    /** Container that intercepts horizontal hero swipes even over clickable deck/peek cards. */
+    /** Container that intercepts horizontal hero swipes and drives card-by-card deck/peek motion without shifting the whole hero section. */
     private final class HeroSwipeFrameLayout extends FrameLayout {
         private float downX;
         private float downY;
+        private float dragOriginPx;
         private boolean intercepting;
         private final int slop;
 
         HeroSwipeFrameLayout(Context ctx) {
             super(ctx);
             this.slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+        }
+
+        private boolean isCardCarouselActive() {
+            return heroCarouselState != null && heroCarouselState.rootView == this && heroItems.size() > 1;
         }
 
         @Override
@@ -2980,6 +3009,9 @@ public final class StremioActivity extends Activity {
                     float dy = ev.getRawY() - downY;
                     if (!intercepting && heroItems.size() > 1 && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
                         intercepting = true;
+                        cancelHeroCardAnimator();
+                        dragOriginPx = heroCarouselState != null && heroCarouselState.rootView == this
+                            ? heroCarouselState.dragPx : 0f;
                         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                         return true;
                     }
@@ -3002,23 +3034,27 @@ public final class StremioActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     downX = ev.getRawX();
                     downY = ev.getRawY();
+                    cancelHeroCardAnimator();
+                    dragOriginPx = isCardCarouselActive() ? heroCarouselState.dragPx : 0f;
                     heroTouched = true;
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (heroItems.size() > 1) {
                         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                        setTranslationX(dx * 0.35f);
+                        if (isCardCarouselActive()) {
+                            applyCarouselCardTransforms(heroCarouselState, dragOriginPx + dx);
+                        }
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     heroTouched = false;
                     restartHeroTimer();
-                    if (ev.getActionMasked() == MotionEvent.ACTION_UP && heroItems.size() > 1 && Math.abs(dx) > dp(48)) {
+                    if (ev.getActionMasked() == MotionEvent.ACTION_UP && heroItems.size() > 1 && Math.abs(dx) > dp(42)) {
                         int dir = dx < 0 ? 1 : -1;
                         showHero(heroIndex + dir, dir);
-                    } else {
-                        animate().translationX(0f).setDuration(150).start();
+                    } else if (isCardCarouselActive()) {
+                        animateCarouselDragTo(heroCarouselState, heroCarouselState.dragPx, 0f, 220L);
                     }
                     intercepting = false;
                     return true;
@@ -3113,10 +3149,10 @@ public final class StremioActivity extends Activity {
             else if (!showDescription) shrinkDp += 14;
             else if (!showDots) shrinkDp += 8;
         } else {
-            if (!showDescription) shrinkDp += 22;
-            if (!showDots) shrinkDp += 16;
+            if (!showDescription) shrinkDp += 18;
+            if (!showDots) shrinkDp += 18;
         }
-        int minH = Math.max(dp(300), maxH - dp(72));
+        int minH = Math.max(dp(300), maxH - dp(portraitOverlay ? 72 : 70));
         return Math.max(minH, Math.min(maxH, maxH - dp(shrinkDp)));
     }
 
@@ -3198,7 +3234,12 @@ public final class StremioActivity extends Activity {
                 si.id = id; si.type = type; si.name = title; si.poster = poster; si.year = year;
                 si.rating = rating.isEmpty() ? "" : "IMDb " + rating;
                 libraryStore.toggleSaved(si);
-                renderHeroCard();
+                if (heroCarouselState != null
+                        && heroCarouselState.matches(libraryStore.getHeroStyle(), heroItems, currentHeroVisibilityKey(), heroSlot)) {
+                    refreshHeroCarouselInfo(heroCarouselState);
+                } else {
+                    renderHeroCard();
+                }
             });
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
             if (showWatch) slp.setMargins(dp(8), 0, 0, 0);
@@ -3278,8 +3319,296 @@ public final class StremioActivity extends Activity {
         return tv;
     }
 
+    private String currentHeroVisibilityKey() {
+        return libraryStore.getHeroShowWatch() + "|" + libraryStore.getHeroShowSave() + "|"
+            + libraryStore.getHeroShowInfo() + "|" + libraryStore.getHeroShowDescription() + "|"
+            + libraryStore.getHeroShowDots();
+    }
+
+    private final class HeroCarouselState {
+        final String style;
+        final String signature;
+        final String visibilityKey;
+        final int count;
+        final float cardW;
+        final boolean darkBg;
+        final FrameLayout rootView;
+        final FrameLayout stage;
+        final FrameLayout infoHost;
+        final View ambientWashView;
+        final ImageView glowImg;
+        final List<FrameLayout> cards = new ArrayList<>();
+        final List<TextView> cardKickers = new ArrayList<>();
+        int activeIdx;
+        float dragPx;
+        int lastFrontIdx = -1;
+
+        HeroCarouselState(
+            String style, String signature, String visibilityKey, int count, float cardW, boolean darkBg,
+            FrameLayout rootView, FrameLayout stage, FrameLayout infoHost, View ambientWashView, ImageView glowImg,
+            int activeIdx
+        ) {
+            this.style = style;
+            this.signature = signature;
+            this.visibilityKey = visibilityKey;
+            this.count = count;
+            this.cardW = cardW;
+            this.darkBg = darkBg;
+            this.rootView = rootView;
+            this.stage = stage;
+            this.infoHost = infoHost;
+            this.ambientWashView = ambientWashView;
+            this.glowImg = glowImg;
+            this.activeIdx = activeIdx;
+        }
+
+        boolean matches(String curStyle, List<JSONObject> items, String curVisKey, FrameLayout slot) {
+            return slot != null
+                && rootView.getParent() == slot
+                && style.equals(curStyle)
+                && ("centered-peek".equals(style) || "fanned-deck".equals(style))
+                && count == items.size()
+                && count > 0
+                && visibilityKey.equals(curVisKey)
+                && signature.equals(metaIds(items));
+        }
+    }
+
+    private void applyCarouselCardTransforms(HeroCarouselState state, float dragPx) {
+        if (state == null || state.cards.isEmpty() || state.cardW <= 0f) return;
+        state.dragPx = dragPx;
+        int count = state.cards.size();
+        boolean isDeck = "fanned-deck".equals(state.style);
+        float dragRatio = dragPx / state.cardW;
+
+        final float[] absOffsets = new float[count];
+        Integer[] order = new Integer[count];
+        int closestIdx = state.activeIdx;
+        float closestAbs = Float.MAX_VALUE;
+
+        for (int i = 0; i < count; i++) {
+            order[i] = i;
+            int base = circularHeroOffset(i, state.activeIdx, count);
+            float offset = base + dragRatio;
+            float abs = Math.abs(offset);
+            absOffsets[i] = abs;
+            if (abs < closestAbs) {
+                closestAbs = abs;
+                closestIdx = i;
+            }
+
+            FrameLayout card = state.cards.get(i);
+            if (isDeck) {
+                card.setTranslationX(offset * state.cardW * 0.46f);
+                card.setTranslationY(Math.min(abs * dp(7), dp(16)));
+                float sc = Math.max(0.68f, 1f - abs * 0.14f);
+                card.setScaleX(sc);
+                card.setScaleY(sc);
+                card.setRotation(Math.max(-15f, Math.min(15f, offset * 7f)));
+                card.setRotationY(Math.max(-20f, Math.min(20f, offset * -7f)));
+                card.setAlpha(abs > 2.4f ? 0f : Math.max(0.32f, 1f - abs * 0.26f));
+                card.setElevation(dp(Math.max(1, Math.round(12f - abs * 4f))));
+            } else {
+                card.setTranslationX(offset * (state.cardW + dp(12)));
+                card.setTranslationY(0f);
+                float sc = Math.max(0.80f, 1f - abs * 0.14f);
+                card.setScaleX(sc);
+                card.setScaleY(sc);
+                card.setRotation(0f);
+                card.setRotationY(0f);
+                card.setAlpha(abs > 1.8f ? 0f : Math.max(0.55f, 1f - abs * 0.34f));
+                card.setElevation(dp(Math.max(1, Math.round(10f - abs * 4f))));
+                if (i < state.cardKickers.size()) {
+                    TextView kicker = state.cardKickers.get(i);
+                    kicker.setAlpha(Math.max(0f, Math.min(1f, 1f - abs * 2.2f)));
+                }
+            }
+        }
+
+        if (closestIdx != state.lastFrontIdx) {
+            state.lastFrontIdx = closestIdx;
+            java.util.Arrays.sort(order, (a, b) -> Float.compare(absOffsets[b], absOffsets[a]));
+            for (int idx : order) {
+                state.cards.get(idx).bringToFront();
+            }
+        }
+    }
+
+    private void animateCarouselDragTo(HeroCarouselState state, float fromPx, float toPx, long durationMs) {
+        cancelHeroCardAnimator();
+        if (state == null) return;
+        applyCarouselCardTransforms(state, fromPx);
+        heroCardAnimator = android.animation.ValueAnimator.ofFloat(fromPx, toPx);
+        heroCardAnimator.setDuration(durationMs);
+        heroCardAnimator.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+        heroCardAnimator.addUpdateListener(anim -> {
+            if (heroCarouselState != state) {
+                anim.cancel();
+                return;
+            }
+            applyCarouselCardTransforms(state, (float) anim.getAnimatedValue());
+        });
+        heroCardAnimator.start();
+    }
+
+    private void refreshHeroCarouselInfo(HeroCarouselState state) {
+        if (state == null || state.infoHost == null || heroItems.isEmpty()) return;
+        int safeIdx = Math.floorMod(state.activeIdx, heroItems.size());
+        LinearLayout nextInfo = buildCarouselHeroInfo(state.style, safeIdx, heroItems.size(), state.darkBg);
+        state.infoHost.removeAllViews();
+        state.infoHost.addView(nextInfo, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        nextInfo.setAlpha(0.68f);
+        nextInfo.animate().alpha(1f).setDuration(220).start();
+    }
+
+    private void transitionHeroCarouselInPlace(int nextIdx, int direction) {
+        HeroCarouselState state = heroCarouselState;
+        if (state == null || heroItems.isEmpty()) return;
+        cancelHeroCardAnimator();
+
+        int prevIdx = state.activeIdx;
+        int step = (state.count == 2 && (direction == 1 || direction == -1))
+            ? direction
+            : circularHeroOffset(nextIdx, prevIdx, state.count);
+        if (step == 0 && Math.abs(state.dragPx) < 1f) return;
+
+        float startDragPx = state.dragPx + step * state.cardW;
+        state.activeIdx = nextIdx;
+        heroIndex = nextIdx;
+
+        // Crossfade only ambient wash / blurred glow and info text — hero container itself stays stationary
+        if ("centered-peek".equals(state.style) && state.ambientWashView != null) {
+            int washColor = HERO_AMBIENT_WASH[Math.floorMod(nextIdx, HERO_AMBIENT_WASH.length)];
+            GradientDrawable washBg = new GradientDrawable();
+            washBg.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            washBg.setGradientCenter(0.5f, 0.34f);
+            washBg.setGradientRadius(dp(240));
+            washBg.setColors(new int[]{washColor, Color.argb(0, Color.red(washColor), Color.green(washColor), Color.blue(washColor))});
+            state.ambientWashView.setBackground(washBg);
+        } else if ("fanned-deck".equals(state.style) && state.glowImg != null) {
+            JSONObject nextItem = heroItems.get(nextIdx);
+            String p = nextItem.optString("poster", "");
+            String bg = nextItem.optString("background", p);
+            String art = !p.isEmpty() ? p : bg;
+            if (!art.isEmpty()) PosterLoader.load(state.glowImg, art, 360);
+        }
+
+        refreshHeroCarouselInfo(state);
+        animateCarouselDragTo(state, startDragPx, 0f, 420L);
+        restartHeroTimer();
+    }
+
+    private LinearLayout buildCarouselHeroInfo(String heroStyle, int safeIdx, int safeCount, boolean darkBg) {
+        JSONObject item = heroItems.get(safeIdx);
+        boolean isDeck = "fanned-deck".equals(heroStyle);
+        boolean showWatch = libraryStore.getHeroShowWatch();
+        boolean showSave = libraryStore.getHeroShowSave();
+        boolean showInfo = libraryStore.getHeroShowInfo();
+        boolean showDescription = libraryStore.getHeroShowDescription();
+        boolean showDots = libraryStore.getHeroShowDots();
+        boolean hasActions = showWatch || showSave || showInfo;
+
+        String id = item.optString("id", "");
+        String type = item.optString("type", "movie");
+        String title = item.optString("name", "Featured");
+        String poster = item.optString("poster", "");
+        String logoUrl = item.optString("logo", "");
+        String year = item.optString("releaseInfo", "");
+        if (year.length() > 4) year = year.substring(0, 4);
+        String rating = item.optString("imdbRating", "");
+        String description = item.optString("description", "").trim();
+        String duration = item.optString("runtime", "series".equals(type) ? "Series" : "2h 08m").trim();
+        if (duration.isEmpty()) duration = "series".equals(type) ? "Series" : "2h 08m";
+        String typeLabel = "series".equals(type) ? "Series" : "Movie";
+        String primaryGenre = typeLabel;
+        org.json.JSONArray genresArr = item.optJSONArray("genres");
+        if (genresArr != null && genresArr.length() > 0) {
+            String gn = genresArr.optString(0, "").trim();
+            if (!gn.isEmpty()) primaryGenre = gn;
+        }
+
+        LinearLayout infoCol = new LinearLayout(this);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+        infoCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        infoCol.setPadding(dp(20), 0, dp(20), 0);
+
+        if (!logoUrl.isEmpty()) {
+            ImageView logoView = new ImageView(this);
+            logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            logoView.setAdjustViewBounds(true);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(236), dp(42));
+            llp.bottomMargin = dp(2);
+            infoCol.addView(logoView, llp);
+            PosterLoader.load(logoView, logoUrl, dp(420));
+        } else {
+            TextView tView = label(title.toUpperCase(Locale.US), 23, false, Color.WHITE);
+            tView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+            tView.setLetterSpacing(0.14f);
+            tView.setGravity(Gravity.CENTER);
+            tView.setSingleLine(true);
+            tView.setEllipsize(TextUtils.TruncateAt.END);
+            tView.setShadowLayer(12f, 0f, 3f, Color.argb(145, 0, 0, 0));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.bottomMargin = dp(2);
+            infoCol.addView(tView, tlp);
+        }
+
+        android.text.SpannableStringBuilder metaSb = new android.text.SpannableStringBuilder();
+        if (!year.isEmpty()) metaSb.append(year);
+        if (!rating.isEmpty()) {
+            if (metaSb.length() > 0) metaSb.append("  ·  ");
+            int sStart = metaSb.length();
+            metaSb.append("★ ").append(rating);
+            metaSb.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(251, 191, 36)),
+                sStart, sStart + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (!primaryGenre.isEmpty()) {
+            if (metaSb.length() > 0) metaSb.append("  ·  ");
+            metaSb.append(primaryGenre);
+        }
+        if (isDeck && !duration.isEmpty()) {
+            if (metaSb.length() > 0) metaSb.append("  ·  ");
+            metaSb.append(duration);
+        }
+        TextView mView = new TextView(this);
+        mView.setText(metaSb);
+        mView.setTextSize(11f);
+        mView.setTextColor(Color.argb(215, 226, 232, 240));
+        mView.setFontFeatureSettings("tnum");
+        mView.setSingleLine(true);
+        mView.setGravity(Gravity.CENTER);
+        mView.setPadding(0, dp(1), 0, dp(3));
+        infoCol.addView(mView);
+
+        if (showDescription && !description.isEmpty()) {
+            TextView dView = label(description, 11, false, Color.argb(190, 226, 232, 240));
+            dView.setMaxLines(1);
+            dView.setEllipsize(TextUtils.TruncateAt.END);
+            dView.setGravity(Gravity.CENTER);
+            dView.setPadding(0, 0, 0, dp(5));
+            infoCol.addView(dView);
+        }
+
+        if (hasActions) {
+            LinearLayout actions = buildHeroActionRow(item, id, type, title, poster, year, rating, showWatch, showSave, showInfo, true);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            alp.bottomMargin = dp(showDots && safeCount > 1 ? 6 : 0);
+            infoCol.addView(actions, alp);
+        }
+
+        if (showDots && safeCount > 1) {
+            infoCol.addView(buildHeroDotsRow(safeCount, safeIdx, isDeck ? "pill" : "dash"));
+        }
+
+        return infoCol;
+    }
+
     private void renderHeroCard() {
         if (heroSlot == null || heroItems.isEmpty()) return;
+        cancelHeroCardAnimator();
+        heroCarouselState = null;
         heroSlot.removeAllViews();
 
         int safeCount = heroItems.size();
@@ -3368,21 +3697,27 @@ public final class StremioActivity extends Activity {
 
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.BOTTOM);
             col.setClipChildren(false);
             col.setClipToPadding(false);
-            col.setPadding(0, topSafe + dp(10), 0, dp(darkBg ? 10 : 18));
+            col.setPadding(0, topSafe + dp(6), 0, dp(darkBg ? 8 : 14));
 
-            int stageH = Math.max(dp(196), Math.round(cardH * 0.54f));
-            int cardW = Math.min(screenW - dp(84), dp(296));
-            int peekCardH = stageH - dp(8);
+            int stageH = Math.max(dp(208), Math.round(cardH * 0.54f));
+            int cardW = Math.min(screenW - dp(76), dp(300));
+            int peekCardH = stageH - dp(10);
 
             FrameLayout stage = new FrameLayout(this);
             stage.setClipChildren(false);
             stage.setClipToPadding(false);
 
-            int[] offsets = safeCount >= 3 ? new int[]{-1, 1, 0} : (safeCount == 2 ? new int[]{1, 0} : new int[]{0});
-            for (int off : offsets) {
-                final int idx = Math.floorMod(safeIdx + off, safeCount);
+            FrameLayout infoHost = new FrameLayout(this);
+            HeroCarouselState state = new HeroCarouselState(
+                heroStyle, metaIds(heroItems), currentHeroVisibilityKey(), safeCount,
+                (float) cardW, darkBg, root, stage, infoHost, radialWash, null, safeIdx
+            );
+
+            for (int i = 0; i < safeCount; i++) {
+                final int idx = i;
                 JSONObject sItem = heroItems.get(idx);
                 String sId = sItem.optString("id", "");
                 String sType = sItem.optString("type", "movie");
@@ -3391,7 +3726,6 @@ public final class StremioActivity extends Activity {
                 String sBg = sItem.optString("background", sPoster);
                 String sKicker = idx == 0 ? ("series".equals(sType) ? "New Season" : "Featured")
                     : ("Featured · " + ("series".equals(sType) ? "Series" : "Movie"));
-                boolean isCenter = off == 0;
 
                 FrameLayout peekCard = new FrameLayout(this);
                 peekCard.setBackground(roundedBg(Color.rgb(28, 33, 38), 20, Color.argb(38, 255, 255, 255), 1));
@@ -3415,98 +3749,33 @@ public final class StremioActivity extends Activity {
                 ));
                 peekCard.addView(cardShade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-                if (isCenter) {
-                    TextView kTv = label(sKicker.toUpperCase(Locale.US), 9, true, Color.argb(242, 255, 255, 255));
-                    kTv.setLetterSpacing(0.11f);
-                    kTv.setShadowLayer(6f, 0f, 1f, Color.argb(180, 0, 0, 0));
-                    FrameLayout.LayoutParams klp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-                    klp.setMargins(dp(12), dp(10), 0, 0);
-                    peekCard.addView(kTv, klp);
-                }
+                TextView kTv = label(sKicker.toUpperCase(Locale.US), 9, true, Color.argb(242, 255, 255, 255));
+                kTv.setLetterSpacing(0.11f);
+                kTv.setShadowLayer(6f, 0f, 1f, Color.argb(180, 0, 0, 0));
+                FrameLayout.LayoutParams klp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+                klp.setMargins(dp(12), dp(10), 0, 0);
+                peekCard.addView(kTv, klp);
+                state.cardKickers.add(kTv);
 
-                peekCard.setTranslationX(off * (cardW + dp(12)));
-                peekCard.setScaleX(isCenter ? 1f : 0.87f);
-                peekCard.setScaleY(isCenter ? 1f : 0.87f);
-                peekCard.setAlpha(isCenter ? 1f : 0.72f);
-                peekCard.setElevation(isCenter ? dp(10) : dp(2));
                 peekCard.setOnClickListener(v -> {
-                    if (isCenter) openCardTarget(sId, sType, sTitle, sPoster, sItem, false, null, null);
-                    else showHero(idx, off);
+                    int cur = Math.floorMod(heroIndex, safeCount);
+                    if (idx == cur) openCardTarget(sId, sType, sTitle, sPoster, sItem, false, null, null);
+                    else showHero(idx, circularHeroOffset(idx, cur, safeCount));
                 });
 
-                FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, peekCardH, Gravity.CENTER);
-                stage.addView(peekCard, clp);
+                state.cards.add(peekCard);
+                stage.addView(peekCard, new FrameLayout.LayoutParams(cardW, peekCardH, Gravity.CENTER));
             }
+            applyCarouselCardTransforms(state, 0f);
+            heroCarouselState = state;
             col.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH));
 
-            LinearLayout infoCol = new LinearLayout(this);
-            infoCol.setOrientation(LinearLayout.VERTICAL);
-            infoCol.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
-            infoCol.setPadding(dp(20), dp(4), dp(20), 0);
-
-            if (!logoUrl.isEmpty()) {
-                ImageView logoView = new ImageView(this);
-                logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                logoView.setAdjustViewBounds(true);
-                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(180), dp(28));
-                llp.bottomMargin = dp(3);
-                infoCol.addView(logoView, llp);
-                PosterLoader.load(logoView, logoUrl, dp(360));
-            } else {
-                TextView tView = label(title.toUpperCase(Locale.US), 19, false, Color.WHITE);
-                tView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-                tView.setLetterSpacing(0.14f);
-                tView.setGravity(Gravity.CENTER);
-                tView.setSingleLine(true);
-                tView.setEllipsize(TextUtils.TruncateAt.END);
-                tView.setShadowLayer(12f, 0f, 2f, Color.argb(145, 0, 0, 0));
-                infoCol.addView(tView);
-            }
-
-            android.text.SpannableStringBuilder metaSb = new android.text.SpannableStringBuilder();
-            if (!year.isEmpty()) metaSb.append(year);
-            if (!rating.isEmpty()) {
-                if (metaSb.length() > 0) metaSb.append("  ·  ");
-                int sStart = metaSb.length();
-                metaSb.append("★ ").append(rating);
-                metaSb.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(251, 191, 36)),
-                    sStart, sStart + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-            if (!primaryGenre.isEmpty()) {
-                if (metaSb.length() > 0) metaSb.append("  ·  ");
-                metaSb.append(primaryGenre);
-            }
-            TextView mView = new TextView(this);
-            mView.setText(metaSb);
-            mView.setTextSize(11f);
-            mView.setTextColor(Color.argb(215, 226, 232, 240));
-            mView.setFontFeatureSettings("tnum");
-            mView.setSingleLine(true);
-            mView.setGravity(Gravity.CENTER);
-            mView.setPadding(0, dp(2), 0, dp(3));
-            infoCol.addView(mView);
-
-            if (showDescription && !description.isEmpty()) {
-                TextView dView = label(description, 11, false, Color.argb(190, 226, 232, 240));
-                dView.setMaxLines(1);
-                dView.setEllipsize(TextUtils.TruncateAt.END);
-                dView.setGravity(Gravity.CENTER);
-                dView.setPadding(0, 0, 0, dp(5));
-                infoCol.addView(dView);
-            }
-
-            if (hasActions) {
-                LinearLayout actions = buildHeroActionRow(item, id, type, title, poster, year, rating, showWatch, showSave, showInfo, true);
-                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                alp.bottomMargin = dp(showDots && safeCount > 1 ? 6 : 0);
-                infoCol.addView(actions, alp);
-            }
-
-            if (showDots && safeCount > 1) {
-                infoCol.addView(buildHeroDotsRow(safeCount, safeIdx, "dash"));
-            }
-
-            col.addView(infoCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            infoHost.addView(buildCarouselHeroInfo(heroStyle, safeIdx, safeCount, darkBg), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+            LinearLayout.LayoutParams ihLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ihLp.topMargin = dp(6);
+            col.addView(infoHost, ihLp);
             root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
 
         } else if ("fanned-deck".equals(heroStyle)) {
@@ -3563,36 +3832,39 @@ public final class StremioActivity extends Activity {
 
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.BOTTOM);
             col.setClipChildren(false);
             col.setClipToPadding(false);
-            col.setPadding(0, topSafe + dp(10), 0, dp(darkBg ? 8 : 18));
+            col.setPadding(0, topSafe + dp(6), 0, dp(darkBg ? 8 : 14));
 
-            int stageH = Math.max(dp(200), Math.round(cardH * 0.53f));
-            int deckH = stageH - dp(8);
+            int stageH = Math.max(dp(208), Math.round(cardH * 0.54f));
+            int deckH = stageH - dp(10);
             int deckW = Math.round(deckH * 0.80f);
 
             FrameLayout deckStage = new FrameLayout(this);
             deckStage.setClipChildren(false);
             deckStage.setClipToPadding(false);
 
-            int[] offsets = safeCount >= 5 ? new int[]{-2, 2, -1, 1, 0}
-                : (safeCount >= 3 ? new int[]{-1, 1, 0} : (safeCount == 2 ? new int[]{1, 0} : new int[]{0}));
-            for (int off : offsets) {
-                final int idx = Math.floorMod(safeIdx + off, safeCount);
+            FrameLayout infoHost = new FrameLayout(this);
+            HeroCarouselState state = new HeroCarouselState(
+                heroStyle, metaIds(heroItems), currentHeroVisibilityKey(), safeCount,
+                (float) deckW, darkBg, root, deckStage, infoHost, null, glowImg, safeIdx
+            );
+
+            for (int i = 0; i < safeCount; i++) {
+                final int idx = i;
                 JSONObject sItem = heroItems.get(idx);
                 String sId = sItem.optString("id", "");
                 String sType = sItem.optString("type", "movie");
                 String sTitle = sItem.optString("name", "Featured");
                 String sPoster = sItem.optString("poster", "");
                 String sBg = sItem.optString("background", sPoster);
-                boolean isCenter = off == 0;
-                int abs = Math.abs(off);
 
                 FrameLayout deckCard = new FrameLayout(this);
                 deckCard.setBackground(roundedBg(
                     Color.rgb(26, 35, 40),
                     18,
-                    isCenter ? Color.argb(68, 255, 255, 255) : Color.argb(36, 255, 255, 255),
+                    Color.argb(46, 255, 255, 255),
                     1
                 ));
                 deckCard.setClipToOutline(true);
@@ -3615,73 +3887,28 @@ public final class StremioActivity extends Activity {
                 ));
                 deckCard.addView(sheen, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+                deckCard.setCameraDistance(density * 3600f);
                 deckCard.setPivotX(deckW * 0.5f);
                 deckCard.setPivotY(deckH * 0.75f);
-                deckCard.setTranslationX(off * deckW * 0.46f);
-                deckCard.setTranslationY(Math.min(abs * dp(7), dp(16)));
-                deckCard.setScaleX(Math.max(0.68f, 1f - abs * 0.14f));
-                deckCard.setScaleY(Math.max(0.68f, 1f - abs * 0.14f));
-                deckCard.setRotation(off * 7f);
-                deckCard.setAlpha(Math.max(0.32f, 1f - abs * 0.26f));
-                deckCard.setElevation(isCenter ? dp(12) : dp(Math.max(1, 6 - abs * 2)));
                 deckCard.setOnClickListener(v -> {
-                    if (isCenter) openCardTarget(sId, sType, sTitle, sPoster, sItem, false, null, null);
-                    else showHero(idx, off);
+                    int cur = Math.floorMod(heroIndex, safeCount);
+                    if (idx == cur) openCardTarget(sId, sType, sTitle, sPoster, sItem, false, null, null);
+                    else showHero(idx, circularHeroOffset(idx, cur, safeCount));
                 });
 
+                state.cards.add(deckCard);
                 deckStage.addView(deckCard, new FrameLayout.LayoutParams(deckW, deckH, Gravity.CENTER));
             }
+            applyCarouselCardTransforms(state, 0f);
+            heroCarouselState = state;
             col.addView(deckStage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH));
 
-            LinearLayout infoCol = new LinearLayout(this);
-            infoCol.setOrientation(LinearLayout.VERTICAL);
-            infoCol.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
-            infoCol.setPadding(dp(20), dp(2), dp(20), 0);
-
-            if (!year.isEmpty()) {
-                TextView yView = label(year, 10, true, Color.argb(145, 255, 255, 255));
-                yView.setFontFeatureSettings("tnum");
-                yView.setGravity(Gravity.CENTER);
-                infoCol.addView(yView);
-            }
-
-            TextView tView = label(title, 17, true, Color.WHITE);
-            tView.setLetterSpacing(-0.02f);
-            tView.setGravity(Gravity.CENTER);
-            tView.setSingleLine(true);
-            tView.setEllipsize(TextUtils.TruncateAt.END);
-            infoCol.addView(tView);
-
-            BadgeWrapLayout pills = new BadgeWrapLayout(this, dp(6), dp(4));
-            pills.setPadding(0, dp(3), 0, dp(3));
-            pills.addView(buildHeroFrostedPill(primaryGenre, false));
-            pills.addView(buildHeroFrostedPill(duration, false));
-            if (!rating.isEmpty()) pills.addView(buildHeroFrostedPill(rating, true));
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            plp.gravity = Gravity.CENTER_HORIZONTAL;
-            infoCol.addView(pills, plp);
-
-            if (showDescription && !description.isEmpty()) {
-                TextView dView = label(description, 10, false, Color.argb(182, 255, 255, 255));
-                dView.setMaxLines(1);
-                dView.setEllipsize(TextUtils.TruncateAt.END);
-                dView.setGravity(Gravity.CENTER);
-                dView.setPadding(0, 0, 0, dp(4));
-                infoCol.addView(dView);
-            }
-
-            if (hasActions) {
-                LinearLayout actions = buildHeroActionRow(item, id, type, title, poster, year, rating, showWatch, showSave, showInfo, true);
-                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                alp.bottomMargin = dp(showDots && safeCount > 1 ? 5 : 0);
-                infoCol.addView(actions, alp);
-            }
-
-            if (showDots && safeCount > 1) {
-                infoCol.addView(buildHeroDotsRow(safeCount, safeIdx, "pill"));
-            }
-
-            col.addView(infoCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            infoHost.addView(buildCarouselHeroInfo(heroStyle, safeIdx, safeCount, darkBg), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+            LinearLayout.LayoutParams ihLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ihLp.topMargin = dp(6);
+            col.addView(infoHost, ihLp);
             root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cardH));
 
         } else {

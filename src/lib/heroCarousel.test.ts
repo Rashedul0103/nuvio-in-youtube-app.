@@ -104,13 +104,13 @@ test('computeCenteredPeekCardStyle centers active card and scales side peeks', (
 });
 
 test('computeFannedDeckCardStyle fans cards with 3D rotation and depth ordering', () => {
-  const active = computeFannedDeckCardStyle(0, 0, 5, 0, 158);
+  const active = computeFannedDeckCardStyle(0, 0, 5, 0, 196);
   assert.equal(active.translateXPercent, 0);
   assert.equal(active.rotateZ, 0);
   assert.equal(active.rotateY, 0);
   assert.equal(active.zIndex, 30);
 
-  const left = computeFannedDeckCardStyle(4, 0, 5, 0, 158);
+  const left = computeFannedDeckCardStyle(4, 0, 5, 0, 196);
   assert.equal(left.translateXPercent, -46);
   assert.ok(left.rotateZ < 0);
   assert.ok(left.rotateY > 0);

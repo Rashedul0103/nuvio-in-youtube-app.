@@ -200,7 +200,7 @@ export function HeroSectionPresets({
         aria-label="Featured titles carousel"
         data-hero-style="centered-peek"
         style={{ height: `${heroHeightPx}px` }}
-        className="relative w-full overflow-hidden bg-[#111417] text-white pt-[58px] flex flex-col justify-between select-none transition-[height] duration-200 ease-out"
+        className="relative w-full overflow-hidden bg-[#111417] text-white pt-[54px] pb-2 flex flex-col justify-end gap-1.5 select-none transition-[height] duration-200 ease-out"
       >
         {/* Ambient radial color wash synced to active slide */}
         <div
@@ -220,16 +220,17 @@ export function HeroSectionPresets({
           }}
         />
 
-        {/* Large Centered Peek Stage inside 60% Hero */}
+        {/* Large Centered Peek Stage anchored tightly above title block */}
         <div
-          className="relative z-10 w-full h-[252px] shrink-0 flex items-center justify-center overflow-hidden touch-pan-y cursor-grab active:cursor-grabbing"
+          data-hero-stage="centered-peek"
+          className="relative z-10 w-full h-[256px] shrink-0 flex items-center justify-center overflow-hidden touch-pan-y cursor-grab active:cursor-grabbing"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={(e) => handlePointerEnd(e, 42)}
           onPointerCancel={handlePointerCancel}
         >
           {slides.map((slide, idx) => {
-            const t = computeCenteredPeekCardStyle(idx, safeIndex, total, dragPx, 292);
+            const t = computeCenteredPeekCardStyle(idx, safeIndex, total, dragPx, 300);
             const activeCard = idx === safeIndex && !isDragging;
             return (
               <button
@@ -248,7 +249,7 @@ export function HeroSectionPresets({
                     onSelectIndex(idx);
                   }
                 }}
-                className={`absolute w-[292px] h-[238px] rounded-[20px] overflow-hidden bg-[#1c2126] border border-white/[0.14] shadow-[0_18px_40px_rgba(0,0,0,0.56)] focus-visible:outline-2 focus-visible:outline-white ${
+                className={`absolute w-[300px] h-[244px] rounded-[20px] overflow-hidden bg-[#1c2126] border border-white/[0.14] shadow-[0_18px_40px_rgba(0,0,0,0.56)] focus-visible:outline-2 focus-visible:outline-white ${
                   isDragging
                     ? ''
                     : 'transition-[transform,opacity,filter] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]'
@@ -287,29 +288,32 @@ export function HeroSectionPresets({
           })}
         </div>
 
-        {/* Centered Emblem / Wordmark + Metadata + Optional Synopsis / Actions / Dashes */}
-        <div className="relative z-10 text-center px-5 pb-2.5 pt-1 flex-1 flex flex-col items-center justify-end gap-1 min-h-0">
-          <div className="flex items-center justify-center min-h-[28px]">
+        {/* Centered Emblem / Bigger Stylized Wordmark + Metadata + Optional Synopsis / Actions / Dashes */}
+        <div
+          data-hero-info="centered-peek"
+          className="relative z-10 text-center px-5 pb-0.5 pt-0 flex flex-col items-center gap-1"
+        >
+          <div className="flex items-center justify-center min-h-[34px]">
             {activeItem.logo ? (
               <img
                 src={activeItem.logo}
                 alt={activeItem.name}
                 referrerPolicy="no-referrer"
-                className="max-h-[28px] max-w-[180px] object-contain drop-shadow-[0_3px_12px_rgba(0,0,0,0.55)]"
+                className="max-h-[42px] max-w-[236px] object-contain drop-shadow-[0_3px_14px_rgba(0,0,0,0.6)]"
               />
             ) : isEclipseWordmark ? (
               <div
                 aria-label={activeItem.name}
-                className="inline-flex items-center justify-center gap-2 tracking-[0.26em] text-[11px] font-light text-white/85"
+                className="inline-flex items-center justify-center gap-2 tracking-[0.26em] text-[12px] font-light text-white/85"
               >
                 <span className="opacity-35">⊃</span>
-                <div className="w-7 h-7 rounded-full bg-[#060708] border border-[#f2b44b] flex items-center justify-center text-[9px] text-[#f6e7c8] shadow-[0_0_12px_rgba(242,180,75,0.45)]">
+                <div className="w-8 h-8 rounded-full bg-[#060708] border border-[#f2b44b] flex items-center justify-center text-[10px] text-[#f6e7c8] shadow-[0_0_12px_rgba(242,180,75,0.45)]">
                   UN
                 </div>
                 <span className="opacity-35">∈</span>
               </div>
             ) : (
-              <h2 className="font-display text-[19px] font-light tracking-[0.14em] uppercase text-slate-50 drop-shadow-[0_3px_16px_rgba(0,0,0,0.55)] line-clamp-1">
+              <h2 className="font-display text-[23px] font-light tracking-[0.14em] uppercase text-slate-50 drop-shadow-[0_3px_16px_rgba(0,0,0,0.55)] line-clamp-1">
                 {activeItem.name}
               </h2>
             )}
@@ -787,7 +791,7 @@ export function HeroSectionPresets({
       aria-label="Featured 3D deck hero"
       data-hero-style="fanned-deck"
       style={{ height: `${heroHeightPx}px` }}
-      className="relative w-full overflow-hidden bg-[#0b1114] text-white pt-[60px] flex flex-col justify-between select-none transition-[height] duration-200 ease-out"
+      className="relative w-full overflow-hidden bg-[#0b1114] text-white pt-[54px] pb-2 flex flex-col justify-end gap-1.5 select-none transition-[height] duration-200 ease-out"
     >
       {/* Synced blurred ambient backdrop glow dissolving smoothly into --yt-bg */}
       <div
@@ -809,9 +813,10 @@ export function HeroSectionPresets({
         />
       </div>
 
-      {/* Large 3D Fanned Card Deck Stage inside 60% Hero */}
+      {/* Large 3D Fanned Card Deck Stage anchored tightly above title block */}
       <div
-        className="group relative z-10 h-[246px] shrink-0 flex items-center justify-center touch-pan-y cursor-grab active:cursor-grabbing"
+        data-hero-stage="fanned-deck"
+        className="group relative z-10 h-[254px] shrink-0 flex items-center justify-center touch-pan-y cursor-grab active:cursor-grabbing"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => handlePointerEnd(e, 42)}
@@ -845,11 +850,11 @@ export function HeroSectionPresets({
         )}
 
         <div
-          className="relative w-[188px] h-[234px]"
+          className="relative w-[196px] h-[242px]"
           style={{ perspective: '1050px' }}
         >
           {slides.map((slide, idx) => {
-            const t = computeFannedDeckCardStyle(idx, safeIndex, total, dragPx, 188);
+            const t = computeFannedDeckCardStyle(idx, safeIndex, total, dragPx, 196);
             const activeCard = idx === safeIndex && !isDragging;
             return (
               <button
@@ -904,31 +909,48 @@ export function HeroSectionPresets({
         </div>
       </div>
 
-      {/* Centered Year + Bold Title + Frosted Pills + Optional Synopsis / Actions / Dots */}
-      <div className="relative z-10 text-center px-5 pb-2 pt-0.5 flex-1 flex flex-col items-center justify-end gap-1 min-h-0">
-        <div>
-          {activeSlide.year && (
-            <p className="text-[10.5px] font-medium text-white/55 tracking-[0.04em] leading-none mb-0.5 tabular-nums">
-              {activeSlide.year}
-            </p>
+      {/* Bigger Stylized Title + Inline Year/Rating/Genre Metadata (like Peek) + Optional Synopsis / Actions / Dots */}
+      <div
+        data-hero-info="fanned-deck"
+        className="relative z-10 text-center px-5 pb-0.5 pt-0 flex flex-col items-center gap-1"
+      >
+        <div className="flex items-center justify-center min-h-[34px]">
+          {activeItem.logo ? (
+            <img
+              src={activeItem.logo}
+              alt={activeItem.name}
+              referrerPolicy="no-referrer"
+              className="max-h-[42px] max-w-[236px] object-contain drop-shadow-[0_3px_14px_rgba(0,0,0,0.6)]"
+            />
+          ) : (
+            <h2 className="font-display text-[23px] font-light tracking-[0.14em] uppercase text-slate-50 drop-shadow-[0_3px_16px_rgba(0,0,0,0.55)] line-clamp-1">
+              {activeItem.name}
+            </h2>
           )}
-          <h2 className="font-display text-[17px] font-bold tracking-[-0.02em] leading-[1.12] text-white line-clamp-1">
-            {activeItem.name}
-          </h2>
         </div>
 
-        <div className="flex items-center justify-center gap-1.5 flex-wrap">
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium text-white/88 bg-white/[0.09] border border-white/[0.14] backdrop-blur-md">
-            {activeSlide.primaryGenre}
-          </span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium text-white/88 bg-white/[0.09] border border-white/[0.14] backdrop-blur-md">
-            {activeSlide.duration}
-          </span>
+        <div className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-200/78 tabular-nums flex-wrap">
+          {activeSlide.year && <span>{activeSlide.year}</span>}
           {activeSlide.rating && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium text-white/92 bg-white/[0.09] border border-white/[0.14] backdrop-blur-md inline-flex items-center gap-1 tabular-nums">
-              <span className="text-[#f5c451]">★</span>
-              {activeSlide.rating}
-            </span>
+            <>
+              {activeSlide.year && <span aria-hidden="true">·</span>}
+              <span className="inline-flex items-center gap-1 text-slate-200/92">
+                <span className="text-[#fbbf24]">★</span>
+                {activeSlide.rating}
+              </span>
+            </>
+          )}
+          {activeSlide.primaryGenre && (
+            <>
+              {(activeSlide.year || activeSlide.rating) && <span aria-hidden="true">·</span>}
+              <span>{activeSlide.primaryGenre}</span>
+            </>
+          )}
+          {activeSlide.duration && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{activeSlide.duration}</span>
+            </>
           )}
         </div>
 

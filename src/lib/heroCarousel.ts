@@ -27,7 +27,7 @@ export const DEFAULT_HERO_ELEMENT_VISIBILITY: HeroElementVisibility = {
 export const HERO_PORTRAIT_MAX_HEIGHT_PX = 429;
 export const HERO_PORTRAIT_MIN_HEIGHT_PX = 357;
 export const HERO_CAROUSEL_MAX_HEIGHT_PX = 468;
-export const HERO_CAROUSEL_MIN_HEIGHT_PX = 396;
+export const HERO_CAROUSEL_MIN_HEIGHT_PX = 398;
 export const HERO_MIN_HEIGHT_PX = HERO_PORTRAIT_MIN_HEIGHT_PX;
 export const HERO_MAX_HEIGHT_PX = HERO_CAROUSEL_MAX_HEIGHT_PX;
 
@@ -59,8 +59,8 @@ export function computeHeroViewportHeight(
       height -= 8;
     }
   } else {
-    if (!visibility.showDescription) height -= 22;
-    if (!visibility.showDots) height -= 16;
+    if (!visibility.showDescription) height -= 18;
+    if (!visibility.showDots) height -= 18;
   }
 
   return Math.max(min, Math.min(max, height));

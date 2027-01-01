@@ -657,6 +657,10 @@ test('Android and Web share 4 demo hero presets, 55%/60% height caps, and 5 elem
   assert.match(activity, /0\.55f\s*:\s*0\.60f/);
   assert.match(activity, /class HeroRingDotView/);
   assert.match(activity, /class HeroSwipeFrameLayout/);
+  assert.match(activity, /class HeroCarouselState/);
+  assert.match(activity, /applyCarouselCardTransforms/);
+  assert.match(activity, /transitionHeroCarouselInPlace/);
+  assert.ok(!activity.includes('setTranslationX(dx'), 'HeroSwipeFrameLayout must not shift the whole hero section');
 
   const preview = readFileSync(join(process.cwd(), 'src/components/MobilePreview.tsx'), 'utf8');
   for (const label of [
