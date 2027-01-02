@@ -188,6 +188,10 @@ public final class StremioActivity extends Activity {
     /** null = the settings category list. */
     private String settingsPage = null;
     private String homeLayoutTab = "hero";
+    private String appearanceTab = "theme";
+    private boolean showAppearancePreview = true;
+    private String previewDockTab = "home";
+    private boolean previewDockScrollHidden = false;
     private boolean showLiveHeroPreview = true;
     private boolean showLiveCardPreview = true;
     private String rowSearchQuery = "";
@@ -5554,6 +5558,9 @@ public final class StremioActivity extends Activity {
         if ("home".equals(page) && !"home".equals(settingsPage)) {
             homeLayoutTab = "hero";
         }
+        if ("appearance".equals(page) && !"appearance".equals(settingsPage)) {
+            appearanceTab = "theme";
+        }
         settingsPage = page;
         scrollMemory.remove(screenKey());
         renderActiveTab();
@@ -6326,100 +6333,589 @@ public final class StremioActivity extends Activity {
     }
 
     private void renderAppearancePage() {
-        bodyContainer.addView(sectionHeader("Theme & Display"));
-        LinearLayout appCard = settingsCard();
-        appCard.addView(label("Theme", 13, true, textPrimary));
-        appCard.addView(spacer(6));
-        appCard.addView(segmentedRow(
-            new String[][]{
-                {"auto", "Auto"}, {"dark", "Dark"},
-                {"amoled", "AMOLED"}, {"light", "Light"}, {"material", "Material"},
-                {"custom", "Custom"}
-            },
-            libraryStore.getThemeMode(),
-            val -> {
-                if (!val.equals(libraryStore.getThemeMode())) {
-                    libraryStore.setThemeMode(val);
-                    applyTheme();
+        final String themeMode = libraryStore.getThemeMode();
+        final boolean isLight = "light".equals(themeMode) || (CustomColors.MODE.equals(themeMode) && !darkMode);
+
+        // Top reset pill inside page header strip
+        LinearLayout topStrip = new LinearLayout(this);
+        topStrip.setOrientation(LinearLayout.HORIZONTAL);
+        topStrip.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        topStrip.setPadding(0, 0, 0, dp(6));
+        TextView topResetBtn = label("Reset", 11, true, textSecondary);
+        topResetBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        topResetBtn.setBackground(roundedBg(surfaceColor, 999, dividerColor, 1));
+        topResetBtn.setContentDescription("Reset Navigation Bar");
+        topResetBtn.setOnClickListener(v -> showResetNavDialog());
+        HostUiBridge.applyBoundedRipple(topResetBtn);
+        topStrip.addView(topResetBtn);
+        bodyContainer.addView(topStrip);
+
+        // Sticky-style Live Preview Card (Mini Poster Shelf + Live Floating Dock)
+        bodyContainer.addView(buildAppearanceLivePreview(themeMode, isLight));
+
+        // 4-tab pill bar: Theme | Type | Glass | Tabs
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        tabBar.setBackground(roundedBg(surfaceColor, 14, dividerColor, 1));
+        String[][] tabs = {
+            {"theme", "Theme"},
+            {"type", "Type"},
+            {"glass", "Glass"},
+            {"layout", "Tabs"}
+        };
+        for (String[] t : tabs) {
+            final String tabId = t[0];
+            boolean active = tabId.equals(appearanceTab);
+            TextView tv = new TextView(this);
+            tv.setText(t[1]);
+            tv.setTextSize(12f);
+            tv.setTypeface(resolveTypeface(active, false));
+            tv.setTextColor(active ? onAccentColor : textSecondary);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setIncludeFontPadding(false);
+            tv.setPadding(dp(6), dp(8), dp(6), dp(8));
+            if (active) {
+                tv.setBackground(roundedBg(accentColor, 10, 0, 0));
+            } else {
+                HostUiBridge.applyBoundedRipple(tv);
+            }
+            tv.setOnClickListener(v -> {
+                if (!tabId.equals(appearanceTab)) {
+                    appearanceTab = tabId;
+                    renderActiveTab();
                 }
+            });
+            tabBar.addView(tv, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        }
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        barLp.topMargin = dp(10);
+        barLp.bottomMargin = dp(12);
+        bodyContainer.addView(tabBar, barLp);
+
+        if ("type".equals(appearanceTab)) {
+            renderAppearanceTypeTab();
+        } else if ("glass".equals(appearanceTab)) {
+            renderAppearanceGlassTab();
+        } else if ("layout".equals(appearanceTab)) {
+            renderAppearanceTabsTab();
+        } else {
+            renderAppearanceThemeTab(themeMode);
+        }
+    }
+
+    private View buildAppearanceLivePreview(String themeMode, boolean isLight) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(true);
+        card.setClipToPadding(true);
+        int wpStart = isLight ? Color.parseColor("#CFD9C2") : CustomColors.mix(bgColor, accentColor, 0.28f);
+        int wpEnd = isLight ? Color.parseColor("#F2F5EE") : CustomColors.mix(bgColor, Color.BLACK, 0.25f);
+        android.graphics.drawable.GradientDrawable bgGrad = new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            new int[]{wpStart, wpEnd}
+        );
+        bgGrad.setCornerRadius(dp(20));
+        bgGrad.setStroke(dp(1), dividerColor);
+        card.setBackground(bgGrad);
+        card.setPadding(dp(10), dp(8), dp(10), dp(10));
+
+        // Toolbar row: LIVE PREVIEW badge + Simulate scroll + Hide/Show
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout badge = new LinearLayout(this);
+        badge.setOrientation(LinearLayout.HORIZONTAL);
+        badge.setGravity(Gravity.CENTER_VERTICAL);
+        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        badge.setBackground(roundedBg(Color.argb(135, 15, 18, 13), 999, Color.argb(35, 255, 255, 255), 1));
+        View dot = new View(this);
+        dot.setBackground(roundedBg(accentColor, 999, 0, 0));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(5), dp(5));
+        dotLp.setMarginEnd(dp(5));
+        badge.addView(dot, dotLp);
+        TextView badgeTv = label("LIVE PREVIEW", 10, true, Color.parseColor("#EEF2E9"));
+        badgeTv.setTag("skip_custom_font");
+        badgeTv.setLetterSpacing(0.04f);
+        badge.addView(badgeTv);
+        toolbar.addView(badge);
+
+        toolbar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView simBtn = label("Simulate scroll", 10, true, Color.parseColor("#EEF2E9"));
+        simBtn.setTag("skip_custom_font");
+        simBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
+        simBtn.setBackground(roundedBg(Color.argb(130, 15, 18, 13), 999, Color.argb(38, 255, 255, 255), 1));
+        simBtn.setOnClickListener(v -> {
+            if (!libraryStore.getNavAutoHideScroll()) {
+                Toast.makeText(this, "Auto-hide on scroll is OFF", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            previewDockScrollHidden = true;
+            renderActiveTab();
+            mainHandler.postDelayed(() -> {
+                previewDockScrollHidden = false;
+                if ("appearance".equals(settingsPage)) renderActiveTab();
+            }, 1400);
+        });
+        LinearLayout.LayoutParams simLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        simLp.setMarginEnd(dp(5));
+        toolbar.addView(simBtn, simLp);
+
+        TextView toggleBtn = label(showAppearancePreview ? "Hide" : "Show", 10, true, Color.parseColor("#EEF2E9"));
+        toggleBtn.setTag("skip_custom_font");
+        toggleBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
+        toggleBtn.setBackground(roundedBg(Color.argb(130, 15, 18, 13), 999, Color.argb(38, 255, 255, 255), 1));
+        toggleBtn.setOnClickListener(v -> {
+            showAppearancePreview = !showAppearancePreview;
+            renderActiveTab();
+        });
+        toolbar.addView(toggleBtn);
+        card.addView(toolbar);
+
+        if (showAppearancePreview) {
+            // Mini poster shelf (3 for standard, 4 for compact)
+            boolean isCompact = libraryStore.getCompactPosters();
+            int count = isCompact ? 4 : 3;
+            String[] titles = {"Solstice Drift", "Glass Harbor", "Amber Station", "Night Signal"};
+            String[] years = {"2026", "2025", "2026", "2024"};
+            int[][] palettes = {
+                {Color.parseColor("#E07A5F"), Color.parseColor("#221417")},
+                {Color.parseColor("#4B8F8C"), Color.parseColor("#101D24")},
+                {Color.parseColor("#C9A24B"), Color.parseColor("#1F190E")},
+                {Color.parseColor("#6B7FD7"), Color.parseColor("#13162B")}
+            };
+            boolean showTitles = libraryStore.getShowPosterTitles();
+            boolean showYear = libraryStore.getShowPosterYear();
+
+            LinearLayout shelf = new LinearLayout(this);
+            shelf.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams shelfLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            shelfLp.topMargin = dp(8);
+            shelfLp.bottomMargin = dp(10);
+
+            for (int i = 0; i < count; i++) {
+                LinearLayout item = new LinearLayout(this);
+                item.setOrientation(LinearLayout.VERTICAL);
+                FrameLayout art = new FrameLayout(this);
+                android.graphics.drawable.GradientDrawable pg = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR, palettes[i]
+                );
+                pg.setCornerRadius(dp(8));
+                pg.setStroke(dp(1), Color.argb(40, 255, 255, 255));
+                art.setBackground(pg);
+                View motif = new View(this);
+                int motifRadius = i == 1 ? 4 : 999;
+                motif.setBackground(roundedBg(Color.argb(56, 255, 255, 255), motifRadius,
+                    Color.argb(110, 255, 255, 255), 1));
+                if (i == 1) motif.setRotation(45f);
+                int mw = i == 2 ? dp(28) : (i == 1 ? dp(18) : dp(22));
+                int mh = i == 2 ? dp(10) : (i == 1 ? dp(18) : dp(22));
+                art.addView(motif, new FrameLayout.LayoutParams(mw, mh, Gravity.CENTER));
+                item.addView(art, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72)));
+
+                if (showTitles) {
+                    TextView tt = label(titles[i], 9, true, isLight ? Color.parseColor("#191D16") : textPrimary);
+                    tt.setSingleLine(true);
+                    tt.setPadding(dp(1), dp(3), dp(1), 0);
+                    item.addView(tt);
+                }
+                if (showYear) {
+                    TextView yy = label(years[i], 8, false, isLight ? Color.parseColor("#3B4235") : textSecondary);
+                    yy.setPadding(dp(1), 0, dp(1), 0);
+                    item.addView(yy);
+                }
+                LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i < count - 1) itemLp.setMarginEnd(dp(6));
+                shelf.addView(item, itemLp);
+            }
+            card.addView(shelf, shelfLp);
+        } else {
+            card.addView(spacer(10));
+        }
+
+        // Live floating navigation dock preview
+        LinearLayout dockRow = new LinearLayout(this);
+        dockRow.setOrientation(LinearLayout.HORIZONTAL);
+        dockRow.setGravity(Gravity.CENTER);
+        dockRow.setAlpha(previewDockScrollHidden ? 0.12f : 1f);
+        dockRow.setTranslationY(previewDockScrollHidden ? dp(10) : 0);
+
+        boolean translucent = libraryStore.getNavTranslucent();
+        String opacityMode = libraryStore.getNavOpacity();
+        String tintMode = libraryStore.getNavTintMode();
+        String pillStyle = libraryStore.getNavPillStyle();
+        String labelMode = libraryStore.getNavLabelMode();
+        boolean narrow = libraryStore.getNavNarrow();
+        boolean glow = libraryStore.getNavGlow();
+        int alpha = "subtle".equals(opacityMode) ? 62 : ("solid".equals(opacityMode) ? 200 : 118);
+        int dockBgColor = !translucent
+            ? (isLight ? Color.WHITE : Color.parseColor("#1F231B"))
+            : ("dark".equals(tintMode)
+                ? Color.argb(Math.min(240, alpha + 35), 14, 16, 13)
+                : (isLight ? Color.argb(Math.min(235, alpha + 40), 255, 255, 255)
+                    : Color.argb(Math.round(alpha * 0.48f), 235, 240, 230)));
+        int dockStrokeColor = glow ? Color.argb(120, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            : Color.argb(isLight ? 36 : 55, isLight ? 25 : 255, isLight ? 29 : 255, isLight ? 22 : 255);
+        int dockIconFg = !translucent
+            ? (isLight ? Color.parseColor("#20251B") : Color.parseColor("#E8ECE3"))
+            : ("dark".equals(tintMode) ? Color.parseColor("#F0F3EC") : (isLight ? Color.parseColor("#1B2016") : Color.parseColor("#F3F6EF")));
+
+        String glossMode = libraryStore.getNavGloss();
+        int glossAlpha = !translucent ? 0 : ("off".equals(glossMode) ? 0 : ("soft".equals(glossMode) ? 42 : 78));
+        android.graphics.drawable.Drawable dockBgDrawable;
+        if (glossAlpha > 0) {
+            android.graphics.drawable.GradientDrawable glossOverlay = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(glossAlpha, 255, 255, 255), Color.argb(6, 255, 255, 255), Color.argb(Math.max(8, glossAlpha / 4), 255, 255, 255)}
+            );
+            glossOverlay.setCornerRadius(dp(999));
+            dockBgDrawable = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                roundedBg(dockBgColor, 999, dockStrokeColor, 1),
+                glossOverlay
+            });
+        } else {
+            dockBgDrawable = roundedBg(dockBgColor, 999, dockStrokeColor, 1);
+        }
+
+        LinearLayout dockPill = new LinearLayout(this);
+        dockPill.setOrientation(LinearLayout.HORIZONTAL);
+        dockPill.setGravity(Gravity.CENTER_VERTICAL);
+        dockPill.setPadding(dp(narrow ? 4 : 5), dp(narrow ? 3 : 4), dp(narrow ? 4 : 5), dp(narrow ? 3 : 4));
+        dockPill.setBackground(dockBgDrawable);
+
+        String[][] dockTabs = {
+            {"home", "Home", "home", "home_fill"},
+            {"library", "Library", "bookmark", "bookmark_fill"},
+            {"telegram", "Telegram", "cloud", "cloud_fill"},
+            {"settings", "Settings", "settings", "settings_fill"}
+        };
+        for (String[] dt : dockTabs) {
+            final String id = dt[0];
+            if ("library".equals(id) && libraryStore.getNavHideLibrary()) continue;
+            if ("telegram".equals(id) && libraryStore.getNavHideTelegram()) continue;
+            boolean active = id.equals(previewDockTab);
+            boolean showLbl = "show".equals(labelMode) || ("active".equals(labelMode) && active);
+            int fg = active
+                ? ("accent".equals(pillStyle) ? onAccentColor : (isLight && !"dark".equals(tintMode) && translucent ? Color.parseColor("#161A12") : Color.WHITE))
+                : dockIconFg;
+            LinearLayout tabBtn = new LinearLayout(this);
+            tabBtn.setOrientation(LinearLayout.HORIZONTAL);
+            tabBtn.setGravity(Gravity.CENTER);
+            tabBtn.setPadding(dp(narrow ? 8 : 11), dp(narrow ? 5 : 7), dp(narrow ? 8 : 11), dp(narrow ? 5 : 7));
+            if (active) {
+                int pBg = "accent".equals(pillStyle) ? accentColor : Color.argb(56, 255, 255, 255);
+                int pStroke = (glow && "glass".equals(pillStyle))
+                    ? Color.argb(120, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                    : (active && "glass".equals(pillStyle) ? Color.argb(90, 255, 255, 255) : 0);
+                tabBtn.setBackground(roundedBg(pBg, 999, pStroke, pStroke != 0 ? 1 : 0));
+            }
+            ImageView ic = new ImageView(this);
+            ic.setImageDrawable(UiIcons.get(active ? dt[3] : dt[2], fg));
+            int icSz = dp(narrow ? 14 : 15);
+            tabBtn.addView(ic, new LinearLayout.LayoutParams(icSz, icSz));
+            if (showLbl) {
+                TextView tv = label(dt[1], narrow ? 9 : 10, active, fg);
+                tv.setSingleLine(true);
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                tLp.setMarginStart(dp(4));
+                tabBtn.addView(tv, tLp);
+            }
+            tabBtn.setOnClickListener(v -> {
+                previewDockTab = id;
+                renderActiveTab();
+            });
+            dockPill.addView(tabBtn);
+        }
+        dockRow.addView(dockPill);
+
+        if (!libraryStore.getNavHideSearch()) {
+            FrameLayout searchFab = new FrameLayout(this);
+            if (glossAlpha > 0) {
+                android.graphics.drawable.GradientDrawable fabGloss = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.argb(glossAlpha, 255, 255, 255), Color.TRANSPARENT}
+                );
+                fabGloss.setCornerRadius(dp(999));
+                searchFab.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                    roundedBg(dockBgColor, 999, dockStrokeColor, 1),
+                    fabGloss
+                }));
+            } else {
+                searchFab.setBackground(roundedBg(dockBgColor, 999, dockStrokeColor, 1));
+            }
+            ImageView sIc = new ImageView(this);
+            sIc.setImageDrawable(UiIcons.get("search", dockIconFg));
+            int sIcSz = dp(narrow ? 14 : 15);
+            searchFab.addView(sIc, new FrameLayout.LayoutParams(sIcSz, sIcSz, Gravity.CENTER));
+            searchFab.setContentDescription("Search preview");
+            searchFab.setOnClickListener(v ->
+                Toast.makeText(this, "Search preview tapped", Toast.LENGTH_SHORT).show());
+            int fabSz = dp(narrow ? 30 : 36);
+            LinearLayout.LayoutParams fabLp = new LinearLayout.LayoutParams(fabSz, fabSz);
+            fabLp.setMarginStart(dp(8));
+            dockRow.addView(searchFab, fabLp);
+        }
+        card.addView(dockRow);
+        return card;
+    }
+
+    private void renderAppearanceThemeTab(String themeMode) {
+        LinearLayout appCard = settingsCard();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView kicker = label("COLOUR THEME", 11, true, textSecondary);
+        kicker.setLetterSpacing(0.06f);
+        head.addView(kicker, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView pill = label(themeDisplayName(themeMode), 10, true, accentColor);
+        pill.setPadding(dp(8), dp(2), dp(8), dp(2));
+        pill.setBackground(roundedBg(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)), 999, 0, 0));
+        head.addView(pill);
+        appCard.addView(head);
+        appCard.addView(spacer(10));
+
+        // 3x2 Visual Theme Swatch Grid
+        String[][] swatches = {
+            {"auto", "Auto", "#243832", "#DCE6E0", "#6C9684"},
+            {"dark", "Dark", "#1B1B1F", "#1B1B1F", "#5E84D6"},
+            {"amoled", "AMOLED", "#000000", "#000000", "#7CA34A"},
+            {"light", "Light", "#F4F5F0", "#F4F5F0", "#5B7E30"},
+            {"material", "Material", "#1D211A", "#2F3B24", "#749B42"},
+            {"custom", "Custom", "#749B42", "#4A90E2", "#FFFFFF"}
+        };
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                String[] sw = swatches[rowIdx * 3 + col];
+                final String val = sw[0];
+                boolean active = val.equals(themeMode);
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER_HORIZONTAL);
+                tile.setPadding(dp(7), dp(7), dp(7), dp(7));
+                tile.setBackground(roundedBg(
+                    active ? Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)) : surface2Color,
+                    14,
+                    active ? accentColor : dividerColor,
+                    active ? 2 : 1
+                ));
+                FrameLayout chip = new FrameLayout(this);
+                int[] swatchColors;
+                if ("custom".equals(val)) {
+                    swatchColors = new int[]{
+                        Color.parseColor("#749B42"),
+                        Color.parseColor("#4A90E2"),
+                        Color.parseColor("#D96B6B"),
+                        Color.parseColor("#D9A441")
+                    };
+                } else if ("auto".equals(val)) {
+                    swatchColors = new int[]{
+                        Color.parseColor("#243832"),
+                        Color.parseColor("#243832"),
+                        Color.parseColor("#DCE6E0"),
+                        Color.parseColor("#DCE6E0")
+                    };
+                } else {
+                    swatchColors = new int[]{Color.parseColor(sw[2]), Color.parseColor(sw[3])};
+                }
+                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    swatchColors
+                );
+                g.setCornerRadius(dp(8));
+                g.setStroke(dp(1), "light".equals(val) ? Color.argb(38, 0, 0, 0) : Color.argb(40, 255, 255, 255));
+                chip.setBackground(g);
+                View sDot = new View(this);
+                sDot.setBackground(roundedBg(Color.parseColor(sw[4]), 999, Color.argb(120, 255, 255, 255), 1));
+                FrameLayout.LayoutParams sDotLp = new FrameLayout.LayoutParams(dp(10), dp(10), Gravity.BOTTOM | Gravity.END);
+                sDotLp.setMargins(0, 0, dp(4), dp(4));
+                chip.addView(sDot, sDotLp);
+                tile.addView(chip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
+                TextView name = label(sw[1], 11, true, textPrimary);
+                name.setPadding(0, dp(5), 0, 0);
+                tile.addView(name);
+                tile.setOnClickListener(v -> {
+                    if (!val.equals(libraryStore.getThemeMode())) {
+                        libraryStore.setThemeMode(val);
+                        applyTheme();
+                    }
+                });
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col < 2) tLp.setMarginEnd(dp(7));
+                row.addView(tile, tLp);
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            if (rowIdx == 0) rLp.bottomMargin = dp(7);
+            appCard.addView(row, rLp);
+        }
+
+        if (CustomColors.MODE.equals(themeMode)) appCard.addView(customColorEditor());
+        appCard.addView(spacer(6));
+        String desc;
+        if (CustomColors.MODE.equals(themeMode)) {
+            desc = "Pick your own signature accent colour across controls, pills, and glow.";
+        } else if ("material".equals(themeMode)) {
+            desc = "Material You colours from your wallpaper (Android 12+), following Dark/Light mode.";
+        } else if ("dark".equals(themeMode)) {
+            desc = "Balanced low-glare charcoal surface with crisp cool-blue accents.";
+        } else if ("amoled".equals(themeMode)) {
+            desc = "True #000000 black background engineered for OLED battery savings.";
+        } else if ("light".equals(themeMode)) {
+            desc = "High-legibility soft sage daylight theme for bright environments.";
+        } else {
+            desc = "Follows your device's system Dark or Light schedule automatically (currently: " + (darkMode ? "Dark" : "Light") + ").";
+        }
+        appCard.addView(label(desc, 11, false, textSecondary));
+        bodyContainer.addView(appCard);
+        bodyContainer.addView(spacer(10));
+
+        LinearLayout shelfCard = settingsCard();
+        TextView shelfKicker = label("POSTER SHELF", 11, true, textSecondary);
+        shelfKicker.setLetterSpacing(0.06f);
+        shelfCard.addView(shelfKicker);
+        shelfCard.addView(spacer(8));
+        String curWidthPreset = libraryStore.getPosterWidthPreset();
+        boolean isCompact = "compact".equals(curWidthPreset) || "dense".equals(curWidthPreset);
+        LinearLayout psHead = new LinearLayout(this);
+        psHead.setOrientation(LinearLayout.HORIZONTAL);
+        psHead.addView(label("Poster size", 13, true, textPrimary),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        psHead.addView(label(isCompact ? "4 per row" : "3 per row", 11, false, textSecondary));
+        shelfCard.addView(psHead);
+        shelfCard.addView(spacer(6));
+        shelfCard.addView(segmentedRow(
+            new String[][]{{"standard", "Standard"}, {"compact", "Compact"}},
+            isCompact ? "compact" : "standard",
+            val -> {
+                libraryStore.setCompactPosters("compact".equals(val));
+                renderActiveTab();
             }
         ));
-        if (CustomColors.MODE.equals(libraryStore.getThemeMode())) appCard.addView(customColorEditor());
-        appCard.addView(spacer(5));
-        appCard.addView(label(
-            CustomColors.MODE.equals(libraryStore.getThemeMode())
-                ? "Card and text shades are worked out from your background."
-                : "material".equals(libraryStore.getThemeMode())
-                ? "Material You colours from your wallpaper (Android 12+), following Dark/Light mode."
-                : "Auto follows your phone's theme (currently: " + (darkMode ? "Dark" : "Light") + ").",
-            11, false, textSecondary
-        ));
-        appCard.addView(spacer(10));
-        appCard.addView(divider());
-        appCard.addView(spacer(10));
-        appCard.addView(label("Poster size", 13, true, textPrimary));
-        appCard.addView(spacer(6));
-        String curWidthPreset = libraryStore.getPosterWidthPreset();
-        appCard.addView(segmentedRow(
-            new String[][]{{"standard", "Standard"}, {"compact", "Compact"}},
-            ("compact".equals(curWidthPreset) || "dense".equals(curWidthPreset)) ? "compact" : "standard",
-            val -> libraryStore.setCompactPosters("compact".equals(val))
-        ));
-        appCard.addView(spacer(5));
-        appCard.addView(label("Compact fits more posters per shelf on smaller screens.", 11, false, textSecondary));
-        appCard.addView(spacer(10));
-        appCard.addView(divider());
-        appCard.addView(toggleRow("Show poster titles", "Display title text under each poster",
-            libraryStore.getShowPosterTitles(), v -> libraryStore.setShowPosterTitles(v)));
-        appCard.addView(divider());
-        appCard.addView(toggleRow("Show poster year", "Display release year under each poster",
-            libraryStore.getShowPosterYear(), v -> libraryStore.setShowPosterYear(v)));
-        appCard.addView(divider());
-        appCard.addView(toggleRow("Opening animation", "Plays when the app starts from closed; tap to skip it",
+        shelfCard.addView(spacer(8));
+        shelfCard.addView(divider());
+        shelfCard.addView(toggleRow("Show poster titles", "Display title text under each poster",
+            libraryStore.getShowPosterTitles(), v -> {
+                libraryStore.setShowPosterTitles(v);
+                libraryStore.setHidePosterLabels(!v);
+                renderActiveTab();
+            }));
+        shelfCard.addView(divider());
+        shelfCard.addView(toggleRow("Show poster year", "Display release year under each poster",
+            libraryStore.getShowPosterYear(), v -> {
+                libraryStore.setShowPosterYear(v);
+                renderActiveTab();
+            }));
+        shelfCard.addView(divider());
+        shelfCard.addView(toggleRow("Opening animation", "Plays when the app starts from closed; tap to skip it",
             libraryStore.getOpeningAnimation(), v -> {
                 libraryStore.setOpeningAnimation(v);
                 matchSplashToTheme();
             }));
-        bodyContainer.addView(appCard);
+        bodyContainer.addView(shelfCard);
+    }
 
-        bodyContainer.addView(sectionHeader("Type"));
-        LinearLayout typeCard = settingsCard();
-        LinearLayout previewBox = new LinearLayout(this);
-        previewBox.setOrientation(LinearLayout.VERTICAL);
-        previewBox.setPadding(dp(12), dp(10), dp(12), dp(10));
-        previewBox.setBackground(roundedBg(surface2Color, materialMode ? 14 : 10, dividerColor, 1));
-        TextView previewKicker = new TextView(this);
-        previewKicker.setTag("skip_custom_font");
-        previewKicker.setText("LIVE PREVIEW");
-        previewKicker.setTextSize(10f);
-        previewKicker.setTypeface(resolveTypeface(true, false));
-        previewKicker.setLetterSpacing(0.08f);
-        previewKicker.setTextColor(textSecondary);
-        previewBox.addView(previewKicker);
+    private void renderAppearanceTypeTab() {
+        LinearLayout famCard = settingsCard();
+        LinearLayout fHead = new LinearLayout(this);
+        fHead.setOrientation(LinearLayout.HORIZONTAL);
+        fHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView fKicker = label("FONT FAMILY", 11, true, textSecondary);
+        fKicker.setLetterSpacing(0.06f);
+        fHead.addView(fKicker, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView resetType = label("Reset", 11, true, accentColor);
+        resetType.setOnClickListener(v -> {
+            libraryStore.setFontFamily("system");
+            libraryStore.setFontName("");
+            libraryStore.setFontScale(100);
+            libraryStore.setFontWeight(500);
+            refreshTypography();
+            Toast.makeText(this, "Typography reset to defaults", Toast.LENGTH_SHORT).show();
+        });
+        fHead.addView(resetType);
+        famCard.addView(fHead);
+        famCard.addView(spacer(10));
 
-        TextView previewTitle = new TextView(this);
-        previewTitle.setTag("skip_custom_font");
-        previewTitle.setText("Dune: Part Two");
-        previewTitle.setTextSize(18f);
-        previewTitle.setTypeface(resolveTypeface(true, true));
-        previewTitle.setLetterSpacing(-0.02f);
-        previewTitle.setTextColor(textPrimary);
-        previewTitle.setPadding(0, dp(3), 0, dp(2));
-        previewBox.addView(previewTitle);
+        String curFam = libraryStore.getFontFamily();
+        String[][] families = {
+            {"system", "System", "Aa"},
+            {"geometric", "Geometric", "Aa"},
+            {"rounded", "Rounded", "Aa"},
+            {"serif", "Editorial", "Aa"},
+            {"netflix", "Netflix", "Aa"},
+            {"custom", "Custom", "+"}
+        };
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                String[] f = families[rowIdx * 3 + col];
+                final String fid = f[0];
+                boolean active = fid.equals(curFam);
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER_HORIZONTAL);
+                tile.setPadding(dp(6), dp(9), dp(6), dp(8));
+                tile.setBackground(roundedBg(
+                    active ? Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)) : surface2Color,
+                    13,
+                    active ? accentColor : dividerColor,
+                    active ? 2 : 1
+                ));
+                TextView glyph = new TextView(this);
+                glyph.setTag("skip_custom_font");
+                glyph.setText(f[2]);
+                glyph.setTextSize(17f);
+                glyph.setTextColor(textPrimary);
+                if ("serif".equals(fid)) glyph.setTypeface(Typeface.SERIF);
+                else if ("rounded".equals(fid)) glyph.setTypeface(Typeface.create("sans-serif-rounded", Typeface.NORMAL));
+                else if ("geometric".equals(fid)) glyph.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                else if ("netflix".equals(fid)) {
+                    Typeface emb = resolveEmbeddedBaseTypeface();
+                    glyph.setTypeface(emb != null ? Typeface.create(emb, Typeface.BOLD) : Typeface.DEFAULT_BOLD);
+                } else glyph.setTypeface(Typeface.DEFAULT);
+                tile.addView(glyph);
+                TextView fName = label(f[1], 10, true, active ? textPrimary : textSecondary);
+                fName.setPadding(0, dp(2), 0, 0);
+                tile.addView(fName);
+                tile.setOnClickListener(v -> {
+                    libraryStore.setFontFamily(fid);
+                    if ("netflix".equals(fid)) libraryStore.setFontStyle("embedded");
+                    else if ("geometric".equals(fid)) libraryStore.setFontStyle("geometric");
+                    else if ("system".equals(fid)) libraryStore.setFontStyle("system");
+                    refreshTypography();
+                });
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col < 2) tLp.setMarginEnd(dp(7));
+                row.addView(tile, tLp);
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            if (rowIdx == 0) rLp.bottomMargin = dp(7);
+            famCard.addView(row, rLp);
+        }
 
-        TextView previewMeta = new TextView(this);
-        previewMeta.setTag("skip_custom_font");
-        previewMeta.setText("2024 · Sci-Fi · 2h 46m");
-        previewMeta.setTextSize(11.5f);
-        previewMeta.setTypeface(resolveTypeface(false, false));
-        previewMeta.setTextColor(textSecondary);
-        previewBox.addView(previewMeta);
-        typeCard.addView(previewBox);
-
-        typeCard.addView(spacer(12));
-        typeCard.addView(label("Font", 13, true, textPrimary));
-        typeCard.addView(spacer(6));
-        typeCard.addView(segmentedRow(
+        // Embedded font support (preserved from existing app)
+        famCard.addView(spacer(10));
+        famCard.addView(divider());
+        famCard.addView(spacer(10));
+        famCard.addView(label("Font engine", 12, true, textPrimary));
+        famCard.addView(spacer(6));
+        famCard.addView(segmentedRow(
             new String[][]{
                 {"embedded", "Embedded"},
                 {"geometric", "Geometric"},
@@ -6433,12 +6929,10 @@ public final class StremioActivity extends Activity {
                 }
             }
         ));
-        typeCard.addView(spacer(10));
-        typeCard.addView(divider());
-        typeCard.addView(spacer(10));
-        typeCard.addView(label("Apply to", 13, true, textPrimary));
-        typeCard.addView(spacer(6));
-        typeCard.addView(segmentedRow(
+        famCard.addView(spacer(10));
+        famCard.addView(label("Apply to", 12, true, textPrimary));
+        famCard.addView(spacer(6));
+        famCard.addView(segmentedRow(
             new String[][]{
                 {"app", "Whole app"},
                 {"titles", "Titles & cards"}
@@ -6451,150 +6945,547 @@ public final class StremioActivity extends Activity {
                 }
             }
         ));
-        typeCard.addView(spacer(8));
+        famCard.addView(spacer(8));
         Typeface detectedTf = resolveEmbeddedBaseTypeface();
         String fontNote = (detectedTf != null && !embeddedFontFileName.isEmpty())
             ? "Active GitHub font: " + embeddedFontFileName + " · Applied automatically on launch."
             : "Using geometric sans fallback until you upload a .otf or .ttf into app/src/main/assets/fonts/ on GitHub.";
-        typeCard.addView(label(fontNote, 11, false, textSecondary));
-        bodyContainer.addView(typeCard);
+        famCard.addView(label(fontNote, 11, false, textSecondary));
 
-        bodyContainer.addView(sectionHeader("Navigation Bar"));
-        LinearLayout navCard = settingsCard();
-        navCard.addView(label("Active pill style", 13, true, textPrimary));
-        navCard.addView(spacer(6));
-        navCard.addView(segmentedRow(
+        if ("netflix".equals(curFam) && detectedTf == null) {
+            famCard.addView(spacer(6));
+            TextView nfHint = label("Netflix Sans isn't pre-installed here, so it falls back to system sans. Upload a .otf/.ttf into app/src/main/assets/fonts/ or pick a Custom font below.", 11, false, textSecondary);
+            nfHint.setPadding(dp(10), dp(7), dp(10), dp(7));
+            nfHint.setBackground(roundedBg(surface2Color, 9, dividerColor, 1));
+            famCard.addView(nfHint);
+        }
+
+        if ("custom".equals(curFam)) {
+            famCard.addView(spacer(10));
+            famCard.addView(divider());
+            famCard.addView(spacer(8));
+            famCard.addView(label("Enter a system font name (e.g. serif, sans-serif-condensed, monospace)", 11, false, textSecondary));
+            famCard.addView(spacer(6));
+            String savedFontName = libraryStore.getFontName();
+            String displayFontName = savedFontName.startsWith("system:") ? savedFontName.substring(7) : savedFontName;
+            LinearLayout cRow = new LinearLayout(this);
+            cRow.setOrientation(LinearLayout.HORIZONTAL);
+            cRow.setGravity(Gravity.CENTER_VERTICAL);
+            EditText customInput = cloudStreamField("e.g. Georgia, Verdana", displayFontName);
+            cRow.addView(customInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView applyFontBtn = label("Apply", 11, true, textPrimary);
+            applyFontBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+            applyFontBtn.setBackground(roundedBg(surface2Color, 10, dividerColor, 1));
+            applyFontBtn.setOnClickListener(v -> {
+                String n = customInput.getText().toString().trim();
+                if (!n.isEmpty()) {
+                    libraryStore.setFontName(n.startsWith("system:") ? n : "system:" + n);
+                    libraryStore.setFontFamily("custom");
+                    refreshTypography();
+                    Toast.makeText(this, "Applied custom font \"" + n + "\"", Toast.LENGTH_SHORT).show();
+                }
+            });
+            LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            abLp.setMarginStart(dp(8));
+            cRow.addView(applyFontBtn, abLp);
+            famCard.addView(cRow);
+            if (!displayFontName.isEmpty()) {
+                famCard.addView(spacer(8));
+                LinearLayout badgeRow = new LinearLayout(this);
+                badgeRow.setOrientation(LinearLayout.HORIZONTAL);
+                badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+                badgeRow.setPadding(dp(10), dp(6), dp(10), dp(6));
+                badgeRow.setBackground(roundedBg(Color.argb(30, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)), 8, 0, 0));
+                badgeRow.addView(label("Font: " + displayFontName, 11, false, accentColor),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView removeFontBtn = label("Remove", 11, true, accentColor);
+                removeFontBtn.setOnClickListener(v -> {
+                    libraryStore.setFontName("");
+                    libraryStore.setFontFamily("system");
+                    refreshTypography();
+                });
+                badgeRow.addView(removeFontBtn);
+                famCard.addView(badgeRow);
+            }
+        }
+        bodyContainer.addView(famCard);
+        bodyContainer.addView(spacer(10));
+
+        // Size & Thickness card
+        LinearLayout sizeCard = settingsCard();
+        TextView sKicker = label("SIZE & THICKNESS", 11, true, textSecondary);
+        sKicker.setLetterSpacing(0.06f);
+        sizeCard.addView(sKicker);
+        sizeCard.addView(spacer(8));
+
+        final int curScale = Math.max(85, Math.min(125, libraryStore.getFontScale()));
+        LinearLayout szHead = new LinearLayout(this);
+        szHead.setOrientation(LinearLayout.HORIZONTAL);
+        szHead.addView(label("Font size", 13, true, textPrimary),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView szBadge = label(curScale + "%", 11, true, accentColor);
+        szBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
+        szBadge.setBackground(roundedBg(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)), 7, 0, 0));
+        szHead.addView(szBadge);
+        sizeCard.addView(szHead);
+        android.widget.SeekBar szBar = new android.widget.SeekBar(this);
+        szBar.setMax(8);
+        szBar.setProgress(Math.round((curScale - 85) / 5f));
+        szBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                int val = 85 + p * 5;
+                szBadge.setText(val + "%");
+                if (fromUser) libraryStore.setFontScale(val);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar sb) { refreshTypography(); }
+        });
+        sizeCard.addView(szBar);
+
+        sizeCard.addView(spacer(8));
+        sizeCard.addView(divider());
+        sizeCard.addView(spacer(8));
+
+        final int curWeight = Math.max(300, Math.min(700, libraryStore.getFontWeight()));
+        LinearLayout wtHead = new LinearLayout(this);
+        wtHead.setOrientation(LinearLayout.HORIZONTAL);
+        wtHead.addView(label("Font thickness", 13, true, textPrimary),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView wtBadge = label(fontWeightName(curWeight) + " (" + curWeight + ")", 11, true, accentColor);
+        wtBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
+        wtBadge.setBackground(roundedBg(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)), 7, 0, 0));
+        wtHead.addView(wtBadge);
+        sizeCard.addView(wtHead);
+        android.widget.SeekBar wtBar = new android.widget.SeekBar(this);
+        wtBar.setMax(4);
+        wtBar.setProgress(Math.round((curWeight - 300) / 100f));
+        wtBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                int val = 300 + p * 100;
+                wtBadge.setText(fontWeightName(val) + " (" + val + ")");
+                if (fromUser) libraryStore.setFontWeight(val);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar sb) { refreshTypography(); }
+        });
+        sizeCard.addView(wtBar);
+        sizeCard.addView(spacer(6));
+        sizeCard.addView(segmentedRow(
+            new String[][]{{"400", "Regular"}, {"500", "Medium"}, {"700", "Bold"}},
+            String.valueOf(curWeight),
+            val -> {
+                libraryStore.setFontWeight(Integer.parseInt(val));
+                refreshTypography();
+            }
+        ));
+        bodyContainer.addView(sizeCard);
+        bodyContainer.addView(spacer(10));
+
+        // Live Specimen card
+        LinearLayout specCard = settingsCard();
+        LinearLayout spHead = new LinearLayout(this);
+        spHead.setOrientation(LinearLayout.HORIZONTAL);
+        spHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView spKicker = label("LIVE SPECIMEN", 11, true, textSecondary);
+        spKicker.setLetterSpacing(0.06f);
+        spHead.addView(spKicker, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView spPill = label(curFam.substring(0, 1).toUpperCase(java.util.Locale.US) + curFam.substring(1), 10, true, accentColor);
+        spPill.setPadding(dp(8), dp(2), dp(8), dp(2));
+        spPill.setBackground(roundedBg(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)), 999, 0, 0));
+        spHead.addView(spPill);
+        specCard.addView(spHead);
+        specCard.addView(spacer(8));
+
+        LinearLayout previewBox = new LinearLayout(this);
+        previewBox.setOrientation(LinearLayout.VERTICAL);
+        previewBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+        previewBox.setBackground(roundedBg(surface2Color, 13, dividerColor, 1));
+        TextView spTitle = new TextView(this);
+        spTitle.setTag("skip_custom_font");
+        spTitle.setText("Solstice Drift · 2026");
+        spTitle.setTextSize(15f * (curScale / 100f));
+        spTitle.setTypeface(resolveTypeface(true, true));
+        spTitle.setTextColor(textPrimary);
+        previewBox.addView(spTitle);
+        TextView spBody = new TextView(this);
+        spBody.setTag("skip_custom_font");
+        spBody.setText("Poster titles, settings labels, and dock text update live as you tweak font family, scale, and weight.");
+        spBody.setTextSize(11.5f * (curScale / 100f));
+        spBody.setTypeface(resolveTypeface(false, false));
+        spBody.setTextColor(textSecondary);
+        spBody.setPadding(0, dp(3), 0, 0);
+        previewBox.addView(spBody);
+        specCard.addView(previewBox);
+        bodyContainer.addView(specCard);
+    }
+
+    private String fontWeightName(int w) {
+        if (w <= 300) return "Light";
+        if (w <= 400) return "Regular";
+        if (w <= 500) return "Medium";
+        if (w <= 600) return "Semibold";
+        return "Bold";
+    }
+
+    private void renderAppearanceGlassTab() {
+        // Quick Presets card
+        LinearLayout presetCard = settingsCard();
+        TextView pKicker = label("QUICK PRESETS", 11, true, textSecondary);
+        pKicker.setLetterSpacing(0.06f);
+        presetCard.addView(pKicker);
+        presetCard.addView(spacer(8));
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] presets = {
+            {"liquid", "Liquid"},
+            {"frosted", "Subtle"},
+            {"accent", "Vibrant"},
+            {"solid", "Solid"}
+        };
+        boolean curTrans = libraryStore.getNavTranslucent();
+        String curTint = libraryStore.getNavTintMode();
+        String curOp = libraryStore.getNavOpacity();
+        boolean curBlur = libraryStore.getNavBlur();
+        String curBlurStr = libraryStore.getNavBlurStrength();
+        String curGloss = libraryStore.getNavGloss();
+        String curPill = libraryStore.getNavPillStyle();
+        boolean curGlow = libraryStore.getNavGlow();
+        String activePresetId = null;
+        if (curTrans && "auto".equals(curTint) && "balanced".equals(curOp) && curBlur && "medium".equals(curBlurStr) && "strong".equals(curGloss) && "glass".equals(curPill) && curGlow) {
+            activePresetId = "liquid";
+        } else if (curTrans && "auto".equals(curTint) && "subtle".equals(curOp) && curBlur && "light".equals(curBlurStr) && "soft".equals(curGloss) && "glass".equals(curPill) && !curGlow) {
+            activePresetId = "frosted";
+        } else if (curTrans && "dark".equals(curTint) && "balanced".equals(curOp) && curBlur && "strong".equals(curBlurStr) && "strong".equals(curGloss) && "accent".equals(curPill) && curGlow) {
+            activePresetId = "accent";
+        } else if (!curTrans && !curBlur && "off".equals(curGloss) && "accent".equals(curPill) && !curGlow) {
+            activePresetId = "solid";
+        }
+
+        for (int i = 0; i < presets.length; i++) {
+            final String pid = presets[i][0];
+            final String plbl = presets[i][1];
+            boolean pActive = pid.equals(activePresetId);
+            TextView pb = label(plbl, 11, true, pActive ? textPrimary : textSecondary);
+            pb.setGravity(Gravity.CENTER);
+            pb.setPadding(dp(4), dp(8), dp(4), dp(8));
+            pb.setBackground(roundedBg(
+                pActive ? Color.argb(46, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)) : surface2Color,
+                11,
+                pActive ? accentColor : dividerColor,
+                pActive ? 2 : 1
+            ));
+            pb.setOnClickListener(v -> {
+                if ("liquid".equals(pid)) {
+                    libraryStore.setNavTranslucent(true);
+                    libraryStore.setNavTintMode("auto");
+                    libraryStore.setNavOpacity("balanced");
+                    libraryStore.setNavBlur(true);
+                    libraryStore.setNavBlurStrength("medium");
+                    libraryStore.setNavGloss("strong");
+                    libraryStore.setNavPillStyle("glass");
+                    libraryStore.setNavGlow(true);
+                } else if ("frosted".equals(pid)) {
+                    libraryStore.setNavTranslucent(true);
+                    libraryStore.setNavTintMode("auto");
+                    libraryStore.setNavOpacity("subtle");
+                    libraryStore.setNavBlur(true);
+                    libraryStore.setNavBlurStrength("light");
+                    libraryStore.setNavGloss("soft");
+                    libraryStore.setNavPillStyle("glass");
+                    libraryStore.setNavGlow(false);
+                } else if ("accent".equals(pid)) {
+                    libraryStore.setNavTranslucent(true);
+                    libraryStore.setNavTintMode("dark");
+                    libraryStore.setNavOpacity("balanced");
+                    libraryStore.setNavBlur(true);
+                    libraryStore.setNavBlurStrength("strong");
+                    libraryStore.setNavGloss("strong");
+                    libraryStore.setNavPillStyle("accent");
+                    libraryStore.setNavGlow(true);
+                } else {
+                    libraryStore.setNavTranslucent(false);
+                    libraryStore.setNavBlur(false);
+                    libraryStore.setNavGloss("off");
+                    libraryStore.setNavPillStyle("accent");
+                    libraryStore.setNavGlow(false);
+                }
+                renderBottomNav();
+                renderActiveTab();
+                Toast.makeText(this, "Applied " + plbl + " preset", Toast.LENGTH_SHORT).show();
+            });
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < presets.length - 1) pLp.setMarginEnd(dp(6));
+            presetRow.addView(pb, pLp);
+        }
+        presetCard.addView(presetRow);
+        bodyContainer.addView(presetCard);
+        bodyContainer.addView(spacer(10));
+
+        // Glass Surface card with nested dependencies
+        LinearLayout glassCard = settingsCard();
+        LinearLayout gHead = new LinearLayout(this);
+        gHead.setOrientation(LinearLayout.HORIZONTAL);
+        gHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView gKicker = label("GLASS SURFACE", 11, true, textSecondary);
+        gKicker.setLetterSpacing(0.06f);
+        gHead.addView(gKicker, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView gPill = label("Android 12+", 10, true, accentColor);
+        gPill.setPadding(dp(8), dp(2), dp(8), dp(2));
+        gPill.setBackground(roundedBg(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)), 999, 0, 0));
+        gHead.addView(gPill);
+        glassCard.addView(gHead);
+        glassCard.addView(spacer(6));
+
+        boolean trans = libraryStore.getNavTranslucent();
+        boolean blurOn = libraryStore.getNavBlur();
+        glassCard.addView(toggleRow("Translucent navigation bar", "Floating frosted dock; turn off for a solid bar",
+            trans, v -> {
+                libraryStore.setNavTranslucent(v);
+                renderBottomNav();
+                renderActiveTab();
+            }));
+
+        if (!trans) {
+            TextView dep = label("Glass tint, frost opacity, blur, and gloss are disabled while using a solid opaque bar.", 11, false, textSecondary);
+            dep.setPadding(dp(10), dp(7), dp(10), dp(7));
+            dep.setBackground(roundedBg(surface2Color, 9, dividerColor, 1));
+            glassCard.addView(spacer(6));
+            glassCard.addView(dep);
+        }
+
+        LinearLayout nested = new LinearLayout(this);
+        nested.setOrientation(LinearLayout.VERTICAL);
+        nested.setPadding(dp(12), dp(8), 0, 0);
+        nested.setAlpha(trans ? 1f : 0.4f);
+
+        nested.addView(label("Glass tint", 12, true, textPrimary));
+        nested.addView(spacer(6));
+        nested.addView(segmentedRow(
+            new String[][]{{"auto", "Auto"}, {"dark", "Dark"}},
+            libraryStore.getNavTintMode(),
+            val -> {
+                if (!trans) return;
+                libraryStore.setNavTintMode(val);
+                renderBottomNav();
+                renderActiveTab();
+            }
+        ));
+        nested.addView(spacer(10));
+        nested.addView(label("Frost opacity", 12, true, textPrimary));
+        nested.addView(spacer(6));
+        nested.addView(segmentedRow(
+            new String[][]{{"subtle", "Subtle"}, {"balanced", "Balanced"}, {"solid", "Solid"}},
+            libraryStore.getNavOpacity(),
+            val -> {
+                if (!trans) return;
+                libraryStore.setNavOpacity(val);
+                renderBottomNav();
+                renderActiveTab();
+            }
+        ));
+        nested.addView(spacer(6));
+        nested.addView(toggleRow("Backdrop blur", "Real frosted blur behind the floating dock",
+            blurOn, v -> {
+                if (!trans) return;
+                libraryStore.setNavBlur(v);
+                renderBottomNav();
+                renderActiveTab();
+            }));
+        LinearLayout blurNested = new LinearLayout(this);
+        blurNested.setOrientation(LinearLayout.VERTICAL);
+        blurNested.setPadding(dp(12), dp(4), 0, dp(4));
+        blurNested.setAlpha(trans && blurOn ? 1f : 0.4f);
+        blurNested.addView(label("Blur strength", 12, true, textPrimary));
+        blurNested.addView(spacer(6));
+        blurNested.addView(segmentedRow(
+            new String[][]{{"light", "Light"}, {"medium", "Medium"}, {"strong", "Strong"}},
+            libraryStore.getNavBlurStrength(),
+            val -> {
+                if (!trans || !blurOn) return;
+                libraryStore.setNavBlurStrength(val);
+                renderBottomNav();
+                renderActiveTab();
+            }
+        ));
+        nested.addView(blurNested);
+
+        nested.addView(spacer(6));
+        nested.addView(label("Gloss", 12, true, textPrimary));
+        nested.addView(spacer(6));
+        nested.addView(segmentedRow(
+            new String[][]{{"off", "Off"}, {"soft", "Soft"}, {"strong", "Strong"}},
+            libraryStore.getNavGloss(),
+            val -> {
+                if (!trans) return;
+                libraryStore.setNavGloss(val);
+                renderBottomNav();
+                renderActiveTab();
+            }
+        ));
+        glassCard.addView(nested);
+        bodyContainer.addView(glassCard);
+        bodyContainer.addView(spacer(10));
+
+        // Active Pill & Motion card
+        LinearLayout motionCard = settingsCard();
+        TextView mKicker = label("ACTIVE PILL & MOTION", 11, true, textSecondary);
+        mKicker.setLetterSpacing(0.06f);
+        motionCard.addView(mKicker);
+        motionCard.addView(spacer(8));
+        motionCard.addView(label("Active pill style", 12, true, textPrimary));
+        motionCard.addView(spacer(6));
+        motionCard.addView(segmentedRow(
             new String[][]{{"glass", "Glass"}, {"accent", "Accent"}},
             libraryStore.getNavPillStyle(),
             val -> {
                 libraryStore.setNavPillStyle(val);
                 renderBottomNav();
+                renderActiveTab();
             }
         ));
-        navCard.addView(spacer(10));
-        navCard.addView(divider());
-        navCard.addView(spacer(10));
-        navCard.addView(label("Glass tint", 13, true, textPrimary));
-        navCard.addView(spacer(6));
-        navCard.addView(segmentedRow(
-            new String[][]{{"auto", "Auto"}, {"dark", "Dark"}},
-            libraryStore.getNavTintMode(),
-            val -> {
-                libraryStore.setNavTintMode(val);
-                renderBottomNav();
-            }
-        ));
-        navCard.addView(spacer(10));
-        navCard.addView(divider());
-        navCard.addView(spacer(10));
-        navCard.addView(label("Frost opacity", 13, true, textPrimary));
-        navCard.addView(spacer(6));
-        navCard.addView(segmentedRow(
-            new String[][]{{"subtle", "Subtle"}, {"balanced", "Balanced"}, {"solid", "Solid"}},
-            libraryStore.getNavOpacity(),
-            val -> {
-                libraryStore.setNavOpacity(val);
-                renderBottomNav();
-            }
-        ));
-        navCard.addView(spacer(10));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Translucent navigation bar", "Floating frosted glass dock; turn off for a solid opaque bar",
-            libraryStore.getNavTranslucent(), v -> {
-                libraryStore.setNavTranslucent(v);
-                renderBottomNav();
-            }));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Backdrop blur", "Real frosted glass behind the bars (Android 12 and up, needs the translucent bar)",
-            libraryStore.getNavBlur(), v -> {
-                libraryStore.setNavBlur(v);
-                renderBottomNav();
-            }));
-        navCard.addView(label("Blur strength", 13, true, textPrimary));
-        navCard.addView(spacer(6));
-        navCard.addView(segmentedRow(
-            new String[][]{{"light", "Light"}, {"medium", "Medium"}, {"strong", "Strong"}},
-            libraryStore.getNavBlurStrength(),
-            val -> {
-                libraryStore.setNavBlurStrength(val);
-                renderBottomNav();
-            }
-        ));
-        navCard.addView(spacer(10));
-        navCard.addView(label("Gloss", 13, true, textPrimary));
-        navCard.addView(spacer(6));
-        navCard.addView(segmentedRow(
-            new String[][]{{"off", "Off"}, {"soft", "Soft"}, {"strong", "Strong"}},
-            libraryStore.getNavGloss(),
-            val -> {
-                libraryStore.setNavGloss(val);
-                renderBottomNav();
-            }
-        ));
-        navCard.addView(spacer(10));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Accent glow", "Theme colour glow on the active tab, search bar and shadows",
+        motionCard.addView(spacer(8));
+        motionCard.addView(divider());
+        motionCard.addView(toggleRow("Accent glow", "Theme colour glow on active tab and shadows",
             libraryStore.getNavGlow(), v -> {
                 libraryStore.setNavGlow(v);
                 renderBottomNav();
+                renderActiveTab();
             }));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Smooth motion", "Sliding tab highlight and buttons that shrink when tapped",
+        motionCard.addView(divider());
+        motionCard.addView(toggleRow("Smooth motion", "Sliding highlight and tap-shrink feedback",
             libraryStore.getNavMotion(), v -> {
                 libraryStore.setNavMotion(v);
                 renderBottomNav();
+                renderActiveTab();
             }));
-        navCard.addView(divider());
-        navCard.addView(spacer(10));
-        navCard.addView(label("Navigation bar labels", 13, true, textPrimary));
-        navCard.addView(spacer(6));
-        navCard.addView(segmentedRow(
+        bodyContainer.addView(motionCard);
+    }
+
+    private void renderAppearanceTabsTab() {
+        LinearLayout visCard = settingsCard();
+        LinearLayout vHead = new LinearLayout(this);
+        vHead.setOrientation(LinearLayout.HORIZONTAL);
+        vHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView vKicker = label("VISIBLE DOCK ITEMS", 11, true, textSecondary);
+        vKicker.setLetterSpacing(0.06f);
+        vHead.addView(vKicker, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView vPill = label("Positive toggles", 10, true, accentColor);
+        vPill.setPadding(dp(8), dp(2), dp(8), dp(2));
+        vPill.setBackground(roundedBg(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)), 999, 0, 0));
+        vHead.addView(vPill);
+        visCard.addView(vHead);
+        visCard.addView(spacer(8));
+
+        LinearLayout lockedRow = new LinearLayout(this);
+        lockedRow.setOrientation(LinearLayout.HORIZONTAL);
+        lockedRow.setGravity(Gravity.CENTER_VERTICAL);
+        lockedRow.setPadding(0, dp(6), 0, dp(8));
+        LinearLayout lockedText = new LinearLayout(this);
+        lockedText.setOrientation(LinearLayout.VERTICAL);
+        lockedText.addView(label("Home & Settings", 13, true, textPrimary));
+        lockedText.addView(label("Core navigation stays visible so you don't get locked out", 11, false, textSecondary));
+        lockedRow.addView(lockedText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView alwaysOn = label("Always on", 10, true, textSecondary);
+        alwaysOn.setPadding(dp(8), dp(3), dp(8), dp(3));
+        alwaysOn.setBackground(roundedBg(surface2Color, 999, dividerColor, 1));
+        lockedRow.addView(alwaysOn);
+        visCard.addView(lockedRow);
+        visCard.addView(divider());
+
+        visCard.addView(toggleRow("Show Library button", "Display Library tab in the dock",
+            !libraryStore.getNavHideLibrary(), v -> {
+                libraryStore.setNavHideLibrary(!v);
+                if (!v && "library".equals(previewDockTab)) previewDockTab = "home";
+                renderBottomNav();
+                renderActiveTab();
+            }));
+        visCard.addView(divider());
+        visCard.addView(toggleRow("Show Telegram button", "Display Telegram shortcut in the dock",
+            !libraryStore.getNavHideTelegram(), v -> {
+                libraryStore.setNavHideTelegram(!v);
+                if (!v && "telegram".equals(previewDockTab)) previewDockTab = "home";
+                renderBottomNav();
+                renderActiveTab();
+            }));
+        visCard.addView(divider());
+        visCard.addView(toggleRow("Show floating Search button", "Display the detached Search circle beside the dock",
+            !libraryStore.getNavHideSearch(), v -> {
+                libraryStore.setNavHideSearch(!v);
+                renderBottomNav();
+                renderActiveTab();
+            }));
+        bodyContainer.addView(visCard);
+        bodyContainer.addView(spacer(10));
+
+        LinearLayout sizeCard = settingsCard();
+        TextView sKicker = label("SIZING & BEHAVIOUR", 11, true, textSecondary);
+        sKicker.setLetterSpacing(0.06f);
+        sizeCard.addView(sKicker);
+        sizeCard.addView(spacer(8));
+        sizeCard.addView(label("Navigation bar labels", 12, true, textPrimary));
+        sizeCard.addView(spacer(6));
+        sizeCard.addView(segmentedRow(
             new String[][]{{"show", "All"}, {"active", "Active only"}, {"hide", "Hidden"}},
             libraryStore.getNavLabelMode(),
             val -> {
                 libraryStore.setNavLabelMode(val);
                 renderBottomNav();
+                renderActiveTab();
             }
         ));
-        navCard.addView(spacer(10));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Narrow navigation bar", "Compact dock height, spacing, and button padding",
+        sizeCard.addView(spacer(8));
+        sizeCard.addView(divider());
+        sizeCard.addView(toggleRow("Compact height", "Narrow dock height, spacing, and button padding",
             libraryStore.getNavNarrow(), v -> {
                 libraryStore.setNavNarrow(v);
                 renderBottomNav();
+                renderActiveTab();
             }));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Auto-hide on scroll", "Slide the dock away while scrolling down and bring it back when scrolling up",
+        sizeCard.addView(divider());
+        sizeCard.addView(toggleRow("Auto-hide on scroll", "Slide away when scrolling down, return on scroll up",
             libraryStore.getNavAutoHideScroll(), v -> {
                 libraryStore.setNavAutoHideScroll(v);
                 if (!v) setNavDockHidden(false);
+                renderActiveTab();
             }));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Hide Telegram button", "Remove Telegram from the navigation bar (Home & Settings stay visible)",
-            libraryStore.getNavHideTelegram(), v -> {
-                libraryStore.setNavHideTelegram(v);
+        bodyContainer.addView(sizeCard);
+        bodyContainer.addView(spacer(10));
+
+        LinearLayout resetBtn = new LinearLayout(this);
+        resetBtn.setOrientation(LinearLayout.HORIZONTAL);
+        resetBtn.setGravity(Gravity.CENTER_VERTICAL);
+        resetBtn.setPadding(dp(14), dp(12), dp(14), dp(12));
+        resetBtn.setBackground(roundedBg(Color.argb(26, 217, 93, 76), 14, Color.argb(90, 217, 93, 76), 1));
+        LinearLayout resetCopy = new LinearLayout(this);
+        resetCopy.setOrientation(LinearLayout.VERTICAL);
+        resetCopy.addView(label("Reset Navigation Bar", 13, true, Color.parseColor("#F08A7C")));
+        resetCopy.addView(label("Restore default liquid glass style and visible tabs", 11, false, textSecondary));
+        resetBtn.addView(resetCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView resetIcon = new ImageView(this);
+        resetIcon.setImageDrawable(UiIcons.get("refresh", Color.parseColor("#F08A7C")));
+        LinearLayout.LayoutParams riLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        riLp.setMarginStart(dp(10));
+        resetBtn.addView(resetIcon, riLp);
+        resetBtn.setOnClickListener(v -> showResetNavDialog());
+        HostUiBridge.applyBoundedRipple(resetBtn);
+        bodyContainer.addView(resetBtn);
+    }
+
+    private void showResetNavDialog() {
+        new AlertDialog.Builder(this)
+            .setTitle("Reset Navigation Bar?")
+            .setMessage("This restores the default Liquid Glass style, Balanced frost, Medium blur, Strong gloss, Hidden labels, and default visible tabs. Your Theme and Poster settings stay unchanged.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Reset bar", (d, w) -> {
+                libraryStore.resetNavBarPrefs();
+                setNavDockHidden(false);
                 renderBottomNav();
-            }));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Hide Library button", "Remove Library from the navigation bar",
-            libraryStore.getNavHideLibrary(), v -> {
-                libraryStore.setNavHideLibrary(v);
-                renderBottomNav();
-            }));
-        navCard.addView(divider());
-        navCard.addView(toggleRow("Hide Search button", "Hide the detached floating Search circle",
-            libraryStore.getNavHideSearch(), v -> {
-                libraryStore.setNavHideSearch(v);
-                renderBottomNav();
-            }));
-        navCard.addView(divider());
-        navCard.addView(actionRow("Reset navigation bar", "Restore default liquid glass style and visible tabs", () -> {
-            libraryStore.resetNavBarPrefs();
-            setNavDockHidden(false);
-            renderBottomNav();
-            renderActiveTab();
-        }));
-        bodyContainer.addView(navCard);
+                renderActiveTab();
+                Toast.makeText(this, "Navigation Bar reset to defaults", Toast.LENGTH_SHORT).show();
+            })
+            .show();
     }
 
     private void renderHomePage() {
@@ -9597,20 +10488,53 @@ public final class StremioActivity extends Activity {
         onAccentContainerColor = CustomColors.mix(accentColor, toward, 0.45f);
     }
 
-    /** Two hex codes with a live swatch; nothing changes until Apply. */
+    /** Two hex tiles with circular swatches and an auto-derived shade preview bar; nothing changes until Apply. */
     private View customColorEditor() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(10), 0, 0);
-        box.addView(label("Tap a color circle to pick, or type its code.", 11, false, textSecondary));
-        EditText accent = hexRow(box, "Accent", libraryStore.getCustomAccent());
-        EditText background = hexRow(box, "Background", libraryStore.getCustomBackground());
+        box.addView(divider());
+        box.addView(spacer(10));
+
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.HORIZONTAL);
+        final EditText[] accentRef = new EditText[1];
+        final EditText[] bgRef = new EditText[1];
+        final View[] chipViews = new View[4];
+
         Button apply = primaryRoundedButton("Apply colors");
+        final Button[] applyRef = {apply};
+        int startAccent = CustomColors.parse(libraryStore.getCustomAccent(), CustomColors.DEFAULT_ACCENT);
+        apply.setBackground(roundedBg(startAccent, 12, 0, 0));
+        apply.setTextColor(CustomColors.textOn(startAccent));
+
+        accentRef[0] = customColorTile(grid, "Accent", "Pills & glow", libraryStore.getCustomAccent(), true, chipViews, applyRef);
+        bgRef[0] = customColorTile(grid, "Background", "Base surface", libraryStore.getCustomBackground(), false, chipViews, applyRef);
+        box.addView(grid);
+        box.addView(spacer(8));
+
+        LinearLayout derivedBar = new LinearLayout(this);
+        derivedBar.setOrientation(LinearLayout.HORIZONTAL);
+        derivedBar.setGravity(Gravity.CENTER_VERTICAL);
+        derivedBar.setPadding(dp(10), dp(6), dp(10), dp(6));
+        derivedBar.setBackground(roundedBg(surface2Color, 11, dividerColor, 1));
+        derivedBar.addView(label("Auto shades (Card · Text)", 10, false, textSecondary),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        for (int i = 0; i < 4; i++) {
+            View chip = new View(this);
+            chipViews[i] = chip;
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+            if (i < 3) cLp.setMarginEnd(dp(4));
+            derivedBar.addView(chip, cLp);
+        }
+        updateDerivedShadeChips(chipViews, libraryStore.getCustomBackground());
+        box.addView(derivedBar);
+
         apply.setOnClickListener(v -> {
-            String a = CustomColors.normalize(accent.getText().toString());
-            String b = CustomColors.normalize(background.getText().toString());
+            String a = CustomColors.normalize(accentRef[0].getText().toString());
+            String b = CustomColors.normalize(bgRef[0].getText().toString());
             if (a == null || b == null) {
-                Toast.makeText(this, "Use a 6-digit color code, such as #7C4DFF", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Enter valid #RRGGBB hex codes", Toast.LENGTH_SHORT).show();
                 return;
             }
             libraryStore.setCustomAccent(a);
@@ -9623,21 +10547,36 @@ public final class StremioActivity extends Activity {
         return box;
     }
 
-    private EditText hexRow(LinearLayout parent, String name, String value) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(4), 0, dp(4));
-        row.addView(label(name, 12, false, textPrimary),
-            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    private EditText customColorTile(
+        LinearLayout parent, String name, String role, String value,
+        boolean isAccent, View[] chipViews, Button[] applyRef
+    ) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setPadding(dp(10), dp(10), dp(10), dp(10));
+        tile.setBackground(roundedBg(surface2Color, 14, dividerColor, 1));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         View swatch = new View(this);
-        swatch.setBackground(roundedBg(Color.parseColor(value), 18, dividerColor, 1));
-        LinearLayout.LayoutParams swatchLp = new LinearLayout.LayoutParams(dp(28), dp(28));
-        swatchLp.setMarginEnd(dp(8));
+        int safeCol = CustomColors.parse(value, isAccent ? CustomColors.DEFAULT_ACCENT : CustomColors.DEFAULT_BACKGROUND);
+        swatch.setBackground(roundedBg(safeCol, 999, Color.argb(80, 255, 255, 255), 2));
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+        swLp.setMarginEnd(dp(8));
         swatch.setContentDescription("Pick " + name.toLowerCase(java.util.Locale.US) + " color");
-        row.addView(swatch, swatchLp);
+        head.addView(swatch, swLp);
+        LinearLayout meta = new LinearLayout(this);
+        meta.setOrientation(LinearLayout.VERTICAL);
+        meta.addView(label(name, 12, true, textPrimary));
+        meta.addView(label(role, 9, false, textSecondary));
+        head.addView(meta);
+        tile.addView(head);
+        tile.addView(spacer(7));
+
         EditText field = cloudStreamField("#RRGGBB", value);
         field.setContentDescription(name + " color code");
+        field.setGravity(Gravity.CENTER);
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
             | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.addTextChangedListener(new android.text.TextWatcher() {
@@ -9645,19 +10584,44 @@ public final class StremioActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(android.text.Editable text) {
                 String hex = CustomColors.normalize(text.toString());
-                if (hex != null) swatch.setBackground(roundedBg(Color.parseColor(hex), 18, dividerColor, 1));
+                if (hex != null) {
+                    int parsed = Color.parseColor(hex);
+                    swatch.setBackground(roundedBg(parsed, 999, Color.argb(80, 255, 255, 255), 2));
+                    if (isAccent && applyRef != null && applyRef[0] != null) {
+                        applyRef[0].setBackground(roundedBg(parsed, 12, 0, 0));
+                        applyRef[0].setTextColor(CustomColors.textOn(parsed));
+                    } else if (!isAccent) {
+                        updateDerivedShadeChips(chipViews, hex);
+                    }
+                }
             }
         });
-        row.addView(field, new LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT));
-        swatchLp.width = dp(36);
-        swatchLp.height = dp(36);
+        tile.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         swatch.setOnClickListener(v -> showColorPicker(name, field));
-        parent.addView(row);
+
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (isAccent) tileLp.setMarginEnd(dp(8));
+        parent.addView(tile, tileLp);
         return field;
     }
 
+    private void updateDerivedShadeChips(View[] chips, String bgHex) {
+        int bg = CustomColors.parse(bgHex, CustomColors.DEFAULT_BACKGROUND);
+        boolean dark = CustomColors.isDark(bg);
+        int toward = dark ? Color.WHITE : Color.BLACK;
+        int[] cols = {
+            bg,
+            CustomColors.mix(bg, toward, 0.06f),
+            CustomColors.mix(bg, toward, 0.12f),
+            dark ? Color.parseColor("#F2F3F7") : Color.parseColor("#16181C")
+        };
+        for (int i = 0; i < chips.length && i < cols.length; i++) {
+            if (chips[i] != null) chips[i].setBackground(roundedBg(cols[i], 4, Color.argb(55, 255, 255, 255), 1));
+        }
+    }
+
     private static final String[] COLOR_PRESETS = {
-        "#7C4DFF", "#E50914", "#0A84FF", "#00C2A8", "#FFB300", "#101014", "#000000", "#F5F5F7"
+        "#7C4DEE", "#E60A15", "#1E88E5", "#00BFA5", "#FFB300", "#1C1C22", "#000000", "#FFFFFF"
     };
 
     private void showColorPicker(String name, EditText target) {
@@ -9667,22 +10631,65 @@ public final class StremioActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(8), dp(14), 0);
-        TextView preview = label(chosen[0], 14, true, Color.WHITE);
-        preview.setGravity(Gravity.CENTER);
+        LinearLayout hexBanner = new LinearLayout(this);
+        hexBanner.setOrientation(LinearLayout.HORIZONTAL);
+        hexBanner.setGravity(Gravity.CENTER_VERTICAL);
+        hexBanner.setPadding(dp(10), dp(6), dp(10), dp(6));
+        hexBanner.setBackground(roundedBg(surface2Color, 13, dividerColor, 1));
+        View liveDot = new View(this);
+        LinearLayout.LayoutParams ldLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        ldLp.setMarginEnd(dp(9));
+        hexBanner.addView(liveDot, ldLp);
+        EditText hexField = new EditText(this);
+        hexField.setText(chosen[0]);
+        hexField.setTextSize(13.5f);
+        hexField.setTextColor(textPrimary);
+        hexField.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        hexField.setBackground(null);
+        hexField.setSingleLine(true);
+        hexField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        hexField.setContentDescription("Hex color code");
+        hexBanner.addView(hexField, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(hexBanner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(spacer(8));
+
+        final boolean[] updatingFromPicker = {false};
         Runnable showPreview = () -> {
-            int color = Color.parseColor(chosen[0]);
-            preview.setText(chosen[0]);
-            preview.setTextColor(CustomColors.textOn(color));
-            preview.setBackground(roundedBg(color, 12, dividerColor, 1));
+            int color = CustomColors.parse(chosen[0], CustomColors.DEFAULT_ACCENT);
+            liveDot.setBackground(roundedBg(color, 999, Color.argb(80, 255, 255, 255), 2));
+            if (!chosen[0].equalsIgnoreCase(hexField.getText().toString())) {
+                updatingFromPicker[0] = true;
+                hexField.setText(chosen[0]);
+                hexField.setSelection(chosen[0].length());
+                updatingFromPicker[0] = false;
+            }
         };
         showPreview.run();
-        box.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
 
-        ColorPickerView picker = new ColorPickerView(this, Color.parseColor(chosen[0]), color -> {
+        ColorPickerView picker = new ColorPickerView(this, CustomColors.parse(chosen[0], CustomColors.DEFAULT_ACCENT), color -> {
             chosen[0] = String.format(java.util.Locale.US, "#%06X", color & 0xFFFFFF);
             showPreview.run();
         });
+        hexField.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable text) {
+                if (updatingFromPicker[0]) return;
+                String norm = CustomColors.normalize(text.toString());
+                if (norm != null) {
+                    chosen[0] = norm;
+                    int parsed = Color.parseColor(norm);
+                    liveDot.setBackground(roundedBg(parsed, 999, Color.argb(80, 255, 255, 255), 2));
+                    picker.setColor(parsed);
+                }
+            }
+        });
         box.addView(picker, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+
+        TextView quickLbl = label("QUICK SWATCHES", 10, true, textSecondary);
+        quickLbl.setLetterSpacing(0.06f);
+        quickLbl.setPadding(0, dp(6), 0, dp(2));
+        box.addView(quickLbl);
 
         LinearLayout presets = new LinearLayout(this);
         for (String hex : COLOR_PRESETS) {
@@ -9705,7 +10712,7 @@ public final class StremioActivity extends Activity {
         new AlertDialog.Builder(this)
             .setTitle(name + " color")
             .setView(scroll)
-            .setPositiveButton("Use", (d, w) -> target.setText(chosen[0]))
+            .setPositiveButton("Use color", (d, w) -> target.setText(chosen[0]))
             .setNegativeButton("Cancel", null)
             .show();
     }
@@ -18177,23 +19184,52 @@ public final class StremioActivity extends Activity {
         }
     }
 
+    private Typeface applyWeightToTypeface(Typeface base, int weight, boolean bold) {
+        if (base == null) base = Typeface.DEFAULT;
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            int resolved = bold ? Math.min(900, weight + 150) : weight;
+            return Typeface.create(base, resolved, false);
+        }
+        return Typeface.create(base, (bold || weight >= 600) ? Typeface.BOLD : Typeface.NORMAL);
+    }
+
     private Typeface resolveTypeface(boolean bold, boolean isTitleOrCard) {
         String fontStyle = libraryStore != null ? libraryStore.getFontStyle() : "embedded";
         String fontScope = libraryStore != null ? libraryStore.getFontScope() : "app";
-        int style = bold ? Typeface.BOLD : Typeface.NORMAL;
-        if ("system".equals(fontStyle)) {
-            return bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT;
-        }
+        String fontFamily = libraryStore != null ? libraryStore.getFontFamily() : "system";
+        String fontName = libraryStore != null ? libraryStore.getFontName() : "";
+        int fontWeight = libraryStore != null ? Math.max(300, Math.min(700, libraryStore.getFontWeight())) : 500;
         boolean useForView = isTitleOrCard || !"titles".equals(fontScope);
-        if ("embedded".equals(fontStyle) && useForView) {
-            Typeface base = resolveEmbeddedBaseTypeface();
-            if (base != null) {
-                return Typeface.create(base, style);
-            }
+        if (!useForView) {
+            return applyWeightToTypeface(Typeface.DEFAULT, bold ? 700 : 400, bold);
         }
-        return useForView
-            ? Typeface.create("sans-serif-medium", style)
-            : (bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        Typeface base = null;
+        if ("custom".equals(fontFamily) && !fontName.isEmpty()) {
+            String sysName = fontName.startsWith("system:") ? fontName.substring(7).trim() : fontName.trim();
+            if (!sysName.isEmpty()) {
+                try {
+                    base = Typeface.create(sysName, Typeface.NORMAL);
+                } catch (Throwable ignored) {}
+            }
+        } else if ("serif".equals(fontFamily)) {
+            base = Typeface.SERIF;
+        } else if ("rounded".equals(fontFamily)) {
+            base = Typeface.create("sans-serif-rounded", Typeface.NORMAL);
+        } else if ("netflix".equals(fontFamily)) {
+            base = resolveEmbeddedBaseTypeface();
+            if (base == null) base = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        } else if ("geometric".equals(fontFamily)) {
+            base = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        } else {
+            if ("system".equals(fontStyle)) {
+                return applyWeightToTypeface(Typeface.DEFAULT, fontWeight, bold);
+            }
+            if ("embedded".equals(fontStyle)) {
+                base = resolveEmbeddedBaseTypeface();
+            }
+            if (base == null) base = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        }
+        return applyWeightToTypeface(base, fontWeight, bold);
     }
 
     private void applyTypographyToTree(View root) {
@@ -18226,7 +19262,8 @@ public final class StremioActivity extends Activity {
     private TextView label(String text, int sp, boolean bold, int color) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextSize(sp);
+        float scale = libraryStore != null ? Math.max(0.85f, Math.min(1.25f, libraryStore.getFontScale() / 100f)) : 1f;
+        tv.setTextSize(sp * scale);
         tv.setTextColor(color);
         tv.setTypeface(resolveTypeface(bold, false));
         return tv;

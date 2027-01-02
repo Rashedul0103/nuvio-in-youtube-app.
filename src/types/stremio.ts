@@ -184,7 +184,10 @@ export type NavPillStyle = 'glass' | 'accent';
 export type NavTintMode = 'auto' | 'dark';
 export type NavOpacityMode = 'subtle' | 'balanced' | 'solid';
 export type NavLabelMode = 'show' | 'active' | 'hide';
+export type NavBlurStrength = 'light' | 'medium' | 'strong';
+export type NavGlossMode = 'off' | 'soft' | 'strong';
 export type AppFontStyle = 'embedded' | 'geometric' | 'system';
+export type AppFontFamily = 'system' | 'geometric' | 'rounded' | 'serif' | 'netflix' | 'custom';
 export type AppFontScope = 'app' | 'titles';
 export type TrackingAutoSyncFreq = '15m' | '1h' | '6h' | 'daily';
 export type HeroStylePreset =
@@ -219,6 +222,10 @@ export interface NuvioLayoutPrefs {
   customBackground?: string;
   fontStyle?: AppFontStyle;
   fontScope?: AppFontScope;
+  fontFamily?: AppFontFamily;
+  fontName?: string;
+  fontSizeScale?: number;
+  fontWeight?: number;
   posterSize: 'compact' | 'normal';
   posterWidthPreset?: PosterWidthPreset;
   posterRadiusPreset?: PosterRadiusPreset;
@@ -271,6 +278,10 @@ export interface NuvioLayoutPrefs {
   navOpacity?: NavOpacityMode;
   navTranslucent?: boolean;
   navBlur?: boolean;
+  navBlurStrength?: NavBlurStrength;
+  navGloss?: NavGlossMode;
+  navGlow?: boolean;
+  navMotion?: boolean;
   navLabelMode?: NavLabelMode;
   navNarrow?: boolean;
   navAutoHideScroll?: boolean;

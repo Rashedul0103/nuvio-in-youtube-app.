@@ -1,0 +1,3514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Appearance Settings</title>
+<style>
+  /* -------------------------------------------------------------
+     Design System Tokens (shadcn/ui inspired semantic variables)
+     ------------------------------------------------------------- */
+  :root {
+    --font-sans: "Google Sans", "Plus Jakarta Sans", "Segoe UI Variable Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+    /* Workspace Studio Shell (neutral dark slate-olive) */
+    --studio-bg: #0c0e0b;
+    --studio-surface: #131611;
+    --studio-surface-2: #1a1e18;
+    --studio-border: rgba(255, 255, 255, 0.08);
+    --studio-text: #eceee9;
+    --studio-muted: #939b8d;
+    --studio-accent: #82ab4c;
+    --studio-accent-soft: rgba(130, 171, 76, 0.16);
+    --studio-danger: #e26d5c;
+
+    /* Phone Theme Tokens (default: Material You sage/olive from screenshot) */
+    --background: #141712;
+    --foreground: #edf1e8;
+    --card: #1d211a;
+    --card-elevated: #252a21;
+    --card-foreground: #edf1e8;
+    --primary: #749b42;
+    --primary-bright: #90ba58;
+    --primary-foreground: #11180a;
+    --secondary: #2b3126;
+    --secondary-foreground: #d8e0d0;
+    --muted: #20251c;
+    --muted-foreground: #96a08d;
+    --accent: #31382c;
+    --accent-foreground: #edf1e8;
+    --destructive: #d95d4c;
+    --border: rgba(237, 241, 232, 0.09);
+    --border-strong: rgba(237, 241, 232, 0.16);
+    --ring: #90ba58;
+    --radius: 16px;
+    --radius-sm: 10px;
+    --radius-pill: 999px;
+
+    /* Preview Wallpaper Palette */
+    --wp-1: #1c2817;
+    --wp-2: #2d4222;
+    --wp-3: #0f160c;
+    --wp-orb-a: rgba(138, 186, 78, 0.34);
+    --wp-orb-b: rgba(74, 114, 96, 0.28);
+
+    /* Accent glow rgb helper */
+    --primary-rgb: 116, 155, 66;
+    --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* Typography Customization Tokens */
+    --app-font-family: var(--font-sans);
+    --app-font-scale: 1;
+    --app-font-weight: 500;
+    --app-font-weight-bold: 650;
+  }
+
+  /* Theme Presets on Phone */
+  .phone-frame[data-theme="dark"] {
+    --background: #121214;
+    --foreground: #f2f2f5;
+    --card: #1b1b1f;
+    --card-elevated: #242429;
+    --card-foreground: #f2f2f5;
+    --primary: #5e84d6;
+    --primary-bright: #7fa2f0;
+    --primary-foreground: #091224;
+    --secondary: #27272e;
+    --secondary-foreground: #d9dae3;
+    --muted: #1f1f24;
+    --muted-foreground: #9798a3;
+    --accent: #2e2e36;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --wp-1: #181a22;
+    --wp-2: #262c3d;
+    --wp-3: #0f1014;
+    --wp-orb-a: rgba(94, 132, 214, 0.32);
+    --wp-orb-b: rgba(88, 101, 152, 0.28);
+    --primary-rgb: 94, 132, 214;
+  }
+
+  .phone-frame[data-theme="amoled"] {
+    --background: #000000;
+    --foreground: #f4f4f6;
+    --card: #0c0c0e;
+    --card-elevated: #151518;
+    --card-foreground: #f4f4f6;
+    --primary: #7ca34a;
+    --primary-bright: #9cc665;
+    --primary-foreground: #0a1204;
+    --secondary: #18181c;
+    --secondary-foreground: #d4d4dc;
+    --muted: #111114;
+    --muted-foreground: #8a8a94;
+    --accent: #1e1e24;
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --wp-1: #040405;
+    --wp-2: #12180e;
+    --wp-3: #000000;
+    --wp-orb-a: rgba(124, 163, 74, 0.26);
+    --wp-orb-b: rgba(56, 78, 42, 0.24);
+    --primary-rgb: 124, 163, 74;
+  }
+
+  .phone-frame[data-theme="light"] {
+    --background: #f4f5f0;
+    --foreground: #191d16;
+    --card: #ffffff;
+    --card-elevated: #f0f2ec;
+    --card-foreground: #191d16;
+    --primary: #5b7e30;
+    --primary-bright: #6f963d;
+    --primary-foreground: #ffffff;
+    --secondary: #e7ebe0;
+    --secondary-foreground: #2e3627;
+    --muted: #ecefe6;
+    --muted-foreground: #5e6656;
+    --accent: #dfe5d6;
+    --destructive: #c43f32;
+    --border: rgba(25, 29, 22, 0.09);
+    --border-strong: rgba(25, 29, 22, 0.16);
+    --wp-1: #e4ebda;
+    --wp-2: #cfd9c2;
+    --wp-3: #f2f5ee;
+    --wp-orb-a: rgba(107, 148, 56, 0.28);
+    --wp-orb-b: rgba(88, 134, 110, 0.22);
+    --primary-rgb: 91, 126, 48;
+  }
+
+  .phone-frame[data-theme="auto"] {
+    --background: #171915;
+    --foreground: #eff1ec;
+    --card: #21241e;
+    --card-elevated: #2a2e26;
+    --card-foreground: #eff1ec;
+    --primary: #6c9684;
+    --primary-bright: #88b8a3;
+    --primary-foreground: #091812;
+    --secondary: #2c3129;
+    --secondary-foreground: #d9e0d6;
+    --muted: #22261f;
+    --muted-foreground: #969e92;
+    --accent: #32382f;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --wp-1: #1a2420;
+    --wp-2: #243832;
+    --wp-3: #101513;
+    --wp-orb-a: rgba(108, 150, 132, 0.34);
+    --wp-orb-b: rgba(116, 155, 66, 0.22);
+    --primary-rgb: 108, 150, 132;
+  }
+
+  /* -------------------------------------------------------------
+     Base Reset & Studio Layout
+     ------------------------------------------------------------- */
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--studio-bg);
+    color: var(--studio-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 65% 45% at 20% 0%, rgba(116, 155, 66, 0.11), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 90% 100%, rgba(67, 108, 86, 0.09), transparent 65%);
+  }
+
+  button, input { font-family: inherit; }
+
+  .studio-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 24px;
+    background: rgba(12, 14, 11, 0.82);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--studio-border);
+  }
+
+  .studio-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: linear-gradient(145deg, #88b550, #4d6b28);
+    display: grid;
+    place-items: center;
+    color: #0e1408;
+    box-shadow: 0 2px 10px rgba(130, 171, 76, 0.3);
+    flex-shrink: 0;
+  }
+
+  .brand-title {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    color: var(--studio-text);
+    white-space: nowrap;
+  }
+
+  .brand-sub {
+    font-size: 11.5px;
+    color: var(--studio-muted);
+    white-space: nowrap;
+  }
+
+  .mode-switcher {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--studio-surface-2);
+    border: 1px solid var(--studio-border);
+    gap: 2px;
+  }
+
+  .mode-btn {
+    border: 0;
+    background: transparent;
+    color: var(--studio-muted);
+    font-size: 12.5px;
+    font-weight: 550;
+    padding: 6px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.2s var(--motion-ease);
+    white-space: nowrap;
+  }
+
+  .mode-btn:hover { color: var(--studio-text); }
+  .mode-btn.active {
+    background: var(--studio-accent);
+    color: #0e1408;
+    font-weight: 650;
+  }
+
+  .studio-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chip-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--studio-border);
+    background: var(--studio-surface-2);
+    color: var(--studio-text);
+    font-size: 12px;
+    font-weight: 550;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease;
+  }
+
+  .chip-btn:hover {
+    background: #232820;
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  /* Main Asymmetric Workspace */
+  .studio-main {
+    max-width: 1260px;
+    margin: 0 auto;
+    padding: 28px 24px 48px;
+  }
+
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: minmax(340px, 412px) minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+  }
+
+  .workspace-grid.compare-mode {
+    grid-template-columns: 1fr 1fr;
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+
+  /* -------------------------------------------------------------
+     Android Device Frame
+     ------------------------------------------------------------- */
+  .device-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .device-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--studio-muted);
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--studio-accent);
+    box-shadow: 0 0 8px rgba(130, 171, 76, 0.8);
+  }
+
+  .status-dot.old {
+    background: #8a8e85;
+    box-shadow: none;
+  }
+
+  .phone-shell {
+    width: 100%;
+    max-width: 400px;
+    border-radius: 44px;
+    padding: 10px;
+    background: linear-gradient(155deg, #2d302a 0%, #161814 55%, #232620 100%);
+    box-shadow:
+      0 30px 70px -20px rgba(0, 0, 0, 0.78),
+      0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+  }
+
+  .phone-frame {
+    position: relative;
+    width: 100%;
+    height: 810px;
+    border-radius: 35px;
+    overflow: hidden;
+    background: var(--background);
+    color: var(--foreground);
+    display: flex;
+    flex-direction: column;
+    font-family: var(--app-font-family);
+    transition: background 0.28s var(--motion-ease), color 0.28s var(--motion-ease);
+  }
+
+  .phone-frame .app-title {
+    font-size: calc(19px * var(--app-font-scale));
+    font-weight: var(--app-font-weight-bold);
+  }
+  .phone-frame .ctrl-title {
+    font-size: calc(13px * var(--app-font-scale));
+    font-weight: var(--app-font-weight-bold);
+  }
+  .phone-frame .ctrl-sub,
+  .phone-frame .theme-desc {
+    font-size: calc(11px * var(--app-font-scale));
+    font-weight: var(--app-font-weight);
+  }
+  .phone-frame .poster-title {
+    font-size: calc(9.5px * var(--app-font-scale));
+    font-weight: var(--app-font-weight-bold);
+  }
+  .phone-frame .poster-year {
+    font-size: calc(8.5px * var(--app-font-scale));
+    font-weight: var(--app-font-weight);
+  }
+  .phone-frame .dock-tab {
+    font-size: calc(10.5px * var(--app-font-scale));
+    font-weight: var(--app-font-weight-bold);
+  }
+
+  /* Android Status Bar */
+  .android-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 22px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--foreground);
+    opacity: 0.9;
+    flex-shrink: 0;
+  }
+
+  .status-camera {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 10px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #080908;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  /* App Top Bar */
+  .app-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px 10px;
+    flex-shrink: 0;
+  }
+
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 0;
+    background: transparent;
+    color: var(--foreground);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+
+  .icon-btn:hover { background: var(--accent); }
+  .icon-btn:active { transform: scale(0.92); }
+
+  .app-title {
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    margin: 0;
+  }
+
+  .topbar-reset {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+
+  .topbar-reset:hover {
+    color: var(--foreground);
+    border-color: var(--border-strong);
+  }
+
+  /* -------------------------------------------------------------
+     Live Interactive Preview Canvas (Hero UX Upgrade!)
+     ------------------------------------------------------------- */
+  .preview-wrapper {
+    padding: 0 14px 12px;
+    flex-shrink: 0;
+  }
+
+  .preview-card {
+    position: relative;
+    height: 204px;
+    border-radius: 22px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    background:
+      radial-gradient(circle at 18% 22%, var(--wp-orb-a), transparent 55%),
+      radial-gradient(circle at 86% 78%, var(--wp-orb-b), transparent 55%),
+      linear-gradient(155deg, var(--wp-2) 0%, var(--wp-1) 48%, var(--wp-3) 100%);
+    box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.45);
+    transition: height 0.28s var(--motion-ease), background 0.3s ease;
+  }
+
+  .preview-card.collapsed { height: 78px; }
+  .preview-card.collapsed .poster-shelf { opacity: 0; pointer-events: none; transform: translateY(-10px); }
+
+  .preview-toolbar {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px 4px;
+  }
+
+  .preview-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(15, 18, 13, 0.52);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #eef2e9;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .preview-mini-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .preview-mini-btn {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(15, 18, 13, 0.5);
+    backdrop-filter: blur(8px);
+    color: #eef2e9;
+    font-size: 10px;
+    font-weight: 550;
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .preview-mini-btn:hover { background: rgba(15, 18, 13, 0.78); }
+
+  /* Poster Shelf inside Live Preview */
+  .poster-shelf {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding: 4px 12px 12px;
+    transition: all 0.25s var(--motion-ease);
+  }
+
+  .poster-shelf.compact {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .poster-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .poster-art {
+    position: relative;
+    aspect-ratio: 2 / 2.55;
+    border-radius: 9px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  }
+
+  .poster-art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(255,255,255,0.12) 0%, transparent 45%, rgba(0,0,0,0.45) 100%);
+  }
+
+  .poster-art.p1 { background: linear-gradient(160deg, #e07a5f 0%, #7d382b 58%, #221417 100%); }
+  .poster-art.p2 { background: linear-gradient(160deg, #4b8f8c 0%, #244b57 58%, #101d24 100%); }
+  .poster-art.p3 { background: linear-gradient(160deg, #c9a24b 0%, #6b5322 58%, #1f190e 100%); }
+  .poster-art.p4 { background: linear-gradient(160deg, #6b7fd7 0%, #313b73 58%, #13162b 100%); }
+
+  .poster-motif {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+  }
+
+  .poster-circle {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.22);
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    backdrop-filter: blur(2px);
+  }
+
+  .poster-diamond {
+    width: 26px;
+    height: 26px;
+    transform: rotate(45deg);
+    background: rgba(255, 255, 255, 0.2);
+    border: 1.5px solid rgba(255, 255, 255, 0.42);
+  }
+
+  .poster-bar {
+    width: 38px;
+    height: 12px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.24);
+    border: 1.5px solid rgba(255, 255, 255, 0.4);
+  }
+
+  .poster-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 0 1px;
+  }
+
+  .poster-title {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .phone-frame[data-theme="light"] .poster-title { color: #191d16; }
+
+  .poster-year {
+    font-size: 8.5px;
+    color: var(--foreground);
+    opacity: 0.68;
+  }
+
+  .phone-frame[data-theme="light"] .poster-year { color: #2b3225; }
+
+  .poster-shelf:not(.compact) .poster-item:nth-child(4) { display: none; }
+
+  /* Floating Live Navigation Dock inside Preview */
+  .dock-anchor {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 11px;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 12px;
+    transition: transform 0.34s var(--motion-ease), opacity 0.26s ease;
+  }
+
+  .dock-anchor.autohidden {
+    transform: translateY(72px);
+    opacity: 0;
+  }
+
+  .dock-bar {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 5px;
+    border-radius: 999px;
+    max-width: 100%;
+    overflow: hidden;
+    transition: all 0.26s var(--motion-ease);
+  }
+
+  .dock-bar.narrow { padding: 3px 4px; gap: 1px; }
+
+  /* Gloss overlay */
+  .dock-bar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255,255,255, var(--gloss-alpha, 0.24)) 0%, rgba(255,255,255,0.02) 48%, rgba(255,255,255,0.06) 100%);
+    opacity: var(--gloss-opacity, 1);
+    transition: opacity 0.2s ease;
+  }
+
+  .dock-tab {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    color: var(--dock-icon, rgba(242, 245, 238, 0.78));
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.22s var(--motion-ease);
+  }
+
+  .dock-bar.narrow .dock-tab { padding: 5px 9px; font-size: 10px; }
+
+  .dock-tab svg { width: 15px; height: 15px; flex-shrink: 0; }
+  .dock-bar.narrow .dock-tab svg { width: 14px; height: 14px; }
+
+  .dock-tab.shrink-on-tap:active { transform: scale(0.88); }
+
+  .dock-tab.active {
+    color: var(--dock-active-fg, #ffffff);
+  }
+
+  .dock-tab.active.pill-glass {
+    background: rgba(255, 255, 255, 0.2);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      var(--active-glow, 0 0 0 transparent);
+  }
+
+  .dock-tab.active.pill-accent {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: var(--active-glow, 0 0 0 transparent);
+  }
+
+  .dock-search-fab {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 0;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    color: var(--dock-icon, #eef2e9);
+    flex-shrink: 0;
+    overflow: hidden;
+    transition: all 0.22s var(--motion-ease);
+  }
+
+  .dock-search-fab.narrow { width: 34px; height: 34px; }
+  .dock-search-fab.shrink-on-tap:active { transform: scale(0.88); }
+
+  .dock-search-fab::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255,255,255, var(--gloss-alpha, 0.24)) 0%, transparent 55%);
+    opacity: var(--gloss-opacity, 1);
+  }
+
+  .dock-search-fab.hidden, .dock-tab.hidden { display: none; }
+
+  /* -------------------------------------------------------------
+     Segmented Tabs inside Phone (Eliminates 16-item scroll wall!)
+     ------------------------------------------------------------- */
+  .phone-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    margin: 0 14px 10px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .phone-tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 8px 6px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.2s var(--motion-ease);
+    white-space: nowrap;
+  }
+
+  .phone-tab:hover { color: var(--foreground); }
+  .phone-tab.active {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: 0 2px 8px rgba(var(--primary-rgb), 0.32);
+  }
+
+  /* Scrollable Controls Body */
+  .phone-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 14px 20px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent) transparent;
+  }
+
+  .phone-scroll::-webkit-scrollbar { width: 4px; }
+  .phone-scroll::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 99px; }
+
+  .tab-panel {
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    animation: panelIn 0.22s var(--motion-ease);
+  }
+
+  .tab-panel.active { display: flex; }
+
+  @keyframes panelIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Control Cards */
+  .ctrl-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .ctrl-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .ctrl-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  .ctrl-helper-pill {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--primary-bright);
+    background: rgba(var(--primary-rgb), 0.14);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  /* Visual Theme Swatch Grid */
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .theme-swatch {
+    position: relative;
+    border: 1.5px solid var(--border);
+    background: var(--muted);
+    color: var(--foreground);
+    border-radius: 14px;
+    padding: 8px 6px 7px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.18s var(--motion-ease);
+  }
+
+  .theme-swatch:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .theme-swatch.active {
+    border-color: var(--primary-bright);
+    background: rgba(var(--primary-rgb), 0.16);
+    box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.18);
+  }
+
+  .swatch-preview {
+    width: 100%;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 4px;
+  }
+
+  .swatch-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+  }
+
+  .swatch-name {
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .theme-desc {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--muted-foreground);
+    margin: 0;
+  }
+
+  .custom-color-row {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    gap: 10px;
+  }
+
+  .custom-color-row.show { display: flex; }
+
+  .accent-dots {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .accent-dot-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: transform 0.15s ease;
+  }
+
+  .accent-dot-btn:hover { transform: scale(1.12); }
+  .accent-dot-btn.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.25); }
+
+  /* Custom Theme Color Editor — Redesigned to match Appearance UI system */
+  .custom-color-panel {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .custom-color-panel.show { display: flex; }
+
+  .cc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .cc-tile {
+    background: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.16s ease;
+  }
+  .cc-tile:hover { border-color: var(--border-strong); }
+
+  .cc-tile-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .cc-swatch-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.28), 0 4px 10px rgba(0, 0, 0, 0.3);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.15s var(--motion-ease), box-shadow 0.15s ease;
+  }
+  .cc-swatch-btn:hover { transform: scale(1.1); }
+
+  .cc-tile-meta { display: flex; flex-direction: column; min-width: 0; }
+  .cc-label {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--foreground);
+    line-height: 1.15;
+  }
+  .cc-role {
+    font-size: 9.5px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+  }
+
+  .cc-hex-input {
+    width: 100%;
+    border: 1px solid var(--border-strong);
+    background: var(--card);
+    color: var(--foreground);
+    border-radius: 10px;
+    padding: 6px 9px;
+    font-size: 11.5px;
+    font-family: var(--font-mono);
+    font-weight: 650;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.15s ease;
+  }
+  .cc-hex-input:focus { border-color: var(--primary-bright); }
+
+  .cc-derived-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 6px 10px;
+  }
+  .cc-derived-label {
+    font-size: 10px;
+    color: var(--muted-foreground);
+    font-weight: 550;
+  }
+  .cc-derived-chips {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .cc-mini-chip {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+
+  .cc-apply-btn {
+    width: 100%;
+    border: 0;
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    transition: filter 0.16s ease, transform 0.12s ease;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  }
+  .cc-apply-btn:hover { filter: brightness(1.08); }
+  .cc-apply-btn:active { transform: scale(0.985); }
+
+  /* Color Picker Modal — Redesigned to match Appearance UI system */
+  .cp-modal-box {
+    width: 100%;
+    background: var(--card-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 24px;
+    padding: 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    color: var(--foreground);
+  }
+  .cp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .cp-title {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+  .cp-close-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 15px;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .cp-close-btn:hover { color: var(--foreground); border-color: var(--border-strong); }
+
+  .cp-hex-banner {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--muted);
+    border: 1px solid var(--border-strong);
+    border-radius: 13px;
+    padding: 7px 10px;
+  }
+  .cp-live-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.28);
+    flex-shrink: 0;
+  }
+  .cp-hex-input {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    outline: none;
+  }
+
+  .cp-sv-box {
+    position: relative;
+    width: 100%;
+    height: 152px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+    cursor: crosshair;
+    touch-action: none;
+  }
+  .cp-sv-thumb {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2.5px solid #fff;
+    box-shadow: 0 0 0 1.5px rgba(0,0,0,0.55), 0 2px 6px rgba(0,0,0,0.4);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .cp-hue-bar {
+    position: relative;
+    width: 100%;
+    height: 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.12);
+    cursor: pointer;
+    touch-action: none;
+    background: linear-gradient(90deg, #ff2a2a 0%, #ffd60a 17%, #30d158 33%, #32ade6 50%, #3b5bdb 67%, #bf5af2 83%, #ff2a2a 100%);
+  }
+  .cp-hue-thumb {
+    position: absolute;
+    top: 50%;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2.5px solid #fff;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.65);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+
+  .cp-swatch-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: -5px;
+  }
+  .cp-swatches {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 5px;
+  }
+  .cp-preset-dot {
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.28);
+    cursor: pointer;
+    justify-self: center;
+    padding: 0;
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+  }
+  .cp-preset-dot:hover { transform: scale(1.1); }
+  .cp-preset-dot.active {
+    border-color: #fff;
+    box-shadow: 0 0 0 2px var(--primary-bright);
+  }
+
+  .cp-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding-top: 2px;
+  }
+  .cp-pill-btn {
+    border-radius: 999px;
+    padding: 9px 14px;
+    font-size: 12.5px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: filter 0.15s ease, background 0.15s ease;
+  }
+  .cp-pill-btn.ghost {
+    border: 1px solid var(--border-strong);
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .cp-pill-btn.ghost:hover { background: var(--accent); }
+  .cp-pill-btn.primary {
+    border: 0;
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .cp-pill-btn.primary:hover { filter: brightness(1.08); }
+
+  /* Quick Look Presets */
+  .preset-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .preset-btn {
+    border: 1px solid var(--border);
+    background: var(--muted);
+    color: var(--secondary-foreground);
+    border-radius: 11px;
+    padding: 8px 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    text-align: center;
+  }
+
+  .preset-btn:hover { border-color: var(--border-strong); color: var(--foreground); }
+  .preset-btn.active {
+    background: rgba(var(--primary-rgb), 0.18);
+    border-color: var(--primary-bright);
+    color: var(--foreground);
+  }
+
+  /* Segmented Control (Toggle Group) */
+  .seg-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .seg-label-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .ctrl-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .ctrl-sub {
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--muted-foreground);
+    margin: 2px 0 0;
+  }
+
+  .seg-group {
+    display: grid;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--muted);
+    border: 1px solid var(--border);
+  }
+
+  .seg-group.cols-2 { grid-template-columns: repeat(2, 1fr); }
+  .seg-group.cols-3 { grid-template-columns: repeat(3, 1fr); }
+
+  .seg-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 7px 6px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.18s var(--motion-ease);
+  }
+
+  .seg-btn:hover { color: var(--foreground); }
+  .seg-btn.active {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: 0 1px 6px rgba(var(--primary-rgb), 0.35);
+  }
+
+  /* Toggle Row & Nested Dependency Container */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .toggle-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 0 -2px;
+  }
+
+  .nested-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 10px 0 2px 12px;
+    border-left: 2px solid rgba(var(--primary-rgb), 0.36);
+    margin-left: 2px;
+    transition: opacity 0.22s ease, border-color 0.22s ease;
+  }
+
+  .nested-group.disabled {
+    opacity: 0.38;
+    pointer-events: none;
+    border-left-color: var(--border);
+  }
+
+  .dep-note {
+    display: none;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    background: var(--muted);
+    padding: 6px 10px;
+    border-radius: 9px;
+    border: 1px dashed var(--border-strong);
+  }
+
+  .dep-note.show { display: block; }
+
+  /* shadcn-inspired Switch */
+  .switch {
+    position: relative;
+    width: 44px;
+    height: 25px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background 0.2s var(--motion-ease), border-color 0.2s ease;
+  }
+
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: #c8cec2;
+    transition: transform 0.22s var(--motion-ease), background 0.2s ease;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+  }
+
+  .switch[aria-checked="true"] {
+    background: var(--primary);
+    border-color: var(--primary-bright);
+  }
+
+  .switch[aria-checked="true"]::after {
+    transform: translateX(19px);
+    background: #ffffff;
+  }
+
+  .switch:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  /* Locked badge for Home & Settings */
+  .locked-pill {
+    font-size: 10px;
+    font-weight: 650;
+    color: var(--muted-foreground);
+    background: var(--muted);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  /* Typography Controls */
+  .font-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+
+  .font-card {
+    border: 1.5px solid var(--border);
+    background: var(--muted);
+    color: var(--foreground);
+    border-radius: 13px;
+    padding: 9px 6px 8px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    transition: all 0.16s var(--motion-ease);
+  }
+
+  .font-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .font-card.active {
+    border-color: var(--primary-bright);
+    background: rgba(var(--primary-rgb), 0.16);
+    box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.18);
+  }
+
+  .font-glyph {
+    font-size: 18px;
+    line-height: 1.1;
+    font-weight: 600;
+  }
+
+  .font-card-name {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+  .font-card.active .font-card-name { color: var(--foreground); }
+
+  .custom-font-box {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
+  }
+  .custom-font-box.show { display: flex; }
+
+  .font-input-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .font-text-input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--border-strong);
+    background: var(--muted);
+    color: var(--foreground);
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 12px;
+    outline: none;
+  }
+  .font-text-input:focus {
+    border-color: var(--primary-bright);
+  }
+
+  .font-upload-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    border: 1px dashed var(--border-strong);
+    background: var(--muted);
+    color: var(--secondary-foreground);
+    border-radius: 11px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease;
+  }
+  .font-upload-btn:hover {
+    border-color: var(--primary-bright);
+    background: rgba(var(--primary-rgb), 0.1);
+  }
+
+  .font-file-badge {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--primary-bright);
+    background: rgba(var(--primary-rgb), 0.12);
+    padding: 5px 9px;
+    border-radius: 8px;
+  }
+  .font-file-badge.show { display: flex; }
+
+  .slider-block {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .slider-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .slider-value {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--primary-bright);
+    background: rgba(var(--primary-rgb), 0.14);
+    padding: 2px 7px;
+    border-radius: 7px;
+  }
+
+  .range-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .range-edge {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    user-select: none;
+  }
+
+  .app-range {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--secondary);
+    outline: none;
+    cursor: pointer;
+  }
+
+  .app-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--primary-bright);
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+  }
+
+  .app-range::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--primary-bright);
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+  }
+
+  .specimen-card {
+    background: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .specimen-sample {
+    font-family: var(--app-font-family);
+    font-size: calc(15px * var(--app-font-scale));
+    font-weight: var(--app-font-weight-bold);
+    letter-spacing: -0.015em;
+    color: var(--foreground);
+    line-height: 1.25;
+  }
+
+  .specimen-body {
+    font-family: var(--app-font-family);
+    font-size: calc(11.5px * var(--app-font-scale));
+    font-weight: var(--app-font-weight);
+    color: var(--muted-foreground);
+    line-height: 1.4;
+  }
+
+  .inline-reset-link {
+    border: 0;
+    background: transparent;
+    color: var(--primary-bright);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+  }
+  .inline-reset-link:hover { text-decoration: underline; }
+
+  /* Reset Card */
+  .reset-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    border: 1px solid rgba(217, 93, 76, 0.28);
+    background: rgba(217, 93, 76, 0.08);
+    color: var(--foreground);
+    border-radius: 14px;
+    padding: 11px 13px;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.16s ease, border-color 0.16s ease;
+  }
+
+  .reset-btn:hover {
+    background: rgba(217, 93, 76, 0.15);
+    border-color: rgba(217, 93, 76, 0.48);
+  }
+
+  .reset-btn .ctrl-title { color: #f08a7c; }
+  .phone-frame[data-theme="light"] .reset-btn .ctrl-title { color: #b53226; }
+
+  /* -------------------------------------------------------------
+     In-Phone Confirmation Dialog & Undo Toast
+     ------------------------------------------------------------- */
+  .phone-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(0, 0, 0, 0.58);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .phone-modal-backdrop.show { display: flex; }
+
+  .phone-modal {
+    width: 100%;
+    background: var(--card-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 22px;
+    padding: 18px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  }
+
+  .phone-modal h4 {
+    margin: 0 0 6px;
+    font-size: 15.5px;
+    font-weight: 650;
+  }
+
+  .phone-modal p {
+    margin: 0 0 16px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
+
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .btn-ghost {
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .btn-danger {
+    border: 0;
+    background: var(--destructive);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .phone-toast {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 18px;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #1a1f16;
+    color: #eef2e9;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    padding: 10px 14px;
+    border-radius: 14px;
+    font-size: 12px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
+    transform: translateY(90px);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.25s var(--motion-ease);
+  }
+
+  .phone-toast.show {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .toast-undo {
+    border: 0;
+    background: rgba(144, 186, 88, 0.2);
+    color: #a9d66f;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  /* -------------------------------------------------------------
+     Right-Hand UX Critique & Improvements Panel
+     ------------------------------------------------------------- */
+  .notes-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-top: 26px;
+  }
+
+  .notes-hero h1 {
+    margin: 0 0 8px;
+    font-size: 28px;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    font-weight: 700;
+  }
+
+  .notes-hero p {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.55;
+    color: var(--studio-muted);
+    max-width: 58ch;
+  }
+
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .kpi-card {
+    background: var(--studio-surface);
+    border: 1px solid var(--studio-border);
+    border-radius: 16px;
+    padding: 14px 16px;
+  }
+
+  .kpi-val {
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--studio-text);
+  }
+
+  .kpi-val span { color: var(--studio-accent); }
+
+  .kpi-label {
+    font-size: 12px;
+    color: var(--studio-muted);
+    margin-top: 3px;
+  }
+
+  .changes-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .change-card {
+    background: var(--studio-surface);
+    border: 1px solid var(--studio-border);
+    border-radius: 16px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: border-color 0.2s ease, background 0.2s ease;
+    cursor: pointer;
+  }
+
+  .change-card:hover {
+    border-color: rgba(130, 171, 76, 0.35);
+    background: var(--studio-surface-2);
+  }
+
+  .change-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .change-num {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--studio-accent);
+    background: var(--studio-accent-soft);
+    padding: 2px 7px;
+    border-radius: 6px;
+  }
+
+  .change-jump {
+    font-size: 11px;
+    color: var(--studio-muted);
+  }
+
+  .change-card h3 {
+    margin: 2px 0 0;
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  .change-card p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: var(--studio-muted);
+  }
+
+  .token-summary {
+    background: var(--studio-surface);
+    border: 1px solid var(--studio-border);
+    border-radius: 16px;
+    padding: 14px 16px;
+  }
+
+  .token-summary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .token-summary-head span {
+    font-size: 11.5px;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--studio-muted);
+  }
+
+  .live-config-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .cfg-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 4px 9px;
+    border-radius: 8px;
+    background: var(--studio-surface-2);
+    border: 1px solid var(--studio-border);
+    color: var(--studio-text);
+  }
+
+  .cfg-pill strong { color: var(--studio-accent); font-weight: 600; }
+
+  /* -------------------------------------------------------------
+     Before Wireframe Mock (for Side-by-Side Compare View)
+     ------------------------------------------------------------- */
+  .before-phone {
+    background: #1a1c17;
+    color: #e4e7e0;
+  }
+
+  .before-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 14px 20px;
+    scrollbar-width: thin;
+  }
+
+  .before-section-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #d6dad0;
+    margin: 6px 2px 8px;
+  }
+
+  .before-card {
+    background: #252822;
+    border-radius: 18px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .before-item-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .before-pill-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+
+  .before-pill-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+
+  .before-pill {
+    font-size: 11px;
+    text-align: center;
+    padding: 6px 4px;
+    border-radius: 999px;
+    background: #3a3e36;
+    color: #d2d6cd;
+  }
+
+  .before-pill.on {
+    background: #67873a;
+    color: #eef3e8;
+    font-weight: 600;
+  }
+
+  .before-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .before-row small {
+    display: block;
+    font-size: 10px;
+    color: #9ba096;
+    margin-top: 2px;
+  }
+
+  .before-toggle {
+    width: 34px;
+    height: 19px;
+    border-radius: 999px;
+    background: #484d43;
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .before-toggle::after {
+    content: "";
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #d5d8d0;
+    top: 3px;
+    left: 3px;
+  }
+
+  .before-toggle.on { background: #67873a; }
+  .before-toggle.on::after { left: 18px; background: #fff; }
+
+  .before-callout {
+    margin: 0 14px 8px;
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: rgba(226, 109, 92, 0.14);
+    border: 1px solid rgba(226, 109, 92, 0.35);
+    font-size: 11px;
+    color: #f3b3a8;
+    flex-shrink: 0;
+  }
+
+  .hidden { display: none !important; }
+
+  /* -------------------------------------------------------------
+     Responsive
+     ------------------------------------------------------------- */
+  @media (max-width: 960px) {
+    .workspace-grid,
+    .workspace-grid.compare-mode {
+      grid-template-columns: 1fr;
+    }
+    .notes-panel { padding-top: 8px; }
+    .studio-header { flex-wrap: wrap; padding: 12px 16px; }
+    .studio-main { padding: 20px 14px 40px; }
+    .changes-list { grid-template-columns: 1fr; }
+    .kpi-strip { grid-template-columns: repeat(3, 1fr); }
+    .brand-sub { display: none; }
+  }
+
+  /* Standalone After-Only Layout */
+  .studio-main {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+  .workspace-grid {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+  }
+  .device-stage {
+    width: 100%;
+    max-width: 400px;
+  }
+  @media (max-width: 460px) {
+    .studio-main {
+      padding: 0;
+      align-items: stretch;
+    }
+    .device-stage {
+      max-width: 100%;
+    }
+    .phone-shell {
+      max-width: 100%;
+      border-radius: 0;
+      padding: 0;
+      background: none;
+      box-shadow: none;
+    }
+    .phone-frame {
+      height: 100dvh;
+      border-radius: 0;
+    }
+    .status-camera {
+      display: none;
+    }
+  }
+</style>
+</head>
+<body>
+<!--
+=============================================================================
+DEVELOPER IMPLEMENTATION GUIDE — "Appearance" Settings Screen
+=============================================================================
+Structure:
+  - Sticky Live Preview Card (top): Mini poster shelf + floating frosted dock
+    + detached Search circle. Reacts instantly to every control below. Includes
+    "Simulate scroll" (tests auto-hide on scroll) and "Hide/Show" collapse.
+  - 4 Focused Tabs:
+      1. Theme  (6 theme modes + Custom Accent & Background hex/HSV picker)
+      2. Type   (Font family presets incl. Netflix/Custom upload, size, weight)
+      3. Glass  (One-tap presets, Translucent/Blur/Gloss nested dependencies)
+      4. Tabs   (Positive "Show..." toggles, labels, height, auto-hide, Reset)
+Persistence:
+  - Save all values via DataStore / SharedPreferences.
+  - Custom theme shades (card, elevated, muted, border, text) MUST be derived
+    automatically from the chosen background luminance so contrast stays readable.
+=============================================================================
+-->
+
+  <main class="studio-main">
+    <div class="workspace-grid" id="workspaceGrid">
+
+      <!-- AFTER / REDESIGNED INTERACTIVE PHONE -->
+      <section class="device-stage" id="afterStage" aria-label="Redesigned Appearance screen">
+        <div class="phone-shell">
+          <div class="phone-frame" id="phoneFrame" data-theme="material">
+            <div class="status-camera"></div>
+
+            <!-- Status Bar -->
+            <div class="android-status">
+              <span>3:31</span>
+              <div class="status-icons">
+                <svg width="13" height="11" viewBox="0 0 16 12" fill="currentColor"><path d="M8 9.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm-3.6-2a5.5 5.5 0 0 1 7.2 0l-1.3 1.4a3.6 3.6 0 0 0-4.6 0L4.4 7.5zM1.6 4.7a9.5 9.5 0 0 1 12.8 0l-1.3 1.4a7.6 7.6 0 0 0-10.2 0L1.6 4.7z"/></svg>
+                <span style="font-variant-numeric: tabular-nums;">61%</span>
+              </div>
+            </div>
+
+            <!-- App Bar -->
+            <div class="app-topbar">
+              <div class="topbar-left">
+                <button class="icon-btn" aria-label="Back" id="backDemoBtn">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                </button>
+                <h2 class="app-title">Appearance</h2>
+              </div>
+              <button class="topbar-reset" id="openResetTop" title="Reset Navigation Bar">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                Reset
+              </button>
+            </div>
+
+            <!--
+            DEV NOTE: STICKY LIVE PREVIEW
+            - Always stays visible above the 4 tabs so users see real-time changes
+              to Theme, Poster size/titles/year, Glass tint/frost/blur/gloss, Motion,
+              and Visible dock tabs.
+            - "Simulate scroll" previews the auto-hide on scroll slide animation.
+            - "Hide/Show" collapses the shelf to give extra room on small screens.
+            -->
+            <div class="preview-wrapper">
+              <div class="preview-card" id="previewCard">
+                <div class="preview-toolbar">
+                  <span class="preview-badge">
+                    <span class="status-dot" style="width:5px;height:5px;"></span>
+                    Live Preview
+                  </span>
+                  <div class="preview-mini-actions">
+                    <button class="preview-mini-btn" id="scrollSimBtn" title="Test auto-hide on scroll">Simulate scroll</button>
+                    <button class="preview-mini-btn" id="collapsePreviewBtn" title="Collapse or expand preview">Hide</button>
+                  </div>
+                </div>
+
+                <!-- Mini Poster Shelf -->
+                <div class="poster-shelf" id="posterShelf">
+                  <div class="poster-item">
+                    <div class="poster-art p1"><div class="poster-motif"><div class="poster-circle"></div></div></div>
+                    <div class="poster-meta">
+                      <span class="poster-title">Solstice Drift</span>
+                      <span class="poster-year">2026</span>
+                    </div>
+                  </div>
+                  <div class="poster-item">
+                    <div class="poster-art p2"><div class="poster-motif"><div class="poster-diamond"></div></div></div>
+                    <div class="poster-meta">
+                      <span class="poster-title">Glass Harbor</span>
+                      <span class="poster-year">2025</span>
+                    </div>
+                  </div>
+                  <div class="poster-item">
+                    <div class="poster-art p3"><div class="poster-motif"><div class="poster-bar"></div></div></div>
+                    <div class="poster-meta">
+                      <span class="poster-title">Amber Station</span>
+                      <span class="poster-year">2026</span>
+                    </div>
+                  </div>
+                  <div class="poster-item">
+                    <div class="poster-art p4"><div class="poster-motif"><div class="poster-circle"></div></div></div>
+                    <div class="poster-meta">
+                      <span class="poster-title">Night Signal</span>
+                      <span class="poster-year">2024</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Live Floating Navigation Dock -->
+                <div class="dock-anchor" id="dockAnchor">
+                  <nav class="dock-bar" id="dockBar" aria-label="Preview navigation bar">
+                    <button class="dock-tab active pill-glass shrink-on-tap" data-dock="home" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+                      <span class="dock-tab-label">Home</span>
+                    </button>
+                    <button class="dock-tab pill-glass shrink-on-tap" data-dock="library" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                      <span class="dock-tab-label">Library</span>
+                    </button>
+                    <button class="dock-tab pill-glass shrink-on-tap hidden" data-dock="telegram" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                      <span class="dock-tab-label">Telegram</span>
+                    </button>
+                    <button class="dock-tab pill-glass shrink-on-tap" data-dock="settings" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+                      <span class="dock-tab-label">Settings</span>
+                    </button>
+                  </nav>
+
+                  <button class="dock-search-fab shrink-on-tap" id="dockSearchFab" aria-label="Search preview">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4 Focused Tabs -->
+            <div class="phone-tabs" role="tablist" aria-label="Appearance categories">
+              <button class="phone-tab active" data-tab="theme" role="tab" aria-selected="true">Theme</button>
+              <button class="phone-tab" data-tab="type" role="tab" aria-selected="false">Type</button>
+              <button class="phone-tab" data-tab="glass" role="tab" aria-selected="false">Glass</button>
+              <button class="phone-tab" data-tab="layout" role="tab" aria-selected="false">Tabs</button>
+            </div>
+
+            <!-- Scrollable Controls -->
+            <div class="phone-scroll">
+
+              <!--
+              DEV NOTE: TAB 1 — THEME & DISPLAY
+              Persist keys:
+                - themeMode: "auto"|"dark"|"amoled"|"light"|"material"|"custom"
+                - posterSize: "standard" (3/row) | "compact" (4/row)
+                - showPosterTitles: Boolean (default true)
+                - showPosterYear: Boolean (default false)
+              -->
+              <div class="tab-panel active" id="panel-theme" role="tabpanel">
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Colour Theme</span>
+                    <span class="ctrl-helper-pill" id="activeThemePill">Material You</span>
+                  </div>
+                  <div class="theme-grid" id="themeGrid">
+                    <button class="theme-swatch" data-theme-val="auto" type="button">
+                      <span class="swatch-preview" style="background: linear-gradient(135deg, #243832 50%, #dce6e0 50%);"><span class="swatch-dot" style="background:#6c9684;"></span></span>
+                      <span class="swatch-name">Auto</span>
+                    </button>
+                    <button class="theme-swatch" data-theme-val="dark" type="button">
+                      <span class="swatch-preview" style="background:#1b1b1f;"><span class="swatch-dot" style="background:#5e84d6;"></span></span>
+                      <span class="swatch-name">Dark</span>
+                    </button>
+                    <button class="theme-swatch" data-theme-val="amoled" type="button">
+                      <span class="swatch-preview" style="background:#000000;"><span class="swatch-dot" style="background:#7ca34a;"></span></span>
+                      <span class="swatch-name">AMOLED</span>
+                    </button>
+                    <button class="theme-swatch" data-theme-val="light" type="button">
+                      <span class="swatch-preview" style="background:#f4f5f0;border-color:rgba(0,0,0,0.14);"><span class="swatch-dot" style="background:#5b7e30;"></span></span>
+                      <span class="swatch-name">Light</span>
+                    </button>
+                    <button class="theme-swatch active" data-theme-val="material" type="button">
+                      <span class="swatch-preview" style="background:linear-gradient(135deg,#1d211a,#2f3b24);"><span class="swatch-dot" style="background:#749b42;"></span></span>
+                      <span class="swatch-name">Material</span>
+                    </button>
+                    <button class="theme-swatch" data-theme-val="custom" type="button">
+                      <span class="swatch-preview" style="background:conic-gradient(from 45deg,#749b42,#4a90e2,#d96b6b,#d9a441,#749b42);"><span class="swatch-dot" style="background:#fff;"></span></span>
+                      <span class="swatch-name">Custom</span>
+                    </button>
+                  </div>
+                  <p class="theme-desc" id="themeDesc">Material You colours from your wallpaper (Android 12+), following Dark/Light mode.</p>
+
+                  <!--
+                  DEV NOTE: CUSTOM COLOR EDITOR (matching app screenshots)
+                  Persist keys:
+                    - customAccentHex: String (default "#7C4DEE")
+                    - customBackgroundHex: String (default "#39394A")
+                  Behaviour:
+                    - Tapping either color circle opens the HSV color picker modal
+                      (gradient box + rainbow hue slider + 8 quick preset dots + CANCEL/USE).
+                    - Typing a valid 6-digit hex code updates the circle preview immediately.
+                    - Tapping "Apply colors" derives card/elevated/muted/border/text shades
+                      automatically from customBackgroundHex luminance and applies the theme.
+                  -->
+                  <div class="custom-color-panel" id="customColorRow">
+                    <div class="cc-grid">
+                      <div class="cc-tile">
+                        <div class="cc-tile-head">
+                          <button class="cc-swatch-btn" id="accentSwatchBtn" type="button" style="background:#7C4DEE;" aria-label="Pick accent color"></button>
+                          <div class="cc-tile-meta">
+                            <span class="cc-label">Accent</span>
+                            <span class="cc-role">Pills &amp; glow</span>
+                          </div>
+                        </div>
+                        <input type="text" class="cc-hex-input" id="accentHexInput" value="#7C4DEE" maxlength="7" aria-label="Accent hex code" />
+                      </div>
+
+                      <div class="cc-tile">
+                        <div class="cc-tile-head">
+                          <button class="cc-swatch-btn" id="bgSwatchBtn" type="button" style="background:#39394A;" aria-label="Pick background color"></button>
+                          <div class="cc-tile-meta">
+                            <span class="cc-label">Background</span>
+                            <span class="cc-role">Base surface</span>
+                          </div>
+                        </div>
+                        <input type="text" class="cc-hex-input" id="bgHexInput" value="#39394A" maxlength="7" aria-label="Background hex code" />
+                      </div>
+                    </div>
+
+                    <div class="cc-derived-bar">
+                      <span class="cc-derived-label">Auto shades (Card &bull; Text)</span>
+                      <div class="cc-derived-chips">
+                        <span class="cc-mini-chip" id="chipBg" title="Background"></span>
+                        <span class="cc-mini-chip" id="chipCard" title="Card"></span>
+                        <span class="cc-mini-chip" id="chipElev" title="Elevated"></span>
+                        <span class="cc-mini-chip" id="chipText" title="Text"></span>
+                      </div>
+                    </div>
+
+                    <button class="cc-apply-btn" id="applyCustomColorsBtn" type="button" style="background:#7C4DEE;color:#fff;">Apply colors</button>
+                  </div>
+                </div>
+
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Poster Shelf</span>
+                  </div>
+
+                  <div class="seg-block">
+                    <div class="seg-label-row">
+                      <span class="ctrl-title">Poster size</span>
+                      <span class="ctrl-sub" id="posterSizeHint">3 per row</span>
+                    </div>
+                    <div class="seg-group cols-2" data-group="posterSize">
+                      <button class="seg-btn active" data-val="standard">Standard</button>
+                      <button class="seg-btn" data-val="compact">Compact</button>
+                    </div>
+                  </div>
+
+                  <div class="divider"></div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Show poster titles</div>
+                      <p class="ctrl-sub">Display title text under each poster</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="true" data-toggle="showTitles"></button>
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Show poster year</div>
+                      <p class="ctrl-sub">Display release year under each poster</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="false" data-toggle="showYear"></button>
+                  </div>
+                </div>
+              </div>
+
+              <!--
+              DEV NOTE: TAB 2 — TYPOGRAPHY (New customization section)
+              Persist keys:
+                - fontFamily: "system"|"geometric"|"rounded"|"serif"|"netflix"|"custom"
+                - customFontUri / customFontName: String (user-supplied .ttf/.otf/.woff2)
+                - fontSizeScale: Int 85..125 (step 5, default 100%)
+                - fontWeight: Int 300..700 (step 100, default 500 Medium)
+              Note: "Netflix" uses proprietary Netflix Sans; bundle or prompt user upload
+              to render exact glyphs, without locking the thickness slider.
+              -->
+              <div class="tab-panel" id="panel-type" role="tabpanel">
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Font Family</span>
+                    <button class="inline-reset-link" id="resetTypeBtn" type="button">Reset</button>
+                  </div>
+
+                  <div class="font-grid" id="fontGrid">
+                    <button class="font-card active" data-font-val="system" type="button">
+                      <span class="font-glyph" style="font-family:var(--font-sans);">Aa</span>
+                      <span class="font-card-name">System</span>
+                    </button>
+                    <button class="font-card" data-font-val="geometric" type="button">
+                      <span class="font-glyph" style="font-family:'Avenir Next','Century Gothic','Trebuchet MS',sans-serif;">Aa</span>
+                      <span class="font-card-name">Geometric</span>
+                    </button>
+                    <button class="font-card" data-font-val="rounded" type="button">
+                      <span class="font-glyph" style="font-family:ui-rounded,'SF Pro Rounded','Nunito',system-ui,sans-serif;">Aa</span>
+                      <span class="font-card-name">Rounded</span>
+                    </button>
+                    <button class="font-card" data-font-val="serif" type="button">
+                      <span class="font-glyph" style="font-family:Georgia,'Times New Roman',serif;">Aa</span>
+                      <span class="font-card-name">Editorial</span>
+                    </button>
+                    <button class="font-card" data-font-val="netflix" type="button">
+                      <span class="font-glyph" style="font-family:'Netflix Sans','Helvetica Neue','Arial Nova','Segoe UI',sans-serif;letter-spacing:-0.03em;">Aa</span>
+                      <span class="font-card-name">Netflix</span>
+                    </button>
+                    <button class="font-card" data-font-val="custom" type="button">
+                      <span class="font-glyph" style="font-size:15px;">+</span>
+                      <span class="font-card-name">Custom</span>
+                    </button>
+                  </div>
+
+                  <div class="dep-note" id="netflixFontHint">
+                    <strong>Netflix Sans</strong> isn't pre-installed here, so it falls back to system sans. Upload the font file (.ttf/.otf/.woff2) in <strong>Custom</strong> to preview the exact typeface.
+                  </div>
+
+                  <div class="custom-font-box" id="customFontBox">
+                    <label class="ctrl-sub" for="customFontNameInput" style="margin:0;">Enter a system font name or upload a font file (.ttf, .otf, .woff2)</label>
+                    <div class="font-input-row">
+                      <input type="text" id="customFontNameInput" class="font-text-input" placeholder="e.g. Georgia, Verdana, Consolas" />
+                      <button class="topbar-reset" id="applyCustomFontNameBtn" type="button" style="border-radius:10px;padding:0 12px;">Apply</button>
+                    </div>
+                    <input type="file" id="customFontFileInput" accept=".ttf,.otf,.woff,.woff2" style="display:none;" />
+                    <button class="font-upload-btn" id="uploadFontTriggerBtn" type="button">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                      Upload font file (.ttf / .otf / .woff2)
+                    </button>
+                    <div class="font-file-badge" id="fontFileBadge">
+                      <span id="fontFileName">Loaded font</span>
+                      <button class="inline-reset-link" id="clearCustomFontBtn" type="button">Remove</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Size &amp; Thickness</span>
+                  </div>
+
+                  <div class="slider-block">
+                    <div class="slider-header">
+                      <span class="ctrl-title">Font size</span>
+                      <span class="slider-value" id="fontSizeVal">100%</span>
+                    </div>
+                    <div class="range-row">
+                      <span class="range-edge" style="font-size:10px;">A</span>
+                      <input type="range" class="app-range" id="fontSizeRange" min="85" max="125" step="5" value="100" aria-label="Font size percentage" />
+                      <span class="range-edge" style="font-size:15px;">A</span>
+                    </div>
+                  </div>
+
+                  <div class="divider"></div>
+
+                  <div class="slider-block">
+                    <div class="slider-header">
+                      <span class="ctrl-title">Font thickness</span>
+                      <span class="slider-value" id="fontWeightVal">Medium (500)</span>
+                    </div>
+                    <div class="range-row">
+                      <span class="range-edge" style="font-weight:300;">Aa</span>
+                      <input type="range" class="app-range" id="fontWeightRange" min="300" max="700" step="100" value="500" aria-label="Font thickness weight" />
+                      <span class="range-edge" style="font-weight:700;">Aa</span>
+                    </div>
+                    <div class="seg-group cols-3" data-group="fontWeightQuick" style="margin-top:2px;">
+                      <button class="seg-btn" data-val="400">Regular</button>
+                      <button class="seg-btn active" data-val="500">Medium</button>
+                      <button class="seg-btn" data-val="700">Bold</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Live Specimen</span>
+                    <span class="ctrl-helper-pill" id="specimenFontTag">System</span>
+                  </div>
+                  <div class="specimen-card">
+                    <div class="specimen-sample">Solstice Drift &bull; 2026</div>
+                    <div class="specimen-body">Poster titles, settings labels, and dock text update live as you tweak font family, scale, and weight.</div>
+                  </div>
+                </div>
+              </div>
+
+              <!--
+              DEV NOTE: TAB 3 — GLASS & MOTION (Navigation Bar Surface)
+              Dependency hierarchy:
+                - When translucent == false, disable/dim glassTint, frostOpacity,
+                  backdropBlur, blurStrength, and gloss.
+                - When backdropBlur == false, disable/dim blurStrength.
+              Quick presets ("Liquid", "Subtle", "Vibrant", "Solid") apply coordinated
+              combinations of these keys in one tap.
+              -->
+              <div class="tab-panel" id="panel-glass" role="tabpanel">
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Quick Presets</span>
+                  </div>
+                  <div class="preset-row" id="presetRow">
+                    <button class="preset-btn active" data-preset="liquid">Liquid</button>
+                    <button class="preset-btn" data-preset="frosted">Subtle</button>
+                    <button class="preset-btn" data-preset="accent">Vibrant</button>
+                    <button class="preset-btn" data-preset="solid">Solid</button>
+                  </div>
+                </div>
+
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Glass Surface</span>
+                    <span class="ctrl-helper-pill">Android 12+</span>
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Translucent navigation bar</div>
+                      <p class="ctrl-sub">Floating frosted dock; turn off for a solid bar</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="true" data-toggle="translucent"></button>
+                  </div>
+
+                  <div class="dep-note" id="glassDepNote">
+                    Glass tint, frost opacity, blur, and gloss are disabled while using a solid opaque bar.
+                  </div>
+
+                  <div class="nested-group" id="glassNested">
+                    <div class="seg-block">
+                      <span class="ctrl-title">Glass tint</span>
+                      <div class="seg-group cols-2" data-group="glassTint">
+                        <button class="seg-btn active" data-val="auto">Auto</button>
+                        <button class="seg-btn" data-val="dark">Dark</button>
+                      </div>
+                    </div>
+
+                    <div class="seg-block">
+                      <span class="ctrl-title">Frost opacity</span>
+                      <div class="seg-group cols-3" data-group="frostOpacity">
+                        <button class="seg-btn" data-val="subtle">Subtle</button>
+                        <button class="seg-btn active" data-val="balanced">Balanced</button>
+                        <button class="seg-btn" data-val="solid">Solid</button>
+                      </div>
+                    </div>
+
+                    <div class="toggle-row">
+                      <div class="toggle-copy">
+                        <div class="ctrl-title">Backdrop blur</div>
+                        <p class="ctrl-sub">Real frosted blur behind the floating dock</p>
+                      </div>
+                      <button class="switch" role="switch" aria-checked="true" data-toggle="backdropBlur"></button>
+                    </div>
+
+                    <div class="nested-group" id="blurNested">
+                      <div class="seg-block">
+                        <span class="ctrl-title">Blur strength</span>
+                        <div class="seg-group cols-3" data-group="blurStrength">
+                          <button class="seg-btn" data-val="light">Light</button>
+                          <button class="seg-btn active" data-val="medium">Medium</button>
+                          <button class="seg-btn" data-val="strong">Strong</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="seg-block">
+                      <span class="ctrl-title">Gloss</span>
+                      <div class="seg-group cols-3" data-group="gloss">
+                        <button class="seg-btn" data-val="off">Off</button>
+                        <button class="seg-btn" data-val="soft">Soft</button>
+                        <button class="seg-btn active" data-val="strong">Strong</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Active Pill &amp; Motion</span>
+                  </div>
+
+                  <div class="seg-block">
+                    <span class="ctrl-title">Active pill style</span>
+                    <div class="seg-group cols-2" data-group="pillStyle">
+                      <button class="seg-btn active" data-val="glass">Glass</button>
+                      <button class="seg-btn" data-val="accent">Accent</button>
+                    </div>
+                  </div>
+
+                  <div class="divider"></div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Accent glow</div>
+                      <p class="ctrl-sub">Theme colour glow on active tab and shadows</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="true" data-toggle="accentGlow"></button>
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Smooth motion</div>
+                      <p class="ctrl-sub">Sliding highlight and tap-shrink feedback</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="true" data-toggle="smoothMotion"></button>
+                  </div>
+                </div>
+              </div>
+
+              <!--
+              DEV NOTE: TAB 4 — TABS & LAYOUT (Navigation Bar Visibility & Behaviour)
+              IMPORTANT — Legacy inverted toggle mapping:
+                * "Show Library button" (ON)  <=> legacy Hide Library (OFF)
+                * "Show Telegram button" (OFF) <=> legacy Hide Telegram (ON)
+                * "Show floating Search" (ON)  <=> legacy Hide Search (OFF)
+              Home & Settings are locked "Always on" so users cannot lock themselves out.
+              "Reset Navigation Bar" opens confirmation modal and supports Undo toast.
+              -->
+              <div class="tab-panel" id="panel-layout" role="tabpanel">
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Visible Dock Items</span>
+                    <span class="ctrl-helper-pill">Positive toggles</span>
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Home &amp; Settings</div>
+                      <p class="ctrl-sub">Core navigation stays visible so you don't get locked out</p>
+                    </div>
+                    <span class="locked-pill">Always on</span>
+                  </div>
+
+                  <div class="divider"></div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Show Library button</div>
+                      <p class="ctrl-sub">Display Library tab in the dock</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="true" data-toggle="showLibrary"></button>
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Show Telegram button</div>
+                      <p class="ctrl-sub">Display Telegram shortcut in the dock</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="false" data-toggle="showTelegram"></button>
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Show floating Search button</div>
+                      <p class="ctrl-sub">Display the detached Search circle beside the dock</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="true" data-toggle="showSearch"></button>
+                  </div>
+                </div>
+
+                <div class="ctrl-card">
+                  <div class="ctrl-card-head">
+                    <span class="ctrl-section-label">Sizing &amp; Behaviour</span>
+                  </div>
+
+                  <div class="seg-block">
+                    <span class="ctrl-title">Navigation bar labels</span>
+                    <div class="seg-group cols-3" data-group="navLabels">
+                      <button class="seg-btn" data-val="all">All</button>
+                      <button class="seg-btn" data-val="active">Active only</button>
+                      <button class="seg-btn active" data-val="hidden">Hidden</button>
+                    </div>
+                  </div>
+
+                  <div class="divider"></div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Compact height</div>
+                      <p class="ctrl-sub">Narrow dock height, spacing, and button padding</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="false" data-toggle="narrowBar"></button>
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-copy">
+                      <div class="ctrl-title">Auto-hide on scroll</div>
+                      <p class="ctrl-sub">Slide away when scrolling down, return on scroll up</p>
+                    </div>
+                    <button class="switch" role="switch" aria-checked="true" data-toggle="autoHide"></button>
+                  </div>
+                </div>
+
+                <button class="reset-btn" id="openResetBottom" type="button">
+                  <div>
+                    <div class="ctrl-title">Reset Navigation Bar</div>
+                    <p class="ctrl-sub">Restore default liquid glass style and visible tabs</p>
+                  </div>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!--
+            DEV NOTE: HSV COLOR PICKER MODAL (Accent / Background)
+            Opened when user taps either circular color swatch in Custom Theme.
+            Includes: live hex banner, 2D Saturation/Value box, rainbow Hue slider,
+            8 quick preset swatches, CANCEL, and USE.
+            -->
+            <div class="phone-modal-backdrop" id="colorPickerModal" role="dialog" aria-modal="true" aria-labelledby="cpModalTitle">
+              <div class="cp-modal-box">
+                <div class="cp-head">
+                  <h4 class="cp-title" id="cpModalTitle">Background color</h4>
+                  <button class="cp-close-btn" id="cpCloseIconBtn" type="button" aria-label="Close picker">&times;</button>
+                </div>
+
+                <div class="cp-hex-banner">
+                  <span class="cp-live-dot" id="cpLiveDot" style="background:#39394A;"></span>
+                  <input type="text" class="cp-hex-input" id="cpHexInput" value="#39394A" maxlength="7" aria-label="Hex color code" />
+                </div>
+
+                <div class="cp-sv-box" id="cpSvBox">
+                  <div class="cp-sv-thumb" id="cpSvThumb"></div>
+                </div>
+                <div class="cp-hue-bar" id="cpHueBar">
+                  <div class="cp-hue-thumb" id="cpHueThumb"></div>
+                </div>
+
+                <span class="cp-swatch-label">Quick Swatches</span>
+                <div class="cp-swatches" id="cpSwatches">
+                  <button class="cp-preset-dot" data-hex="#7C4DEE" style="background:#7C4DEE;" aria-label="Purple"></button>
+                  <button class="cp-preset-dot" data-hex="#E60A15" style="background:#E60A15;" aria-label="Red"></button>
+                  <button class="cp-preset-dot" data-hex="#1E88E5" style="background:#1E88E5;" aria-label="Blue"></button>
+                  <button class="cp-preset-dot" data-hex="#00BFA5" style="background:#00BFA5;" aria-label="Teal"></button>
+                  <button class="cp-preset-dot" data-hex="#FFB300" style="background:#FFB300;" aria-label="Amber"></button>
+                  <button class="cp-preset-dot" data-hex="#1C1C22" style="background:#1C1C22;" aria-label="Dark"></button>
+                  <button class="cp-preset-dot" data-hex="#000000" style="background:#000000;" aria-label="Black"></button>
+                  <button class="cp-preset-dot" data-hex="#FFFFFF" style="background:#FFFFFF;" aria-label="White"></button>
+                </div>
+
+                <div class="cp-actions">
+                  <button class="cp-pill-btn ghost" id="cpCancelBtn" type="button">Cancel</button>
+                  <button class="cp-pill-btn primary" id="cpUseBtn" type="button">Use color</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- In-phone Reset Confirmation Dialog -->
+            <div class="phone-modal-backdrop" id="resetModal" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+              <div class="phone-modal">
+                <h4 id="resetModalTitle">Reset Navigation Bar?</h4>
+                <p>This restores the default Liquid Glass style, Balanced frost, Medium blur, Strong gloss, Hidden labels, and default visible tabs. Your Theme and Poster settings stay unchanged.</p>
+                <div class="modal-actions">
+                  <button class="btn-ghost" id="cancelResetBtn" type="button">Cancel</button>
+                  <button class="btn-danger" id="confirmResetBtn" type="button">Reset bar</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- In-phone Toast with Undo -->
+            <div class="phone-toast" id="phoneToast" role="status" aria-live="polite">
+              <span id="toastText">Navigation Bar reset to defaults</span>
+              <button class="toast-undo" id="toastUndoBtn" type="button">Undo</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+<script>
+(() => {
+  const THEME_DESC = {
+    auto: "Follows your device's system Dark or Light schedule automatically.",
+    dark: "Balanced low-glare charcoal surface with crisp cool-blue accents.",
+    amoled: "True #000000 black background engineered for OLED battery savings.",
+    light: "High-legibility soft sage daylight theme for bright environments.",
+    material: "Material You colours from your wallpaper (Android 12+), following Dark/Light mode.",
+    custom: "Pick your own signature accent colour across controls, pills, and glow."
+  };
+
+  const THEME_NAMES = {
+    auto: "Auto",
+    dark: "Dark",
+    amoled: "AMOLED",
+    light: "Light",
+    material: "Material You",
+    custom: "Custom"
+  };
+
+  const DEFAULT_NAV_STATE = {
+    activeDock: "home",
+    pillStyle: "glass",
+    glassTint: "auto",
+    frostOpacity: "balanced",
+    translucent: true,
+    backdropBlur: true,
+    blurStrength: "medium",
+    gloss: "strong",
+    accentGlow: true,
+    smoothMotion: true,
+    navLabels: "hidden",
+    narrowBar: false,
+    autoHide: true,
+    showTelegram: false,
+    showLibrary: true,
+    showSearch: true
+  };
+
+  const PRESETS = {
+    liquid: {
+      translucent: true, glassTint: "auto", frostOpacity: "balanced",
+      backdropBlur: true, blurStrength: "medium", gloss: "strong",
+      pillStyle: "glass", accentGlow: true
+    },
+    frosted: {
+      translucent: true, glassTint: "auto", frostOpacity: "subtle",
+      backdropBlur: true, blurStrength: "light", gloss: "soft",
+      pillStyle: "glass", accentGlow: false
+    },
+    accent: {
+      translucent: true, glassTint: "dark", frostOpacity: "balanced",
+      backdropBlur: true, blurStrength: "strong", gloss: "strong",
+      pillStyle: "accent", accentGlow: true
+    },
+    solid: {
+      translucent: false, backdropBlur: false, gloss: "off",
+      pillStyle: "accent", accentGlow: false
+    }
+  };
+
+  const FONT_PRESETS = {
+    system: { label: "System", stack: 'var(--font-sans)' },
+    geometric: { label: "Geometric", stack: "'Avenir Next', 'Century Gothic', 'Trebuchet MS', sans-serif" },
+    rounded: { label: "Rounded", stack: "ui-rounded, 'SF Pro Rounded', 'Nunito', 'Segoe UI', system-ui, sans-serif" },
+    serif: { label: "Editorial", stack: "Georgia, 'Times New Roman', serif" },
+    netflix: { label: "Netflix", stack: "'Netflix Sans', 'Helvetica Neue', 'Arial Nova', 'Segoe UI', sans-serif" },
+    custom: { label: "Custom", stack: "var(--font-sans)" }
+  };
+
+  const WEIGHT_NAMES = {
+    300: "Light",
+    400: "Regular",
+    500: "Medium",
+    600: "Semibold",
+    700: "Bold"
+  };
+
+  const state = {
+    theme: "material",
+    customAccent: "#7C4DEE",
+    customBg: "#39394A",
+    draftAccent: "#7C4DEE",
+    draftBg: "#39394A",
+    posterSize: "standard",
+    showTitles: true,
+    showYear: false,
+    fontFamily: "system",
+    customFontName: "",
+    customFontLabel: "",
+    fontSize: 100,
+    fontWeight: 500,
+    fontWeightQuick: "500",
+    ...DEFAULT_NAV_STATE
+  };
+
+  let undoSnapshot = null;
+  let toastTimer = null;
+  let scrollSimTimer = null;
+
+  const phoneFrame = document.getElementById("phoneFrame");
+  const posterShelf = document.getElementById("posterShelf");
+  const dockBar = document.getElementById("dockBar");
+  const dockAnchor = document.getElementById("dockAnchor");
+  const dockSearchFab = document.getElementById("dockSearchFab");
+  const glassNested = document.getElementById("glassNested");
+  const blurNested = document.getElementById("blurNested");
+  const glassDepNote = document.getElementById("glassDepNote");
+  const customColorRow = document.getElementById("customColorRow");
+  const activeThemePill = document.getElementById("activeThemePill");
+  const themeDesc = document.getElementById("themeDesc");
+  const posterSizeHint = document.getElementById("posterSizeHint");
+
+  function hexToRgb(hex) {
+    const clean = hex.replace("#", "");
+    const n = parseInt(clean, 16);
+    return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+  }
+
+  function brightenHex(hex, amount = 26) {
+    const clean = hex.replace("#", "");
+    const n = parseInt(clean, 16);
+    const r = Math.min(255, ((n >> 16) & 255) + amount);
+    const g = Math.min(255, ((n >> 8) & 255) + amount);
+    const b = Math.min(255, (n & 255) + amount);
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  function isValidHex(str) {
+    return /^#[0-9A-Fa-f]{6}$/.test(str);
+  }
+
+  function hexToRgbObj(hex) {
+    const clean = hex.replace("#", "");
+    const n = parseInt(clean, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function rgbToHex(r, g, b) {
+    const toH = x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0");
+    return `#${toH(r)}${toH(g)}${toH(b)}`.toUpperCase();
+  }
+
+  function shiftHex(hex, delta) {
+    const { r, g, b } = hexToRgbObj(hex);
+    return rgbToHex(r + delta, g + delta, b + delta);
+  }
+
+  function hexToHsv(hex) {
+    let { r, g, b } = hexToRgbObj(hex);
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    let h = 0;
+    if (d !== 0) {
+      if (max === r) h = ((g - b) / d) % 6;
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    const s = max === 0 ? 0 : d / max;
+    return { h, s, v: max };
+  }
+
+  function hsvToHex(h, s, v) {
+    const c = v * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = v - c;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) [r, g, b] = [c, x, 0];
+    else if (h < 120) [r, g, b] = [x, c, 0];
+    else if (h < 180) [r, g, b] = [0, c, x];
+    else if (h < 240) [r, g, b] = [0, x, c];
+    else if (h < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    return rgbToHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+  }
+
+  function applyDerivedCustomPalette(accentHex, bgHex) {
+    const { r, g, b } = hexToRgbObj(bgHex);
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const isLightBg = lum > 0.58;
+
+    phoneFrame.style.setProperty("--primary", accentHex);
+    phoneFrame.style.setProperty("--primary-bright", brightenHex(accentHex, 24));
+    phoneFrame.style.setProperty("--primary-rgb", hexToRgb(accentHex));
+    phoneFrame.style.setProperty("--background", bgHex);
+    phoneFrame.style.setProperty("--card", shiftHex(bgHex, isLightBg ? -10 : 12));
+    phoneFrame.style.setProperty("--card-elevated", shiftHex(bgHex, isLightBg ? -18 : 22));
+    phoneFrame.style.setProperty("--muted", shiftHex(bgHex, isLightBg ? -14 : 18));
+    phoneFrame.style.setProperty("--secondary", shiftHex(bgHex, isLightBg ? -22 : 28));
+    phoneFrame.style.setProperty("--foreground", isLightBg ? "#16181c" : "#f2f3f7");
+    phoneFrame.style.setProperty("--muted-foreground", isLightBg ? "#525866" : "#a9aebd");
+    phoneFrame.style.setProperty("--border", isLightBg ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)");
+    phoneFrame.style.setProperty("--border-strong", isLightBg ? "rgba(0,0,0,0.18)" : "rgba(255,255,255,0.18)");
+    phoneFrame.style.setProperty("--wp-1", bgHex);
+    phoneFrame.style.setProperty("--wp-2", shiftHex(bgHex, isLightBg ? -20 : 20));
+    phoneFrame.style.setProperty("--wp-3", shiftHex(bgHex, isLightBg ? -8 : -16));
+  }
+
+  function detectActivePreset() {
+    for (const [name, p] of Object.entries(PRESETS)) {
+      const match = Object.entries(p).every(([k, v]) => state[k] === v);
+      if (match) return name;
+    }
+    return null;
+  }
+
+  function render() {
+    // 0. Typography
+    let appliedFontStack = FONT_PRESETS[state.fontFamily]?.stack || "var(--font-sans)";
+    let activeFontLabel = FONT_PRESETS[state.fontFamily]?.label || "System";
+    if (state.fontFamily === "custom" && state.customFontName) {
+      appliedFontStack = `"${state.customFontName}", var(--font-sans)`;
+      activeFontLabel = state.customFontLabel || state.customFontName;
+    }
+    phoneFrame.style.setProperty("--app-font-family", appliedFontStack);
+    phoneFrame.style.setProperty("--app-font-scale", String(state.fontSize / 100));
+    phoneFrame.style.setProperty("--app-font-weight", String(state.fontWeight));
+    phoneFrame.style.setProperty("--app-font-weight-bold", String(Math.min(800, state.fontWeight + 150)));
+
+    document.querySelectorAll(".font-card").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.fontVal === state.fontFamily);
+    });
+    const customFontBox = document.getElementById("customFontBox");
+    if (customFontBox) customFontBox.classList.toggle("show", state.fontFamily === "custom");
+    const netflixHint = document.getElementById("netflixFontHint");
+    if (netflixHint) netflixHint.classList.toggle("show", state.fontFamily === "netflix");
+
+    const fontSizeRange = document.getElementById("fontSizeRange");
+    const fontSizeVal = document.getElementById("fontSizeVal");
+    if (fontSizeRange && fontSizeVal) {
+      fontSizeRange.value = String(state.fontSize);
+      fontSizeVal.textContent = `${state.fontSize}%`;
+    }
+
+    const fontWeightRange = document.getElementById("fontWeightRange");
+    const fontWeightVal = document.getElementById("fontWeightVal");
+    if (fontWeightRange && fontWeightVal) {
+      fontWeightRange.value = String(state.fontWeight);
+      fontWeightVal.textContent = `${WEIGHT_NAMES[state.fontWeight] || "Medium"} (${state.fontWeight})`;
+    }
+    state.fontWeightQuick = String(state.fontWeight);
+
+    const specimenFontTag = document.getElementById("specimenFontTag");
+    if (specimenFontTag) specimenFontTag.textContent = activeFontLabel;
+
+    // 1. Theme
+    const appliedTheme = state.theme === "custom" ? "material" : state.theme;
+    phoneFrame.setAttribute("data-theme", appliedTheme);
+
+    if (state.theme === "custom") {
+      applyDerivedCustomPalette(state.customAccent, state.customBg);
+      customColorRow.classList.add("show");
+      document.getElementById("accentSwatchBtn").style.background = state.draftAccent;
+      document.getElementById("bgSwatchBtn").style.background = state.draftBg;
+      document.getElementById("applyCustomColorsBtn").style.background = state.draftAccent;
+      refreshDerivedChips();
+    } else {
+      ["--primary","--primary-bright","--primary-rgb","--background","--card","--card-elevated","--muted","--secondary","--foreground","--muted-foreground","--border","--border-strong","--wp-1","--wp-2","--wp-3"].forEach(v => phoneFrame.style.removeProperty(v));
+      customColorRow.classList.remove("show");
+    }
+
+    activeThemePill.textContent = THEME_NAMES[state.theme];
+    themeDesc.textContent = THEME_DESC[state.theme];
+
+    document.querySelectorAll(".theme-swatch").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.themeVal === state.theme);
+    });
+
+    // 2. Poster Shelf
+    posterShelf.classList.toggle("compact", state.posterSize === "compact");
+    posterSizeHint.textContent = state.posterSize === "compact" ? "4 per row" : "3 per row";
+    posterShelf.querySelectorAll(".poster-title").forEach(el => {
+      el.style.display = state.showTitles ? "block" : "none";
+    });
+    posterShelf.querySelectorAll(".poster-year").forEach(el => {
+      el.style.display = state.showYear ? "block" : "none";
+    });
+
+    // 3. Dock Glass Surface & Blur
+    const isLight = state.theme === "light";
+    const opacityMap = { subtle: 0.24, balanced: 0.46, solid: 0.78 };
+    const blurMap = { light: 6, medium: 14, strong: 24 };
+    const glossMap = { off: [0, 0], soft: [0.55, 0.16], strong: [1, 0.30] };
+
+    const [glossOpacity, glossAlpha] = state.translucent ? glossMap[state.gloss] : [0, 0];
+    dockBar.style.setProperty("--gloss-opacity", glossOpacity);
+    dockBar.style.setProperty("--gloss-alpha", glossAlpha);
+    dockSearchFab.style.setProperty("--gloss-opacity", glossOpacity);
+    dockSearchFab.style.setProperty("--gloss-alpha", glossAlpha);
+
+    let dockBg, dockBorder, dockBlurCss, dockIconColor;
+    if (!state.translucent) {
+      dockBg = isLight ? "#ffffff" : "#1f231b";
+      dockBorder = isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.1)";
+      dockBlurCss = "none";
+      dockIconColor = isLight ? "#20251b" : "#e8ece3";
+    } else {
+      const alpha = opacityMap[state.frostOpacity];
+      if (state.glassTint === "dark") {
+        dockBg = `rgba(14, 16, 13, ${alpha + 0.14})`;
+        dockBorder = "rgba(255, 255, 255, 0.14)";
+        dockIconColor = "#f0f3ec";
+      } else {
+        dockBg = isLight
+          ? `rgba(255, 255, 255, ${Math.min(0.92, alpha + 0.16)})`
+          : `rgba(235, 240, 230, ${alpha * 0.42})`;
+        dockBorder = isLight ? "rgba(25,29,22,0.14)" : "rgba(255, 255, 255, 0.22)";
+        dockIconColor = isLight ? "#1b2016" : "#f3f6ef";
+      }
+      dockBlurCss = state.backdropBlur ? `blur(${blurMap[state.blurStrength]}px)` : "none";
+    }
+
+    const activeRgb = getComputedStyle(phoneFrame).getPropertyValue("--primary-rgb").trim() || "116, 155, 66";
+    const dockShadow = state.accentGlow
+      ? `0 10px 26px -6px rgba(${activeRgb}, 0.5), 0 4px 14px rgba(0, 0, 0, 0.3)`
+      : `0 8px 20px -6px rgba(0, 0, 0, 0.38)`;
+
+    [dockBar, dockSearchFab].forEach(el => {
+      el.style.background = dockBg;
+      el.style.border = `1px solid ${dockBorder}`;
+      el.style.backdropFilter = dockBlurCss;
+      el.style.webkitBackdropFilter = dockBlurCss;
+      el.style.boxShadow = dockShadow;
+      el.style.setProperty("--dock-icon", dockIconColor);
+    });
+
+    dockBar.style.setProperty("--dock-active-fg", (isLight && state.glassTint !== "dark" && state.translucent) ? "#161a12" : "#ffffff");
+    dockBar.style.setProperty(
+      "--active-glow",
+      state.accentGlow ? `0 0 14px rgba(${activeRgb}, 0.58)` : "0 0 0 transparent"
+    );
+
+    // 4. Dock Dimensions, Labels & Tabs
+    dockBar.classList.toggle("narrow", state.narrowBar);
+    dockSearchFab.classList.toggle("narrow", state.narrowBar);
+    dockSearchFab.classList.toggle("hidden", !state.showSearch);
+
+    dockBar.querySelectorAll(".dock-tab").forEach(tab => {
+      const id = tab.dataset.dock;
+      if (id === "library") tab.classList.toggle("hidden", !state.showLibrary);
+      if (id === "telegram") tab.classList.toggle("hidden", !state.showTelegram);
+
+      const isActive = id === state.activeDock;
+      tab.classList.toggle("active", isActive);
+      tab.classList.toggle("pill-glass", state.pillStyle === "glass");
+      tab.classList.toggle("pill-accent", state.pillStyle === "accent");
+      tab.classList.toggle("shrink-on-tap", state.smoothMotion);
+
+      const labelEl = tab.querySelector(".dock-tab-label");
+      if (state.navLabels === "all") labelEl.style.display = "inline";
+      else if (state.navLabels === "active") labelEl.style.display = isActive ? "inline" : "none";
+      else labelEl.style.display = "none";
+    });
+    dockSearchFab.classList.toggle("shrink-on-tap", state.smoothMotion);
+
+    // 5. Dependency States
+    glassNested.classList.toggle("disabled", !state.translucent);
+    glassDepNote.classList.toggle("show", !state.translucent);
+    blurNested.classList.toggle("disabled", !state.translucent || !state.backdropBlur);
+
+    // 6. Sync all segmented groups and toggles
+    document.querySelectorAll("[data-group]").forEach(group => {
+      const key = group.dataset.group;
+      group.querySelectorAll(".seg-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.val === state[key]);
+      });
+    });
+    document.querySelectorAll("[data-toggle]").forEach(sw => {
+      const key = sw.dataset.toggle;
+      sw.setAttribute("aria-checked", String(Boolean(state[key])));
+    });
+
+    // 7. Presets highlight
+    const activePreset = detectActivePreset();
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.preset === activePreset);
+    });
+  }
+
+  function showToast(text, allowUndo = false) {
+    const toast = document.getElementById("phoneToast");
+    document.getElementById("toastText").textContent = text;
+    document.getElementById("toastUndoBtn").style.display = allowUndo ? "inline-flex" : "none";
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), allowUndo ? 4800 : 2400);
+  }
+
+  function switchPhoneTab(tabName) {
+    document.querySelectorAll(".phone-tab").forEach(btn => {
+      const active = btn.dataset.tab === tabName;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll(".tab-panel").forEach(panel => {
+      panel.classList.toggle("active", panel.id === `panel-${tabName}`);
+    });
+  }
+
+  // Bind Phone Tabs
+  document.querySelectorAll(".phone-tab").forEach(btn => {
+    btn.addEventListener("click", () => switchPhoneTab(btn.dataset.tab));
+  });
+
+  // Bind Theme Swatches
+  document.querySelectorAll(".theme-swatch").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.theme = btn.dataset.themeVal;
+      render();
+    });
+  });
+
+  // Custom Color Inputs + HSV Picker Modal
+  const accentHexInput = document.getElementById("accentHexInput");
+  const bgHexInput = document.getElementById("bgHexInput");
+  const accentSwatchBtn = document.getElementById("accentSwatchBtn");
+  const bgSwatchBtn = document.getElementById("bgSwatchBtn");
+  const applyCustomColorsBtn = document.getElementById("applyCustomColorsBtn");
+  const cpModal = document.getElementById("colorPickerModal");
+  const cpModalTitle = document.getElementById("cpModalTitle");
+  const cpHexInput = document.getElementById("cpHexInput");
+  const cpLiveDot = document.getElementById("cpLiveDot");
+  const cpSvBox = document.getElementById("cpSvBox");
+  const cpSvThumb = document.getElementById("cpSvThumb");
+  const cpHueBar = document.getElementById("cpHueBar");
+  const cpHueThumb = document.getElementById("cpHueThumb");
+
+  let cpTarget = "bg"; // "accent" | "bg"
+  let cpHsv = { h: 240, s: 0.23, v: 0.29 };
+
+  function contrastText(hex) {
+    const { r, g, b } = hexToRgbObj(hex);
+    return ((0.299 * r + 0.587 * g + 0.114 * b) > 158) ? "#111318" : "#FFFFFF";
+  }
+
+  function refreshDerivedChips() {
+    const bgHex = isValidHex(state.draftBg) ? state.draftBg : "#39394A";
+    const { r, g, b } = hexToRgbObj(bgHex);
+    const isLightBg = ((0.299 * r + 0.587 * g + 0.114 * b) / 255) > 0.58;
+    const cBg = document.getElementById("chipBg");
+    if (!cBg) return;
+    cBg.style.background = bgHex;
+    document.getElementById("chipCard").style.background = shiftHex(bgHex, isLightBg ? -10 : 12);
+    document.getElementById("chipElev").style.background = shiftHex(bgHex, isLightBg ? -18 : 22);
+    document.getElementById("chipText").style.background = isLightBg ? "#16181c" : "#f2f3f7";
+    applyCustomColorsBtn.style.color = contrastText(isValidHex(state.draftAccent) ? state.draftAccent : "#7C4DEE");
+  }
+
+  function syncPickerUi(updateInput = true) {
+    const hex = hsvToHex(cpHsv.h, cpHsv.s, cpHsv.v);
+    if (updateInput) cpHexInput.value = hex;
+    cpLiveDot.style.background = hex;
+    cpSvBox.style.background = `linear-gradient(0deg, #000, transparent), linear-gradient(90deg, #fff, hsl(${cpHsv.h}, 100%, 50%))`;
+    cpSvThumb.style.left = `${cpHsv.s * 100}%`;
+    cpSvThumb.style.top = `${(1 - cpHsv.v) * 100}%`;
+    cpHueThumb.style.left = `${(cpHsv.h / 360) * 100}%`;
+    cpHueThumb.style.background = `hsl(${cpHsv.h}, 100%, 50%)`;
+    document.querySelectorAll("#cpSwatches .cp-preset-dot").forEach(d => {
+      d.classList.toggle("active", d.dataset.hex.toUpperCase() === hex);
+    });
+  }
+
+  function openColorPicker(target) {
+    cpTarget = target;
+    cpModalTitle.textContent = target === "accent" ? "Accent color" : "Background color";
+    const startHex = target === "accent" ? state.draftAccent : state.draftBg;
+    cpHsv = hexToHsv(isValidHex(startHex) ? startHex : "#39394A");
+    syncPickerUi();
+    cpModal.classList.add("show");
+  }
+
+  function bindDrag(el, onMove) {
+    const handle = e => {
+      const rect = el.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      const x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      onMove(x, y);
+      syncPickerUi();
+    };
+    el.addEventListener("pointerdown", e => {
+      el.setPointerCapture(e.pointerId);
+      handle(e);
+      const move = ev => handle(ev);
+      const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+    });
+  }
+
+  bindDrag(cpSvBox, (x, y) => { cpHsv.s = x; cpHsv.v = 1 - y; });
+  bindDrag(cpHueBar, (x) => { cpHsv.h = x * 360; });
+
+  document.querySelectorAll("#cpSwatches .cp-preset-dot").forEach(dot => {
+    dot.addEventListener("click", () => {
+      cpHsv = hexToHsv(dot.dataset.hex);
+      syncPickerUi();
+    });
+  });
+
+  accentSwatchBtn.addEventListener("click", () => openColorPicker("accent"));
+  bgSwatchBtn.addEventListener("click", () => openColorPicker("bg"));
+  document.getElementById("cpCancelBtn").addEventListener("click", () => cpModal.classList.remove("show"));
+  document.getElementById("cpCloseIconBtn").addEventListener("click", () => cpModal.classList.remove("show"));
+  cpHexInput.addEventListener("input", e => {
+    const v = e.target.value.trim().toUpperCase();
+    if (isValidHex(v)) {
+      cpHsv = hexToHsv(v);
+      syncPickerUi(false);
+    }
+  });
+  document.getElementById("cpUseBtn").addEventListener("click", () => {
+    const chosen = hsvToHex(cpHsv.h, cpHsv.s, cpHsv.v);
+    if (cpTarget === "accent") {
+      state.draftAccent = chosen;
+      accentHexInput.value = chosen;
+      accentSwatchBtn.style.background = chosen;
+      applyCustomColorsBtn.style.background = chosen;
+    } else {
+      state.draftBg = chosen;
+      bgHexInput.value = chosen;
+      bgSwatchBtn.style.background = chosen;
+    }
+    refreshDerivedChips();
+    cpModal.classList.remove("show");
+  });
+
+  accentHexInput.addEventListener("input", e => {
+    const v = e.target.value.trim().toUpperCase();
+    if (isValidHex(v)) {
+      state.draftAccent = v;
+      accentSwatchBtn.style.background = v;
+      applyCustomColorsBtn.style.background = v;
+      refreshDerivedChips();
+    }
+  });
+  bgHexInput.addEventListener("input", e => {
+    const v = e.target.value.trim().toUpperCase();
+    if (isValidHex(v)) {
+      state.draftBg = v;
+      bgSwatchBtn.style.background = v;
+      refreshDerivedChips();
+    }
+  });
+
+  applyCustomColorsBtn.addEventListener("click", () => {
+    const a = accentHexInput.value.trim().toUpperCase();
+    const b = bgHexInput.value.trim().toUpperCase();
+    if (!isValidHex(a) || !isValidHex(b)) {
+      showToast("Enter valid #RRGGBB hex codes", false);
+      return;
+    }
+    state.customAccent = a;
+    state.customBg = b;
+    state.draftAccent = a;
+    state.draftBg = b;
+    render();
+    showToast("Custom colors applied", false);
+  });
+
+  // Bind Segmented Groups
+  document.querySelectorAll("[data-group]").forEach(group => {
+    const key = group.dataset.group;
+    group.querySelectorAll(".seg-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (key === "fontWeightQuick") {
+          state.fontWeight = Number(btn.dataset.val);
+        } else {
+          state[key] = btn.dataset.val;
+        }
+        render();
+      });
+    });
+  });
+
+  // Bind Toggles
+  document.querySelectorAll("[data-toggle]").forEach(sw => {
+    sw.addEventListener("click", () => {
+      const key = sw.dataset.toggle;
+      state[key] = !state[key];
+      if ((key === "showLibrary" && !state.showLibrary && state.activeDock === "library") ||
+          (key === "showTelegram" && !state.showTelegram && state.activeDock === "telegram")) {
+        state.activeDock = "home";
+      }
+      render();
+    });
+  });
+
+  // Bind Presets
+  document.querySelectorAll(".preset-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      Object.assign(state, PRESETS[btn.dataset.preset]);
+      render();
+      showToast(`Applied ${btn.textContent} preset`, false);
+    });
+  });
+
+  // Bind Interactive Dock Tabs in Preview
+  dockBar.querySelectorAll(".dock-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      state.activeDock = tab.dataset.dock;
+      render();
+    });
+  });
+
+  // Preview Collapse Toggle
+  const previewCard = document.getElementById("previewCard");
+  const collapseBtn = document.getElementById("collapsePreviewBtn");
+  collapseBtn.addEventListener("click", () => {
+    const isCollapsed = previewCard.classList.toggle("collapsed");
+    collapseBtn.textContent = isCollapsed ? "Show" : "Hide";
+  });
+
+  // Simulate Scroll Auto-Hide
+  document.getElementById("scrollSimBtn").addEventListener("click", () => {
+    if (!state.autoHide) {
+      showToast("Auto-hide on scroll is OFF", false);
+      return;
+    }
+    clearTimeout(scrollSimTimer);
+    dockAnchor.classList.add("autohidden");
+    showToast("Scrolling down — dock hidden", false);
+    scrollSimTimer = setTimeout(() => {
+      dockAnchor.classList.remove("autohidden");
+      showToast("Scrolling up — dock restored", false);
+    }, 1500);
+  });
+
+  // Reset Modal & Undo
+  const resetModal = document.getElementById("resetModal");
+  const openReset = () => resetModal.classList.add("show");
+  document.getElementById("openResetTop").addEventListener("click", openReset);
+  document.getElementById("openResetBottom").addEventListener("click", openReset);
+  document.getElementById("cancelResetBtn").addEventListener("click", () => resetModal.classList.remove("show"));
+  document.getElementById("confirmResetBtn").addEventListener("click", () => {
+    undoSnapshot = { ...state };
+    Object.assign(state, DEFAULT_NAV_STATE);
+    resetModal.classList.remove("show");
+    render();
+    showToast("Navigation Bar reset to defaults", true);
+  });
+
+  document.getElementById("toastUndoBtn").addEventListener("click", () => {
+    if (!undoSnapshot) return;
+    Object.assign(state, undoSnapshot);
+    undoSnapshot = null;
+    document.getElementById("phoneToast").classList.remove("show");
+    render();
+  });
+
+  // Typography Bindings
+  document.querySelectorAll(".font-card").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.fontFamily = btn.dataset.fontVal;
+      render();
+    });
+  });
+
+  document.getElementById("fontSizeRange").addEventListener("input", e => {
+    state.fontSize = Number(e.target.value);
+    render();
+  });
+
+  document.getElementById("fontWeightRange").addEventListener("input", e => {
+    state.fontWeight = Number(e.target.value);
+    render();
+  });
+
+  const customFontNameInput = document.getElementById("customFontNameInput");
+  document.getElementById("applyCustomFontNameBtn").addEventListener("click", () => {
+    const val = customFontNameInput.value.trim();
+    if (!val) return;
+    state.fontFamily = "custom";
+    state.customFontName = val;
+    state.customFontLabel = val;
+    document.getElementById("fontFileBadge").classList.add("show");
+    document.getElementById("fontFileName").textContent = `Font: ${val}`;
+    render();
+    showToast(`Applied custom font "${val}"`, false);
+  });
+
+  const customFontFileInput = document.getElementById("customFontFileInput");
+  document.getElementById("uploadFontTriggerBtn").addEventListener("click", () => {
+    customFontFileInput.click();
+  });
+
+  customFontFileInput.addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const familyName = `UserCustomFont_${Date.now()}`;
+      const face = new FontFace(familyName, buf);
+      await face.load();
+      document.fonts.add(face);
+      state.fontFamily = "custom";
+      state.customFontName = familyName;
+      state.customFontLabel = file.name.replace(/\.[^.]+$/, "");
+      document.getElementById("fontFileBadge").classList.add("show");
+      document.getElementById("fontFileName").textContent = file.name;
+      render();
+      showToast(`Loaded "${file.name}"`, false);
+    } catch {
+      showToast("Could not load font file", false);
+    }
+  });
+
+  document.getElementById("clearCustomFontBtn").addEventListener("click", () => {
+    state.customFontName = "";
+    state.customFontLabel = "";
+    state.fontFamily = "system";
+    customFontNameInput.value = "";
+    customFontFileInput.value = "";
+    document.getElementById("fontFileBadge").classList.remove("show");
+    render();
+  });
+
+  document.getElementById("resetTypeBtn").addEventListener("click", () => {
+    state.fontFamily = "system";
+    state.customFontName = "";
+    state.customFontLabel = "";
+    state.fontSize = 100;
+    state.fontWeight = 500;
+    customFontNameInput.value = "";
+    customFontFileInput.value = "";
+    document.getElementById("fontFileBadge").classList.remove("show");
+    render();
+    showToast("Typography reset to defaults", false);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

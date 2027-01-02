@@ -12,6 +12,9 @@ import type {
   PatchConfig,
   PosterRadiusPreset,
   PosterWidthPreset,
+  AppFontFamily,
+  NavBlurStrength,
+  NavGlossMode,
   WatchProgressEntry,
 } from '../types/stremio';
 
@@ -221,11 +224,15 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   wifiOnlyDownloads: true,
   showPosterTitles: false,
   showPosterYear: true,
-  themeMode: 'auto',
-  customAccent: '#7C4DFF',
-  customBackground: '#101014',
+  themeMode: 'material',
+  customAccent: '#7C4DEE',
+  customBackground: '#39394A',
   fontStyle: 'embedded',
   fontScope: 'app',
+  fontFamily: 'system',
+  fontName: '',
+  fontSizeScale: 100,
+  fontWeight: 500,
   folderView: 'auto',
   bufferMode: 1,
   skipIntro: true,
@@ -250,10 +257,14 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   navOpacity: 'balanced',
   navTranslucent: true,
   navBlur: true,
-  navLabelMode: 'show',
+  navBlurStrength: 'medium',
+  navGloss: 'strong',
+  navGlow: true,
+  navMotion: true,
+  navLabelMode: 'hide',
   navNarrow: false,
-  navAutoHideScroll: false,
-  navHideTelegram: false,
+  navAutoHideScroll: true,
+  navHideTelegram: true,
   navHideLibrary: false,
   navHideSearch: false,
   trackingAutoSync: true,
@@ -562,6 +573,29 @@ export function sanitizeNuvioLayout(
       saved.fontScope === 'app' || saved.fontScope === 'titles'
         ? saved.fontScope
         : base.fontScope ?? 'app',
+    fontFamily: ((): AppFontFamily => {
+      const f = saved.fontFamily;
+      if (
+        f === 'system' ||
+        f === 'geometric' ||
+        f === 'rounded' ||
+        f === 'serif' ||
+        f === 'netflix' ||
+        f === 'custom'
+      ) {
+        return f;
+      }
+      return base.fontFamily ?? 'system';
+    })(),
+    fontName: typeof saved.fontName === 'string' ? saved.fontName.slice(0, 80) : base.fontName ?? '',
+    fontSizeScale:
+      typeof saved.fontSizeScale === 'number' && Number.isFinite(saved.fontSizeScale)
+        ? Math.max(85, Math.min(125, Math.round(saved.fontSizeScale / 5) * 5))
+        : base.fontSizeScale ?? 100,
+    fontWeight:
+      typeof saved.fontWeight === 'number' && Number.isFinite(saved.fontWeight)
+        ? Math.max(300, Math.min(700, Math.round(saved.fontWeight / 100) * 100))
+        : base.fontWeight ?? 500,
     navPillStyle:
       saved.navPillStyle === 'glass' || saved.navPillStyle === 'accent'
         ? saved.navPillStyle
@@ -579,6 +613,18 @@ export function sanitizeNuvioLayout(
     navTranslucent:
       typeof saved.navTranslucent === 'boolean' ? saved.navTranslucent : base.navTranslucent,
     navBlur: typeof saved.navBlur === 'boolean' ? saved.navBlur : base.navBlur,
+    navBlurStrength: ((): NavBlurStrength => {
+      const b = saved.navBlurStrength;
+      return b === 'light' || b === 'medium' || b === 'strong'
+        ? b
+        : base.navBlurStrength ?? 'medium';
+    })(),
+    navGloss: ((): NavGlossMode => {
+      const g = saved.navGloss;
+      return g === 'off' || g === 'soft' || g === 'strong' ? g : base.navGloss ?? 'strong';
+    })(),
+    navGlow: typeof saved.navGlow === 'boolean' ? saved.navGlow : base.navGlow ?? true,
+    navMotion: typeof saved.navMotion === 'boolean' ? saved.navMotion : base.navMotion ?? true,
     navLabelMode:
       saved.navLabelMode === 'show' ||
       saved.navLabelMode === 'active' ||

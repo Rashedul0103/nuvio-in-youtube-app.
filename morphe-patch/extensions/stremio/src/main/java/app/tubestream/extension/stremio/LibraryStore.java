@@ -1132,7 +1132,7 @@ public final class LibraryStore {
         prefs.edit().putInt("pref_font_scale", Math.max(75, Math.min(150, scale))).apply();
     }
     public synchronized int getFontWeight() {
-        return Math.max(300, Math.min(700, prefs.getInt("pref_font_weight", 400)));
+        return Math.max(300, Math.min(700, prefs.getInt("pref_font_weight", 500)));
     }
     public synchronized void setFontWeight(int weight) {
         prefs.edit().putInt("pref_font_weight", Math.max(300, Math.min(700, weight))).apply();
@@ -1166,18 +1166,18 @@ public final class LibraryStore {
     public synchronized boolean getNavBlur() { return prefs.getBoolean("pref_nav_blur", true); }
     public synchronized void setNavBlur(boolean v) { prefs.edit().putBoolean("pref_nav_blur", v).apply(); }
     public synchronized String getNavLabelMode() {
-        String v = prefs.getString("pref_nav_label_mode", "show");
-        return ("active".equals(v) || "hide".equals(v)) ? v : "show";
+        String v = prefs.getString("pref_nav_label_mode", "hide");
+        return ("show".equals(v) || "active".equals(v) || "hide".equals(v)) ? v : "hide";
     }
     public synchronized void setNavLabelMode(String v) {
-        String clean = ("active".equals(v) || "hide".equals(v)) ? v : "show";
+        String clean = ("show".equals(v) || "active".equals(v) || "hide".equals(v)) ? v : "hide";
         prefs.edit().putString("pref_nav_label_mode", clean).apply();
     }
     public synchronized boolean getNavNarrow() { return prefs.getBoolean("pref_nav_narrow", false); }
     public synchronized void setNavNarrow(boolean v) { prefs.edit().putBoolean("pref_nav_narrow", v).apply(); }
-    public synchronized boolean getNavAutoHideScroll() { return prefs.getBoolean("pref_nav_auto_hide_scroll", false); }
+    public synchronized boolean getNavAutoHideScroll() { return prefs.getBoolean("pref_nav_auto_hide_scroll", true); }
     public synchronized void setNavAutoHideScroll(boolean v) { prefs.edit().putBoolean("pref_nav_auto_hide_scroll", v).apply(); }
-    public synchronized boolean getNavHideTelegram() { return prefs.getBoolean("pref_nav_hide_telegram", false); }
+    public synchronized boolean getNavHideTelegram() { return prefs.getBoolean("pref_nav_hide_telegram", true); }
     public synchronized void setNavHideTelegram(boolean v) { prefs.edit().putBoolean("pref_nav_hide_telegram", v).apply(); }
     public synchronized boolean getNavHideLibrary() { return prefs.getBoolean("pref_nav_hide_library", false); }
     public synchronized void setNavHideLibrary(boolean v) { prefs.edit().putBoolean("pref_nav_hide_library", v).apply(); }
@@ -1185,7 +1185,7 @@ public final class LibraryStore {
     public synchronized void setNavHideSearch(boolean v) { prefs.edit().putBoolean("pref_nav_hide_search", v).apply(); }
     public synchronized String getNavBlurStrength() { return prefs.getString("pref_nav_blur_strength", "medium"); }
     public synchronized void setNavBlurStrength(String v) { prefs.edit().putString("pref_nav_blur_strength", v).apply(); }
-    public synchronized String getNavGloss() { return prefs.getString("pref_nav_gloss", "soft"); }
+    public synchronized String getNavGloss() { return prefs.getString("pref_nav_gloss", "strong"); }
     public synchronized void setNavGloss(String v) { prefs.edit().putString("pref_nav_gloss", v).apply(); }
     public synchronized boolean getNavGlow() { return prefs.getBoolean("pref_nav_glow", true); }
     public synchronized void setNavGlow(boolean v) { prefs.edit().putBoolean("pref_nav_glow", v).apply(); }
@@ -1656,6 +1656,10 @@ public final class LibraryStore {
             settings.put("customBackground", getCustomBackground());
             settings.put("fontStyle", getFontStyle());
             settings.put("fontScope", getFontScope());
+            settings.put("fontFamily", getFontFamily());
+            settings.put("fontName", getFontName());
+            settings.put("fontScale", getFontScale());
+            settings.put("fontWeight", getFontWeight());
             settings.put("openingAnimation", getOpeningAnimation());
             settings.put("navPillStyle", getNavPillStyle());
             settings.put("navTintMode", getNavTintMode());
@@ -1853,19 +1857,23 @@ public final class LibraryStore {
                 if (settings.has("fontStyle")) setFontStyle(settings.optString("fontStyle", "embedded"));
                 if (settings.has("openingAnimation")) setOpeningAnimation(settings.optBoolean("openingAnimation", true));
                 if (settings.has("fontScope")) setFontScope(settings.optString("fontScope", "app"));
+                if (settings.has("fontFamily")) setFontFamily(settings.optString("fontFamily", "system"));
+                if (settings.has("fontName")) setFontName(settings.optString("fontName", ""));
+                if (settings.has("fontScale")) setFontScale(settings.optInt("fontScale", 100));
+                if (settings.has("fontWeight")) setFontWeight(settings.optInt("fontWeight", 500));
                 if (settings.has("navPillStyle")) setNavPillStyle(settings.optString("navPillStyle", "glass"));
                 if (settings.has("navTintMode")) setNavTintMode(settings.optString("navTintMode", "auto"));
                 if (settings.has("navOpacity")) setNavOpacity(settings.optString("navOpacity", "balanced"));
                 if (settings.has("navTranslucent")) setNavTranslucent(settings.optBoolean("navTranslucent", true));
                 if (settings.has("navBlur")) setNavBlur(settings.optBoolean("navBlur", true));
                 if (settings.has("navBlurStrength")) setNavBlurStrength(settings.optString("navBlurStrength", "medium"));
-                if (settings.has("navGloss")) setNavGloss(settings.optString("navGloss", "soft"));
+                if (settings.has("navGloss")) setNavGloss(settings.optString("navGloss", "strong"));
                 if (settings.has("navGlow")) setNavGlow(settings.optBoolean("navGlow", true));
                 if (settings.has("navMotion")) setNavMotion(settings.optBoolean("navMotion", true));
-                if (settings.has("navLabelMode")) setNavLabelMode(settings.optString("navLabelMode", "show"));
+                if (settings.has("navLabelMode")) setNavLabelMode(settings.optString("navLabelMode", "hide"));
                 if (settings.has("navNarrow")) setNavNarrow(settings.optBoolean("navNarrow", false));
-                if (settings.has("navAutoHideScroll")) setNavAutoHideScroll(settings.optBoolean("navAutoHideScroll", false));
-                if (settings.has("navHideTelegram")) setNavHideTelegram(settings.optBoolean("navHideTelegram", false));
+                if (settings.has("navAutoHideScroll")) setNavAutoHideScroll(settings.optBoolean("navAutoHideScroll", true));
+                if (settings.has("navHideTelegram")) setNavHideTelegram(settings.optBoolean("navHideTelegram", true));
                 if (settings.has("navHideLibrary")) setNavHideLibrary(settings.optBoolean("navHideLibrary", false));
                 if (settings.has("navHideSearch")) setNavHideSearch(settings.optBoolean("navHideSearch", false));
                 setFolderView(settings.optString("folderView", "auto"));

@@ -565,11 +565,28 @@ test('all user-facing settings are exposed on Android and Web', () => {
 
   const shared = ['Active pill style', 'Glass tint', 'Frost opacity', 'Translucent navigation bar',
     'Backdrop blur', 'Navigation bar labels', 'Auto-hide on scroll',
-    'Narrow navigation bar', 'Hide Telegram button', 'Hide Library button',
-    'Hide Search button', 'Reset navigation bar'];
+    'Compact height', 'Show Telegram button', 'Show Library button',
+    'Show floating Search button', 'Reset Navigation Bar',
+    'LIVE PREVIEW', 'Auto shades'];
   for (const label of shared) {
     assert.ok(activity.includes(label), `StremioActivity.java should expose "${label}"`);
     assert.ok(preview.includes(label), `MobilePreview.tsx should expose "${label}"`);
+  }
+  const sectionHeaders = [
+    /COLOUR THEME/i,
+    /POSTER SHELF/i,
+    /FONT FAMILY/i,
+    /SIZE &(?:amp;)? THICKNESS/i,
+    /LIVE SPECIMEN/i,
+    /QUICK PRESETS/i,
+    /GLASS SURFACE/i,
+    /ACTIVE PILL &(?:amp;)? MOTION/i,
+    /VISIBLE DOCK ITEMS/i,
+    /SIZING &(?:amp;)? BEHAVIOUR/i,
+  ];
+  for (const rx of sectionHeaders) {
+    assert.match(activity, rx, `StremioActivity.java should expose section ${rx}`);
+    assert.match(preview, rx, `MobilePreview.tsx should expose section ${rx}`);
   }
 });
 

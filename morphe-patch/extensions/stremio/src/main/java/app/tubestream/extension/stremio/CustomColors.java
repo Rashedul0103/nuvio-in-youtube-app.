@@ -7,8 +7,8 @@ import java.util.Locale;
 /** The "Custom" theme: two user-typed hex codes, with every other shade worked out from them. */
 final class CustomColors {
     static final String MODE = "custom";
-    static final String DEFAULT_ACCENT = "#7C4DFF";
-    static final String DEFAULT_BACKGROUND = "#101014";
+    static final String DEFAULT_ACCENT = "#7C4DEE";
+    static final String DEFAULT_BACKGROUND = "#39394A";
 
     private CustomColors() {}
 

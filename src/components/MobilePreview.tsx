@@ -89,6 +89,7 @@ import {
   saveRecentSearches,
 } from '../lib/storage';
 import type {
+  AppFontFamily,
   AppFontScope,
   AppFontStyle,
   CardEdgeCoverage,
@@ -99,6 +100,8 @@ import type {
   InstalledAddon,
   InstantPlayQualityKey,
   LibraryEntry,
+  NavBlurStrength,
+  NavGlossMode,
   NuvioLayoutPrefs,
   PatchConfig,
   PosterRadiusPreset,
@@ -395,6 +398,148 @@ function isColorDarkHex(hex: string): boolean {
   const [r, g, b] = parseHexRgb(hex);
   return (0.299 * r + 0.587 * g + 0.114 * b) < 128;
 }
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const toH = (x: number) =>
+    Math.max(0, Math.min(255, Math.round(x)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toH(r)}${toH(g)}${toH(b)}`.toUpperCase();
+}
+
+function shiftHex(hex: string, delta: number): string {
+  const [r, g, b] = parseHexRgb(hex);
+  return rgbToHex(r + delta, g + delta, b + delta);
+}
+
+function contrastTextOnHex(hex: string): string {
+  const [r, g, b] = parseHexRgb(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 158 ? '#111318' : '#FFFFFF';
+}
+
+function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const [rr, gg, bb] = parseHexRgb(hex);
+  const r = rr / 255;
+  const g = gg / 255;
+  const b = bb / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const s = max === 0 ? 0 : d / max;
+  return { h, s, v: max };
+}
+
+function hsvToHex(h: number, s: number, v: number): string {
+  const c = v * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = v - c;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return rgbToHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+
+const CP_QUICK_SWATCHES = [
+  '#7C4DEE',
+  '#E60A15',
+  '#1E88E5',
+  '#00BFA5',
+  '#FFB300',
+  '#1C1C22',
+  '#000000',
+  '#FFFFFF',
+] as const;
+
+const APPEARANCE_THEME_DESC: Record<NonNullable<NuvioLayoutPrefs['themeMode']>, string> = {
+  auto: "Follows your device's system Dark or Light schedule automatically.",
+  dark: 'Balanced low-glare charcoal surface with crisp cool-blue accents.',
+  amoled: 'True #000000 black background engineered for OLED battery savings.',
+  light: 'High-legibility soft sage daylight theme for bright environments.',
+  material: 'Material You colours from your wallpaper (Android 12+), following Dark/Light mode.',
+  custom: 'Pick your own signature accent colour across controls, pills, and glow.',
+};
+
+const APPEARANCE_GLASS_PRESETS: ReadonlyArray<{
+  id: 'liquid' | 'frosted' | 'accent' | 'solid';
+  label: string;
+  patch: Partial<NuvioLayoutPrefs>;
+}> = [
+  {
+    id: 'liquid',
+    label: 'Liquid',
+    patch: {
+      navTranslucent: true,
+      navTintMode: 'auto',
+      navOpacity: 'balanced',
+      navBlur: true,
+      navBlurStrength: 'medium',
+      navGloss: 'strong',
+      navPillStyle: 'glass',
+      navGlow: true,
+    },
+  },
+  {
+    id: 'frosted',
+    label: 'Subtle',
+    patch: {
+      navTranslucent: true,
+      navTintMode: 'auto',
+      navOpacity: 'subtle',
+      navBlur: true,
+      navBlurStrength: 'light',
+      navGloss: 'soft',
+      navPillStyle: 'glass',
+      navGlow: false,
+    },
+  },
+  {
+    id: 'accent',
+    label: 'Vibrant',
+    patch: {
+      navTranslucent: true,
+      navTintMode: 'dark',
+      navOpacity: 'balanced',
+      navBlur: true,
+      navBlurStrength: 'strong',
+      navGloss: 'strong',
+      navPillStyle: 'accent',
+      navGlow: true,
+    },
+  },
+  {
+    id: 'solid',
+    label: 'Solid',
+    patch: {
+      navTranslucent: false,
+      navBlur: false,
+      navGloss: 'off',
+      navPillStyle: 'accent',
+      navGlow: false,
+    },
+  },
+];
+
+const FONT_WEIGHT_NAMES: Record<number, string> = {
+  300: 'Light',
+  400: 'Regular',
+  500: 'Medium',
+  600: 'Semibold',
+  700: 'Bold',
+};
 
 function getStreamSortDisplayName(sort?: NuvioLayoutPrefs['streamSort']): string {
   if (sort === 'size') return 'Smallest';
@@ -826,6 +971,22 @@ export function MobilePreview({
 
   // Android-matched Settings navigation & subpage states
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
+  const [appearanceTab, setAppearanceTab] = useState<'theme' | 'type' | 'glass' | 'layout'>('theme');
+  const [showAppearancePreview, setShowAppearancePreview] = useState(true);
+  const [previewDockTab, setPreviewDockTab] = useState<'home' | 'library' | 'telegram' | 'settings'>('home');
+  const [previewScrollSimHidden, setPreviewScrollSimHidden] = useState(false);
+  const scrollSimTimerRef = useRef<number | null>(null);
+  const [showResetNavModal, setShowResetNavModal] = useState(false);
+  const [undoNavSnapshot, setUndoNavSnapshot] = useState<Partial<NuvioLayoutPrefs> | null>(null);
+  const [colorPickerTarget, setColorPickerTarget] = useState<null | 'accent' | 'bg'>(null);
+  const [cpHsv, setCpHsv] = useState<{ h: number; s: number; v: number }>({ h: 240, s: 0.23, v: 0.29 });
+  const [cpHexDraft, setCpHexDraft] = useState('#39394A');
+  const cpSvBoxRef = useRef<HTMLDivElement | null>(null);
+  const cpHueBarRef = useRef<HTMLDivElement | null>(null);
+  const [customFontInputDraft, setCustomFontInputDraft] = useState('');
+  const [customFontFileLabel, setCustomFontFileLabel] = useState('');
+  const [customFontLoadedFamily, setCustomFontLoadedFamily] = useState('');
+  const fontUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [homeLayoutTab, setHomeLayoutTab] = useState<'hero' | 'catalog' | 'cards' | 'rows'>('hero');
   const [showLiveHeroPreview, setShowLiveHeroPreview] = useState(true);
   const [showLiveCardPreview, setShowLiveCardPreview] = useState(true);
@@ -1368,10 +1529,14 @@ export function MobilePreview({
   const navOpacity = layoutPrefs.navOpacity ?? 'balanced';
   const navTranslucent = layoutPrefs.navTranslucent ?? true;
   const navBlur = layoutPrefs.navBlur ?? true;
-  const navLabelMode = layoutPrefs.navLabelMode ?? 'show';
+  const navBlurStrength: NavBlurStrength = layoutPrefs.navBlurStrength ?? 'medium';
+  const navGloss: NavGlossMode = layoutPrefs.navGloss ?? 'strong';
+  const navGlow = layoutPrefs.navGlow ?? true;
+  const navMotion = layoutPrefs.navMotion ?? true;
+  const navLabelMode = layoutPrefs.navLabelMode ?? 'hide';
   const navNarrow = layoutPrefs.navNarrow ?? false;
-  const navAutoHideScroll = layoutPrefs.navAutoHideScroll ?? false;
-  const navHideTelegram = layoutPrefs.navHideTelegram ?? false;
+  const navAutoHideScroll = layoutPrefs.navAutoHideScroll ?? true;
+  const navHideTelegram = layoutPrefs.navHideTelegram ?? true;
   const navHideLibrary = layoutPrefs.navHideLibrary ?? false;
   const navHideSearch = layoutPrefs.navHideSearch ?? false;
 
@@ -1953,14 +2118,45 @@ export function MobilePreview({
     setSettingsNotice(null);
   };
 
+  const captureNavSnapshot = (): Partial<NuvioLayoutPrefs> => ({
+    navPillStyle: layoutPrefs.navPillStyle,
+    navTintMode: layoutPrefs.navTintMode,
+    navOpacity: layoutPrefs.navOpacity,
+    navTranslucent: layoutPrefs.navTranslucent,
+    navBlur: layoutPrefs.navBlur,
+    navBlurStrength: layoutPrefs.navBlurStrength,
+    navGloss: layoutPrefs.navGloss,
+    navGlow: layoutPrefs.navGlow,
+    navMotion: layoutPrefs.navMotion,
+    navLabelMode: layoutPrefs.navLabelMode,
+    navNarrow: layoutPrefs.navNarrow,
+    navAutoHideScroll: layoutPrefs.navAutoHideScroll,
+    navHideTelegram: layoutPrefs.navHideTelegram,
+    navHideLibrary: layoutPrefs.navHideLibrary,
+    navHideSearch: layoutPrefs.navHideSearch,
+  });
+
+  const restoreNavSnapshot = () => {
+    if (!undoNavSnapshot) return;
+    setLayoutPrefs((p) => ({ ...p, ...undoNavSnapshot }));
+    setUndoNavSnapshot(null);
+    setSettingsNotice(null);
+  };
+
   const showNotice = (msg: string, allowUndo = false) => {
-    if (!allowUndo) setUndoRowsSnapshot(null);
+    if (!allowUndo) {
+      setUndoRowsSnapshot(null);
+      setUndoNavSnapshot(null);
+    }
     setSettingsNotice(msg);
     window.setTimeout(
       () =>
         setSettingsNotice((curr) => {
           if (curr === msg) {
-            if (allowUndo) setUndoRowsSnapshot(null);
+            if (allowUndo) {
+              setUndoRowsSnapshot(null);
+              setUndoNavSnapshot(null);
+            }
             return null;
           }
           return curr;
@@ -2638,25 +2834,50 @@ export function MobilePreview({
       ? 'material'
       : (layoutPrefs.hostTheme || 'youtube') as 'light' | 'dark' | 'amoled' | 'material';
 
-  const customBgHex = normalizeHex(layoutPrefs.customBackground, '#101014');
-  const customAccentHex = normalizeHex(layoutPrefs.customAccent, '#7C4DFF');
+  const customBgHex = normalizeHex(layoutPrefs.customBackground, '#39394A');
+  const customAccentHex = normalizeHex(layoutPrefs.customAccent, '#7C4DEE');
   const isCustomDark = isColorDarkHex(customBgHex);
   const activeFontStyle: AppFontStyle =
     layoutPrefs.fontStyle === 'geometric' || layoutPrefs.fontStyle === 'system'
       ? layoutPrefs.fontStyle
       : 'embedded';
+  const activeFontFamily: AppFontFamily =
+    layoutPrefs.fontFamily === 'geometric' ||
+    layoutPrefs.fontFamily === 'rounded' ||
+    layoutPrefs.fontFamily === 'serif' ||
+    layoutPrefs.fontFamily === 'netflix' ||
+    layoutPrefs.fontFamily === 'custom'
+      ? layoutPrefs.fontFamily
+      : 'system';
+  const activeFontScale = Math.max(85, Math.min(125, layoutPrefs.fontSizeScale ?? 100));
+  const activeFontWeight = Math.max(300, Math.min(700, layoutPrefs.fontWeight ?? 500));
   const activeFontScope: AppFontScope = layoutPrefs.fontScope === 'titles' ? 'titles' : 'app';
-  const geometricFontStack = `'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif`;
+  const geometricFontStack = `'Avenir Next', 'Century Gothic', 'Plus Jakarta Sans', 'Trebuchet MS', sans-serif`;
+  const roundedFontStack = `ui-rounded, 'SF Pro Rounded', 'Nunito', 'Segoe UI', system-ui, sans-serif`;
+  const editorialFontStack = `Georgia, 'Times New Roman', serif`;
   const systemFontStack = `system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
   const embeddedFontStack = embeddedFontMeta.available
-    ? `'TubeStreamEmbedded', ${geometricFontStack}`
+    ? `'TubeStreamEmbedded', 'Netflix Sans', ${geometricFontStack}`
     : geometricFontStack;
+  const netflixFontStack = embeddedFontMeta.available
+    ? `'TubeStreamEmbedded', 'Netflix Sans', 'Helvetica Neue', 'Arial Nova', 'Segoe UI', sans-serif`
+    : `'Netflix Sans', 'Helvetica Neue', 'Arial Nova', 'Segoe UI', sans-serif`;
   const resolvedFontStack =
-    activeFontStyle === 'system'
-      ? systemFontStack
+    activeFontFamily === 'custom' && (customFontLoadedFamily || layoutPrefs.fontName)
+      ? `"${customFontLoadedFamily || layoutPrefs.fontName}", ${systemFontStack}`
+      : activeFontFamily === 'netflix'
+      ? netflixFontStack
+      : activeFontFamily === 'rounded'
+      ? roundedFontStack
+      : activeFontFamily === 'serif'
+      ? editorialFontStack
+      : activeFontFamily === 'geometric'
+      ? geometricFontStack
+      : activeFontStyle === 'embedded'
+      ? embeddedFontStack
       : activeFontStyle === 'geometric'
       ? geometricFontStack
-      : embeddedFontStack;
+      : systemFontStack;
 
   const customThemeStyle: React.CSSProperties = {
     ...(effectiveTheme === 'custom'
@@ -2666,11 +2887,11 @@ export function MobilePreview({
           const [ar, ag, ab] = parseHexRgb(customAccentHex);
           return {
             ['--yt-bg' as string]: customBgHex,
-            ['--yt-surface' as string]: mixHex(customBgHex, toward, 0.06),
-            ['--yt-surface-2' as string]: mixHex(customBgHex, toward, 0.12),
+            ['--yt-surface' as string]: shiftHex(customBgHex, isCustomDark ? 12 : -10),
+            ['--yt-surface-2' as string]: shiftHex(customBgHex, isCustomDark ? 22 : -18),
             ['--yt-border' as string]: `rgba(${tr}, ${tg}, ${tb}, 0.11)`,
-            ['--yt-text' as string]: mixHex(customBgHex, toward, 0.94),
-            ['--yt-muted' as string]: mixHex(customBgHex, toward, 0.66),
+            ['--yt-text' as string]: isCustomDark ? '#F2F3F7' : '#16181C',
+            ['--yt-muted' as string]: isCustomDark ? '#A9AEBD' : '#525866',
             ['--yt-accent' as string]: customAccentHex,
             ['--yt-accent-container' as string]: `rgba(${ar}, ${ag}, ${ab}, 0.2)`,
             ['--yt-on-accent-container' as string]: mixHex(customAccentHex, toward, 0.42),
@@ -2678,6 +2899,8 @@ export function MobilePreview({
         })()
       : {}),
     ['--font-display' as string]: resolvedFontStack,
+    ['--app-font-scale' as string]: String(activeFontScale / 100),
+    ['--app-font-weight' as string]: String(activeFontWeight),
     ...(activeFontScope === 'app' ? { fontFamily: resolvedFontStack } : {}),
   };
 
@@ -3102,6 +3325,17 @@ export function MobilePreview({
                   </span>
                 )}
               </div>
+              {stremioTab === 'settings' && settingsPage === 'appearance' && (
+                <button
+                  type="button"
+                  onClick={() => setShowResetNavModal(true)}
+                  title="Reset Navigation Bar"
+                  className="ml-auto shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-white/[0.08] text-[11px] font-semibold text-[var(--yt-muted)] hover:text-[var(--yt-text)] transition-colors"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset
+                </button>
+              )}
               {stremioTab === 'settings' && settingsPage === 'home' && (() => {
                 const onCount = editableHomeRows.filter(
                   (r) => !hiddenHomeRows[r.key] && !addonsOffHome[r.addonTag]
@@ -4626,10 +4860,10 @@ export function MobilePreview({
                   {settingsNotice && (
                     <div className="px-3 py-2 rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-surface-2)] text-[11.5px] font-medium text-[var(--yt-text)] flex items-center justify-between gap-2 shadow-lg">
                       <span className="truncate">{settingsNotice}</span>
-                      {undoRowsSnapshot && (
+                      {(undoRowsSnapshot || undoNavSnapshot) && (
                         <button
                           type="button"
-                          onClick={restoreRowsSnapshot}
+                          onClick={undoNavSnapshot ? restoreNavSnapshot : restoreRowsSnapshot}
                           className="shrink-0 px-2.5 py-0.5 rounded-full bg-[var(--yt-accent)]/20 text-[var(--yt-accent)] text-[11px] font-bold"
                         >
                           Undo
@@ -4816,351 +5050,1293 @@ export function MobilePreview({
                     );
                   })()}
 
-                  {/* SUB-PAGE 1: APPEARANCE */}
-                  {settingsPage === 'appearance' && (
-                    <>
-                      <SettingsSectionHeader title="Theme & Display" />
-                      <SettingsCard className="p-3 space-y-2.5">
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Theme</p>
-                          <SettingsSegmentedRow
-                            wrap
-                            options={[
-                              { id: 'auto', label: 'Auto' },
-                              { id: 'dark', label: 'Dark' },
-                              { id: 'amoled', label: 'AMOLED' },
-                              { id: 'light', label: 'Light' },
-                              { id: 'material', label: 'Material' },
-                              { id: 'custom', label: 'Custom' },
-                            ] as const}
-                            value={layoutPrefs.themeMode ?? 'auto'}
-                            onChange={(val) =>
-                              setLayoutPrefs((p) => ({
-                                ...p,
-                                themeMode: val,
-                                ...(val === 'amoled'
-                                  ? { hostTheme: 'amoled' }
-                                  : val === 'auto'
-                                  ? {}
-                                  : { hostTheme: 'youtube' }),
-                              }))
-                            }
-                          />
-                          {layoutPrefs.themeMode === 'custom' && (
-                            <div className="pt-2 space-y-2.5">
-                              <p className="text-[11px] text-[var(--yt-muted)]">
-                                Tap a color circle to pick, or type its code.
-                              </p>
-                              {[
-                                { label: 'Accent', value: customAccentDraft, set: setCustomAccentDraft },
-                                { label: 'Background', value: customBgDraft, set: setCustomBgDraft },
-                              ].map((row) => (
-                                <div key={row.label} className="flex items-center gap-2.5">
-                                  <span className="w-20 text-[12px] font-semibold">{row.label}</span>
-                                  <input
-                                    type="color"
-                                    value={normalizeHex(row.value, row.label === 'Accent' ? '#7C4DFF' : '#101014')}
-                                    onChange={(e) => row.set(e.target.value.toUpperCase())}
-                                    aria-label={`Pick ${row.label} color`}
-                                    className="h-8 w-8 rounded-full border border-[var(--yt-border)] bg-transparent cursor-pointer shrink-0 p-0.5"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={row.value}
-                                    onChange={(e) => {
-                                      row.set(e.target.value.toUpperCase());
-                                      setCustomColorError(null);
+                  {/* SUB-PAGE 1: APPEARANCE (Restored 4-Tab Redesign: Theme · Type · Glass · Tabs) */}
+                  {settingsPage === 'appearance' && (() => {
+                    const activeThemeMode = layoutPrefs.themeMode ?? 'material';
+                    const activeThemeLabel =
+                      activeThemeMode === 'material' ? 'Material You' : getThemeDisplayName(activeThemeMode);
+                    const draftAccentSafe = /^#[0-9A-F]{6}$/.test(customAccentDraft.trim().toUpperCase())
+                      ? customAccentDraft.trim().toUpperCase()
+                      : customAccentHex;
+                    const draftBgSafe = /^#[0-9A-F]{6}$/.test(customBgDraft.trim().toUpperCase())
+                      ? customBgDraft.trim().toUpperCase()
+                      : customBgHex;
+                    const isDraftLightBg = !isColorDarkHex(draftBgSafe);
+                    const showLibrary = !navHideLibrary;
+                    const showTelegram = !navHideTelegram;
+                    const showSearch = !navHideSearch;
+                    const activeGlassPresetId =
+                      APPEARANCE_GLASS_PRESETS.find((pr) =>
+                        Object.entries(pr.patch).every(
+                          ([k, v]) => layoutPrefs[k as keyof NuvioLayoutPrefs] === v
+                        )
+                      )?.id ?? null;
+
+                    const isLightMode = effectiveTheme === 'light';
+                    const dockAlphaMap: Record<'subtle' | 'balanced' | 'solid', number> = {
+                      subtle: 0.24,
+                      balanced: 0.46,
+                      solid: 0.78,
+                    };
+                    const dockBlurMap: Record<NavBlurStrength, number> = {
+                      light: 6,
+                      medium: 14,
+                      strong: 24,
+                    };
+                    const dockGlossAlpha = !navTranslucent
+                      ? 0
+                      : navGloss === 'off'
+                      ? 0
+                      : navGloss === 'soft'
+                      ? 0.16
+                      : 0.3;
+                    const dockBg = !navTranslucent
+                      ? isLightMode
+                        ? '#ffffff'
+                        : '#1f231b'
+                      : navTintMode === 'dark'
+                      ? `rgba(14, 16, 13, ${dockAlphaMap[navOpacity] + 0.14})`
+                      : isLightMode
+                      ? `rgba(255, 255, 255, ${Math.min(0.92, dockAlphaMap[navOpacity] + 0.16)})`
+                      : `rgba(235, 240, 230, ${dockAlphaMap[navOpacity] * 0.42})`;
+                    const dockBorder = !navTranslucent
+                      ? isLightMode
+                        ? 'rgba(0,0,0,0.12)'
+                        : 'rgba(255,255,255,0.1)'
+                      : navTintMode === 'dark'
+                      ? 'rgba(255,255,255,0.14)'
+                      : isLightMode
+                      ? 'rgba(25,29,22,0.14)'
+                      : 'rgba(255,255,255,0.22)';
+                    const dockIconColor = !navTranslucent
+                      ? isLightMode
+                        ? '#20251b'
+                        : '#e8ece3'
+                      : navTintMode === 'dark'
+                      ? '#f0f3ec'
+                      : isLightMode
+                      ? '#1b2016'
+                      : '#f3f6ef';
+                    const dockBlurCss =
+                      navTranslucent && navBlur ? `blur(${dockBlurMap[navBlurStrength]}px)` : 'none';
+                    const [accentR, accentG, accentB] = parseHexRgb(
+                      effectiveTheme === 'custom'
+                        ? customAccentHex
+                        : effectiveTheme === 'dark'
+                        ? '#5E84D6'
+                        : effectiveTheme === 'light'
+                        ? '#5B7E30'
+                        : '#749B42'
+                    );
+                    const dockShadowCss = navGlow
+                      ? `0 10px 26px -6px rgba(${accentR}, ${accentG}, ${accentB}, 0.5), 0 4px 14px rgba(0, 0, 0, 0.3)`
+                      : '0 8px 20px -6px rgba(0, 0, 0, 0.38)';
+                    const previewFontLabel =
+                      activeFontFamily === 'custom'
+                        ? customFontFileLabel || layoutPrefs.fontName || 'Custom'
+                        : activeFontFamily === 'netflix'
+                        ? 'Netflix'
+                        : activeFontFamily === 'rounded'
+                        ? 'Rounded'
+                        : activeFontFamily === 'serif'
+                        ? 'Editorial'
+                        : activeFontFamily === 'geometric'
+                        ? 'Geometric'
+                        : activeFontStyle === 'embedded'
+                        ? 'Embedded'
+                        : 'System';
+
+                    const previewPosters = [
+                      {
+                        title: 'Solstice Drift',
+                        year: '2026',
+                        bg: 'linear-gradient(160deg, #e07a5f 0%, #7d382b 58%, #221417 100%)',
+                        shape: 'circle' as const,
+                      },
+                      {
+                        title: 'Glass Harbor',
+                        year: '2025',
+                        bg: 'linear-gradient(160deg, #4b8f8c 0%, #244b57 58%, #101d24 100%)',
+                        shape: 'diamond' as const,
+                      },
+                      {
+                        title: 'Amber Station',
+                        year: '2026',
+                        bg: 'linear-gradient(160deg, #c9a24b 0%, #6b5322 58%, #1f190e 100%)',
+                        shape: 'bar' as const,
+                      },
+                      {
+                        title: 'Night Signal',
+                        year: '2024',
+                        bg: 'linear-gradient(160deg, #6b7fd7 0%, #313b73 58%, #13162b 100%)',
+                        shape: 'circle' as const,
+                      },
+                    ];
+                    const isCompactShelf = layoutPrefs.posterSize === 'compact';
+
+                    return (
+                      <div className="space-y-3 pb-4" style={{ fontFamily: resolvedFontStack }}>
+                        {/* Sticky Live Preview Card */}
+                        <div
+                          className="sticky top-0 z-20 -mx-3.5 px-3.5 pt-0.5 pb-2 bg-[var(--yt-bg)]/95 backdrop-blur-md"
+                        >
+                          <div
+                            className={`relative rounded-[20px] overflow-hidden border border-white/15 shadow-lg transition-all duration-300 ${
+                              showAppearancePreview ? 'h-[196px]' : 'h-[74px]'
+                            }`}
+                            style={{
+                              background: isLightMode
+                                ? 'radial-gradient(circle at 18% 22%, rgba(107,148,56,0.28), transparent 55%), radial-gradient(circle at 86% 78%, rgba(88,134,110,0.22), transparent 55%), linear-gradient(155deg, #cfd9c2 0%, #e4ebda 48%, #f2f5ee 100%)'
+                                : `radial-gradient(circle at 18% 22%, rgba(${accentR},${accentG},${accentB},0.34), transparent 55%), radial-gradient(circle at 86% 78%, rgba(74,114,96,0.28), transparent 55%), linear-gradient(155deg, color-mix(in srgb, var(--yt-surface-2) 88%, #0f160c) 0%, var(--yt-bg) 100%)`,
+                            }}
+                          >
+                            {/* Preview toolbar */}
+                            <div className="relative z-10 flex items-center justify-between px-2.5 pt-2 pb-1">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md border border-white/12 text-[9.5px] font-bold tracking-[0.04em] uppercase text-[#eef2e9]">
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ background: 'var(--yt-accent)' }}
+                                />
+                                LIVE PREVIEW
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!navAutoHideScroll) {
+                                      showNotice('Auto-hide on scroll is OFF');
+                                      return;
+                                    }
+                                    if (scrollSimTimerRef.current) {
+                                      window.clearTimeout(scrollSimTimerRef.current);
+                                    }
+                                    setPreviewScrollSimHidden(true);
+                                    showNotice('Scrolling down — dock hidden');
+                                    scrollSimTimerRef.current = window.setTimeout(() => {
+                                      setPreviewScrollSimHidden(false);
+                                      showNotice('Scrolling up — dock restored');
+                                    }, 1500);
+                                  }}
+                                  className="px-2 py-0.5 rounded-full border border-white/15 bg-black/50 hover:bg-black/70 backdrop-blur-md text-[9.5px] font-semibold text-[#eef2e9] transition-colors"
+                                >
+                                  Simulate scroll
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowAppearancePreview((v) => !v)}
+                                  className="px-2 py-0.5 rounded-full border border-white/15 bg-black/50 hover:bg-black/70 backdrop-blur-md text-[9.5px] font-semibold text-[#eef2e9] transition-colors"
+                                >
+                                  {showAppearancePreview ? 'Hide' : 'Show'}
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Mini Poster Shelf */}
+                            <div
+                              className={`relative z-[2] grid gap-1.5 px-2.5 pt-1 transition-all duration-200 ${
+                                isCompactShelf ? 'grid-cols-4' : 'grid-cols-3'
+                              } ${showAppearancePreview ? 'opacity-100' : 'opacity-0 pointer-events-none -translate-y-2'}`}
+                            >
+                              {previewPosters
+                                .slice(0, isCompactShelf ? 4 : 3)
+                                .map((p) => (
+                                  <div key={p.title} className="flex flex-col gap-1 min-w-0">
+                                    <div
+                                      className="relative aspect-[2/2.35] rounded-[8px] overflow-hidden border border-white/15 shadow-md"
+                                      style={{ background: p.bg }}
+                                    >
+                                      <div className="absolute inset-0 bg-gradient-to-b from-white/12 via-transparent to-black/45" />
+                                      <div className="absolute inset-0 flex items-center justify-center">
+                                        {p.shape === 'circle' && (
+                                          <div className="h-7 w-7 rounded-full bg-white/22 border-[1.5px] border-white/45" />
+                                        )}
+                                        {p.shape === 'diamond' && (
+                                          <div className="h-5 w-5 rotate-45 bg-white/20 border-[1.5px] border-white/45" />
+                                        )}
+                                        {p.shape === 'bar' && (
+                                          <div className="w-8 h-3 rounded-full bg-white/25 border-[1.5px] border-white/40" />
+                                        )}
+                                      </div>
+                                    </div>
+                                    {(showPosterLabels || (layoutPrefs.showPosterYear ?? true)) && (
+                                      <div className="px-0.5 leading-tight">
+                                        {showPosterLabels && (
+                                          <p
+                                            className="truncate text-[var(--yt-text)]"
+                                            style={{
+                                              fontSize: `${9 * (activeFontScale / 100)}px`,
+                                              fontWeight: Math.min(800, activeFontWeight + 150),
+                                            }}
+                                          >
+                                            {p.title}
+                                          </p>
+                                        )}
+                                        {(layoutPrefs.showPosterYear ?? true) && (
+                                          <p
+                                            className="text-[var(--yt-text)] opacity-65"
+                                            style={{
+                                              fontSize: `${8 * (activeFontScale / 100)}px`,
+                                              fontWeight: activeFontWeight,
+                                            }}
+                                          >
+                                            {p.year}
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                            </div>
+
+                            {/* Live Floating Navigation Dock */}
+                            <div
+                              className={`absolute inset-x-0 bottom-2.5 z-10 flex items-center justify-center gap-2 px-2.5 transition-all duration-300 ${
+                                previewScrollSimHidden ? 'translate-y-16 opacity-0' : 'translate-y-0 opacity-100'
+                              }`}
+                            >
+                              <div
+                                className={`relative inline-flex items-center rounded-full overflow-hidden max-w-full transition-all ${
+                                  navNarrow ? 'px-1 py-0.5 gap-0.5' : 'p-1 gap-0.5'
+                                }`}
+                                style={{
+                                  background: dockBg,
+                                  border: `1px solid ${dockBorder}`,
+                                  backdropFilter: dockBlurCss,
+                                  WebkitBackdropFilter: dockBlurCss,
+                                  boxShadow: dockShadowCss,
+                                }}
+                              >
+                                {dockGlossAlpha > 0 && (
+                                  <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 rounded-full"
+                                    style={{
+                                      background: `linear-gradient(180deg, rgba(255,255,255,${dockGlossAlpha}) 0%, rgba(255,255,255,0.02) 48%, rgba(255,255,255,0.06) 100%)`,
                                     }}
-                                    maxLength={7}
-                                    className="flex-1 h-8 px-2.5 rounded-[8px] bg-[var(--yt-bg)] border border-[var(--yt-border)] text-[12px] font-mono outline-none focus:ring-1 focus:ring-[var(--yt-accent)]"
+                                  />
+                                )}
+                                {(
+                                  [
+                                    { id: 'home' as const, label: 'Home', show: true },
+                                    { id: 'library' as const, label: 'Library', show: showLibrary },
+                                    { id: 'telegram' as const, label: 'Telegram', show: showTelegram },
+                                    { id: 'settings' as const, label: 'Settings', show: true },
+                                  ]
+                                )
+                                  .filter((t) => t.show)
+                                  .map((tab) => {
+                                    const isAct = previewDockTab === tab.id;
+                                    const showLbl =
+                                      navLabelMode === 'show' || (navLabelMode === 'active' && isAct);
+                                    return (
+                                      <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setPreviewDockTab(tab.id)}
+                                        className={`relative z-[2] inline-flex items-center gap-1 rounded-full whitespace-nowrap transition-all ${
+                                          navMotion ? 'active:scale-[0.88]' : ''
+                                        } ${navNarrow ? 'px-2 py-1 text-[9.5px]' : 'px-2.5 py-1.5 text-[10px]'}`}
+                                        style={{
+                                          color: isAct
+                                            ? navPillStyle === 'accent'
+                                              ? '#ffffff'
+                                              : isLightMode && navTintMode !== 'dark' && navTranslucent
+                                              ? '#161a12'
+                                              : '#ffffff'
+                                            : dockIconColor,
+                                          background: isAct
+                                            ? navPillStyle === 'accent'
+                                              ? 'var(--yt-accent)'
+                                              : 'rgba(255,255,255,0.2)'
+                                            : 'transparent',
+                                          boxShadow: isAct
+                                            ? navGlow
+                                              ? `inset 0 1px 0 rgba(255,255,255,0.35), 0 0 14px rgba(${accentR},${accentG},${accentB},0.58)`
+                                              : navPillStyle === 'glass'
+                                              ? 'inset 0 1px 0 rgba(255,255,255,0.35)'
+                                              : 'none'
+                                            : 'none',
+                                          fontWeight: Math.min(800, activeFontWeight + 150),
+                                        }}
+                                      >
+                                        {tab.id === 'home' && <Home className="h-3.5 w-3.5 shrink-0" />}
+                                        {tab.id === 'library' && <Bookmark className="h-3.5 w-3.5 shrink-0" />}
+                                        {tab.id === 'telegram' && (
+                                          <svg
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="2"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            className="h-3.5 w-3.5 shrink-0"
+                                          >
+                                            <path d="M22 2L11 13" />
+                                            <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+                                          </svg>
+                                        )}
+                                        {tab.id === 'settings' && <Settings className="h-3.5 w-3.5 shrink-0" />}
+                                        {showLbl && <span>{tab.label}</span>}
+                                      </button>
+                                    );
+                                  })}
+                              </div>
+                              {showSearch && (
+                                <button
+                                  type="button"
+                                  aria-label="Search preview"
+                                  onClick={() => showNotice('Search preview tapped')}
+                                  className={`relative rounded-full grid place-items-center shrink-0 overflow-hidden transition-all ${
+                                    navMotion ? 'active:scale-[0.88]' : ''
+                                  } ${navNarrow ? 'h-8 w-8' : 'h-9 w-9'}`}
+                                  style={{
+                                    background: dockBg,
+                                    border: `1px solid ${dockBorder}`,
+                                    backdropFilter: dockBlurCss,
+                                    WebkitBackdropFilter: dockBlurCss,
+                                    boxShadow: dockShadowCss,
+                                    color: dockIconColor,
+                                  }}
+                                >
+                                  {dockGlossAlpha > 0 && (
+                                    <div
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute inset-0 rounded-full"
+                                      style={{
+                                        background: `linear-gradient(180deg, rgba(255,255,255,${dockGlossAlpha}) 0%, transparent 55%)`,
+                                      }}
+                                    />
+                                  )}
+                                  <Search className="h-3.5 w-3.5 relative z-[2]" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 4-Tab Segmented Bar: Theme | Type | Glass | Tabs */}
+                        <div
+                          role="tablist"
+                          aria-label="Appearance categories"
+                          className="grid grid-cols-4 gap-1 p-1 rounded-[14px] bg-[var(--yt-surface)] border border-[var(--yt-border)]"
+                        >
+                          {(
+                            [
+                              { id: 'theme' as const, label: 'Theme' },
+                              { id: 'type' as const, label: 'Type' },
+                              { id: 'glass' as const, label: 'Glass' },
+                              { id: 'layout' as const, label: 'Tabs' },
+                            ]
+                          ).map((tab) => {
+                            const active = appearanceTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() => setAppearanceTab(tab.id)}
+                                className={`h-8 rounded-[10px] text-[12px] font-semibold transition-all ${
+                                  active
+                                    ? 'bg-[var(--yt-accent)] text-white shadow-sm'
+                                    : 'text-[var(--yt-muted)] hover:text-[var(--yt-text)]'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* TAB 1: THEME */}
+                        {appearanceTab === 'theme' && (
+                          <div className="space-y-3">
+                            <SettingsCard className="p-3.5 space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                  Colour Theme
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] text-[10px] font-semibold">
+                                  {activeThemeLabel}
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2">
+                                {(
+                                  [
+                                    {
+                                      id: 'auto' as const,
+                                      name: 'Auto',
+                                      bg: 'linear-gradient(135deg, #243832 50%, #dce6e0 50%)',
+                                      dot: '#6c9684',
+                                      lightBorder: false,
+                                    },
+                                    {
+                                      id: 'dark' as const,
+                                      name: 'Dark',
+                                      bg: '#1b1b1f',
+                                      dot: '#5e84d6',
+                                      lightBorder: false,
+                                    },
+                                    {
+                                      id: 'amoled' as const,
+                                      name: 'AMOLED',
+                                      bg: '#000000',
+                                      dot: '#7ca34a',
+                                      lightBorder: false,
+                                    },
+                                    {
+                                      id: 'light' as const,
+                                      name: 'Light',
+                                      bg: '#f4f5f0',
+                                      dot: '#5b7e30',
+                                      lightBorder: true,
+                                    },
+                                    {
+                                      id: 'material' as const,
+                                      name: 'Material',
+                                      bg: 'linear-gradient(135deg, #1d211a, #2f3b24)',
+                                      dot: '#749b42',
+                                      lightBorder: false,
+                                    },
+                                    {
+                                      id: 'custom' as const,
+                                      name: 'Custom',
+                                      bg: 'conic-gradient(from 45deg, #749b42, #4a90e2, #d96b6b, #d9a441, #749b42)',
+                                      dot: '#ffffff',
+                                      lightBorder: false,
+                                    },
+                                  ]
+                                ).map((swatch) => {
+                                  const active = activeThemeMode === swatch.id;
+                                  return (
+                                    <button
+                                      key={swatch.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setLayoutPrefs((p) => ({
+                                          ...p,
+                                          themeMode: swatch.id,
+                                          ...(swatch.id === 'amoled'
+                                            ? { hostTheme: 'amoled' }
+                                            : swatch.id === 'auto'
+                                            ? {}
+                                            : { hostTheme: 'youtube' }),
+                                        }))
+                                      }
+                                      className={`rounded-[14px] border-[1.5px] p-1.5 flex flex-col items-center gap-1.5 transition-all ${
+                                        active
+                                          ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/15'
+                                          : 'border-[var(--yt-border)] bg-[var(--yt-bg)]/60 hover:border-white/20'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-full h-7 rounded-[8px] flex items-end justify-end p-1 border ${
+                                          swatch.lightBorder ? 'border-black/15' : 'border-white/15'
+                                        }`}
+                                        style={{ background: swatch.bg }}
+                                      >
+                                        <span
+                                          className="h-2.5 w-2.5 rounded-full border border-white/50"
+                                          style={{ background: swatch.dot }}
+                                        />
+                                      </span>
+                                      <span className="text-[11px] font-semibold">{swatch.name}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <p className="text-[11.5px] leading-snug text-[var(--yt-muted)]">
+                                {APPEARANCE_THEME_DESC[activeThemeMode]}
+                              </p>
+
+                              {activeThemeMode === 'custom' && (
+                                <div className="pt-2.5 border-t border-[var(--yt-border)] space-y-2.5">
+                                  <div className="grid grid-cols-2 gap-2">
+                                    {(
+                                      [
+                                        {
+                                          target: 'accent' as const,
+                                          label: 'Accent',
+                                          role: 'Pills & glow',
+                                          value: customAccentDraft,
+                                          safe: draftAccentSafe,
+                                          setValue: setCustomAccentDraft,
+                                        },
+                                        {
+                                          target: 'bg' as const,
+                                          label: 'Background',
+                                          role: 'Base surface',
+                                          value: customBgDraft,
+                                          safe: draftBgSafe,
+                                          setValue: setCustomBgDraft,
+                                        },
+                                      ]
+                                    ).map((tile) => (
+                                      <div
+                                        key={tile.target}
+                                        className="rounded-[14px] border border-[var(--yt-border)] bg-[var(--yt-bg)]/70 p-2.5 space-y-2"
+                                      >
+                                        <div className="flex items-center gap-2">
+                                          <button
+                                            type="button"
+                                            aria-label={`Pick ${tile.label.toLowerCase()} color`}
+                                            onClick={() => {
+                                              setColorPickerTarget(tile.target);
+                                              setCpHsv(hexToHsv(tile.safe));
+                                              setCpHexDraft(tile.safe);
+                                            }}
+                                            className="h-7 w-7 rounded-full border-2 border-white/30 shadow shrink-0 transition-transform hover:scale-105"
+                                            style={{ background: tile.safe }}
+                                          />
+                                          <div className="min-w-0 leading-tight">
+                                            <p className="text-[12px] font-bold truncate">{tile.label}</p>
+                                            <p className="text-[9.5px] text-[var(--yt-muted)] truncate">
+                                              {tile.role}
+                                            </p>
+                                          </div>
+                                        </div>
+                                        <input
+                                          type="text"
+                                          value={tile.value}
+                                          maxLength={7}
+                                          aria-label={`${tile.label} hex code`}
+                                          onChange={(e) => {
+                                            tile.setValue(e.target.value.toUpperCase());
+                                            setCustomColorError(null);
+                                          }}
+                                          className="w-full h-7 px-2 rounded-[9px] bg-[var(--yt-surface)] border border-[var(--yt-border)] text-[11px] font-mono font-bold text-center uppercase outline-none focus:border-[var(--yt-accent)]"
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[11px] bg-[var(--yt-bg)]/70 border border-[var(--yt-border)]">
+                                    <span className="text-[10px] font-medium text-[var(--yt-muted)]">
+                                      Auto shades (Card • Text)
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      {[
+                                        draftBgSafe,
+                                        shiftHex(draftBgSafe, isDraftLightBg ? -10 : 12),
+                                        shiftHex(draftBgSafe, isDraftLightBg ? -18 : 22),
+                                        isDraftLightBg ? '#16181C' : '#F2F3F7',
+                                      ].map((chip, i) => (
+                                        <span
+                                          key={`shade-${i}`}
+                                          className="h-3.5 w-3.5 rounded-[4px] border border-white/20"
+                                          style={{ background: chip }}
+                                        />
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  {customColorError && (
+                                    <p className="text-[11px] text-[#FF5B63]">{customColorError}</p>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const a = customAccentDraft.trim().toUpperCase();
+                                      const b = customBgDraft.trim().toUpperCase();
+                                      if (!/^#[0-9A-F]{6}$/.test(a) || !/^#[0-9A-F]{6}$/.test(b)) {
+                                        setCustomColorError('Enter valid #RRGGBB hex codes');
+                                        return;
+                                      }
+                                      setCustomColorError(null);
+                                      setLayoutPrefs((p) => ({
+                                        ...p,
+                                        themeMode: 'custom',
+                                        customAccent: a,
+                                        customBackground: b,
+                                      }));
+                                      showNotice('Custom colors applied');
+                                    }}
+                                    className="w-full h-9 rounded-[12px] text-[12.5px] font-bold shadow-sm transition-all hover:brightness-110 active:scale-[0.99]"
+                                    style={{
+                                      background: draftAccentSafe,
+                                      color: contrastTextOnHex(draftAccentSafe),
+                                    }}
+                                  >
+                                    Apply colors
+                                  </button>
+                                </div>
+                              )}
+                            </SettingsCard>
+
+                            <SettingsCard className="p-3.5 space-y-2.5">
+                              <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] block">
+                                Poster Shelf
+                              </span>
+
+                              <div className="space-y-1.5">
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <p className="text-[13px] font-semibold">Poster size</p>
+                                  <span className="text-[11px] text-[var(--yt-muted)]">
+                                    {isCompactShelf ? '4 per row' : '3 per row'}
+                                  </span>
+                                </div>
+                                <SettingsSegmentedRow
+                                  options={[
+                                    { id: 'normal', label: 'Standard' },
+                                    { id: 'compact', label: 'Compact' },
+                                  ] as const}
+                                  value={layoutPrefs.posterSize || 'normal'}
+                                  onChange={(val) =>
+                                    setLayoutPrefs((p) => ({
+                                      ...p,
+                                      posterSize: val,
+                                      posterWidthPreset: val === 'compact' ? 'compact' : 'standard',
+                                    }))
+                                  }
+                                />
+                              </div>
+
+                              <div className="h-px bg-[var(--yt-border)]" />
+
+                              <div>
+                                <SettingsToggleRow
+                                  title="Show poster titles"
+                                  subtitle="Display title text under each poster"
+                                  checked={showPosterLabels}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({
+                                      ...p,
+                                      showPosterTitles: v,
+                                      hidePosterLabels: !v,
+                                    }))
+                                  }
+                                />
+                                <div className="h-px bg-[var(--yt-border)]" />
+                                <SettingsToggleRow
+                                  title="Show poster year"
+                                  subtitle="Display release year under each poster"
+                                  checked={layoutPrefs.showPosterYear ?? true}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({ ...p, showPosterYear: v }))
+                                  }
+                                />
+                              </div>
+                            </SettingsCard>
+                          </div>
+                        )}
+
+                        {/* TAB 2: TYPE */}
+                        {appearanceTab === 'type' && (
+                          <div className="space-y-3">
+                            <SettingsCard className="p-3.5 space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                  Font Family
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCustomFontInputDraft('');
+                                    setCustomFontFileLabel('');
+                                    setCustomFontLoadedFamily('');
+                                    setLayoutPrefs((p) => ({
+                                      ...p,
+                                      fontFamily: 'system',
+                                      fontName: '',
+                                      fontSizeScale: 100,
+                                      fontWeight: 500,
+                                    }));
+                                    showNotice('Typography reset to defaults');
+                                  }}
+                                  className="text-[11px] font-semibold text-[var(--yt-accent)] hover:underline"
+                                >
+                                  Reset
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2">
+                                {(
+                                  [
+                                    { id: 'system' as const, label: 'System', glyph: 'Aa', font: systemFontStack },
+                                    { id: 'geometric' as const, label: 'Geometric', glyph: 'Aa', font: geometricFontStack },
+                                    { id: 'rounded' as const, label: 'Rounded', glyph: 'Aa', font: roundedFontStack },
+                                    { id: 'serif' as const, label: 'Editorial', glyph: 'Aa', font: editorialFontStack },
+                                    { id: 'netflix' as const, label: 'Netflix', glyph: 'Aa', font: netflixFontStack },
+                                    { id: 'custom' as const, label: 'Custom', glyph: '+', font: systemFontStack },
+                                  ]
+                                ).map((fc) => {
+                                  const active = activeFontFamily === fc.id;
+                                  return (
+                                    <button
+                                      key={fc.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setLayoutPrefs((p) => ({
+                                          ...p,
+                                          fontFamily: fc.id,
+                                          ...(fc.id === 'netflix'
+                                            ? { fontStyle: 'embedded' }
+                                            : fc.id === 'geometric'
+                                            ? { fontStyle: 'geometric' }
+                                            : fc.id === 'system'
+                                            ? { fontStyle: 'system' }
+                                            : {}),
+                                        }))
+                                      }
+                                      className={`rounded-[13px] border-[1.5px] py-2 px-1.5 flex flex-col items-center gap-0.5 transition-all ${
+                                        active
+                                          ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/15'
+                                          : 'border-[var(--yt-border)] bg-[var(--yt-bg)]/60 hover:border-white/20'
+                                      }`}
+                                    >
+                                      <span
+                                        className="text-[18px] leading-tight font-semibold"
+                                        style={{ fontFamily: fc.font }}
+                                      >
+                                        {fc.glyph}
+                                      </span>
+                                      <span
+                                        className={`text-[10.5px] font-semibold ${
+                                          active ? 'text-[var(--yt-text)]' : 'text-[var(--yt-muted)]'
+                                        }`}
+                                      >
+                                        {fc.label}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Embedded font support controls preserved */}
+                              <div className="pt-2 border-t border-[var(--yt-border)] space-y-2">
+                                <div className="space-y-1">
+                                  <p className="text-[12px] font-semibold">Font engine</p>
+                                  <SettingsSegmentedRow
+                                    options={[
+                                      { id: 'embedded', label: 'Embedded' },
+                                      { id: 'geometric', label: 'Geometric' },
+                                      { id: 'system', label: 'System' },
+                                    ] as const}
+                                    value={activeFontStyle}
+                                    onChange={(val) =>
+                                      setLayoutPrefs((p) => ({ ...p, fontStyle: val }))
+                                    }
                                   />
                                 </div>
-                              ))}
-                              {customColorError && (
-                                <p className="text-[11px] text-[#FF5B63]">{customColorError}</p>
+                                <div className="space-y-1">
+                                  <p className="text-[12px] font-semibold">Apply to</p>
+                                  <SettingsSegmentedRow
+                                    options={[
+                                      { id: 'app', label: 'Whole app' },
+                                      { id: 'titles', label: 'Titles & cards' },
+                                    ] as const}
+                                    value={activeFontScope}
+                                    onChange={(val) =>
+                                      setLayoutPrefs((p) => ({ ...p, fontScope: val }))
+                                    }
+                                  />
+                                </div>
+                                <p className="text-[10.5px] text-[var(--yt-muted)] leading-snug">
+                                  {embeddedFontMeta.available && embeddedFontMeta.fileName
+                                    ? `Active GitHub font: ${embeddedFontMeta.fileName} · Applied automatically on launch.`
+                                    : 'Using geometric sans fallback until you upload a .otf or .ttf into app/src/main/assets/fonts/ on GitHub.'}
+                                </p>
+                              </div>
+
+                              {activeFontFamily === 'netflix' && !embeddedFontMeta.available && (
+                                <div className="px-2.5 py-2 rounded-[10px] border border-dashed border-[var(--yt-border)] bg-[var(--yt-bg)]/60 text-[11px] text-[var(--yt-muted)] leading-snug">
+                                  <strong>Netflix Sans</strong> isn&apos;t pre-installed here, so it falls back to system sans. Upload the font file (.ttf/.otf/.woff2) in <strong>Custom</strong> to preview the exact typeface.
+                                </div>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const a = customAccentDraft.trim().toUpperCase();
-                                  const b = customBgDraft.trim().toUpperCase();
-                                  if (!/^#[0-9A-F]{6}$/.test(a) || !/^#[0-9A-F]{6}$/.test(b)) {
-                                    setCustomColorError('Use a 6-digit color code, such as #7C4DFF');
-                                    return;
+
+                              {activeFontFamily === 'custom' && (
+                                <div className="pt-2 border-t border-[var(--yt-border)] space-y-2">
+                                  <p className="text-[11px] text-[var(--yt-muted)]">
+                                    Enter a system font name or upload a font file (.ttf, .otf, .woff2)
+                                  </p>
+                                  <div className="flex gap-1.5">
+                                    <input
+                                      type="text"
+                                      value={customFontInputDraft}
+                                      onChange={(e) => setCustomFontInputDraft(e.target.value)}
+                                      placeholder="e.g. Georgia, Verdana, Consolas"
+                                      className="flex-1 min-w-0 h-8 px-2.5 rounded-[10px] bg-[var(--yt-bg)] border border-[var(--yt-border)] text-[12px] outline-none focus:border-[var(--yt-accent)]"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const name = customFontInputDraft.trim();
+                                        if (!name) return;
+                                        setCustomFontLoadedFamily(name);
+                                        setCustomFontFileLabel(name);
+                                        setLayoutPrefs((p) => ({
+                                          ...p,
+                                          fontFamily: 'custom',
+                                          fontName: name,
+                                        }));
+                                        showNotice(`Applied custom font "${name}"`);
+                                      }}
+                                      className="px-3 h-8 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-surface-2)] text-[11.5px] font-semibold"
+                                    >
+                                      Apply
+                                    </button>
+                                  </div>
+                                  <input
+                                    ref={fontUploadInputRef}
+                                    type="file"
+                                    accept=".ttf,.otf,.woff,.woff2"
+                                    className="hidden"
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+                                      try {
+                                        const buf = await file.arrayBuffer();
+                                        const fam = `UserCustomFont_${Date.now()}`;
+                                        const face = new FontFace(fam, buf);
+                                        await face.load();
+                                        document.fonts.add(face);
+                                        setCustomFontLoadedFamily(fam);
+                                        setCustomFontFileLabel(file.name.replace(/\.[^.]+$/, ''));
+                                        setLayoutPrefs((p) => ({
+                                          ...p,
+                                          fontFamily: 'custom',
+                                          fontName: file.name,
+                                        }));
+                                        showNotice(`Loaded "${file.name}"`);
+                                      } catch {
+                                        showNotice('Could not load font file');
+                                      }
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => fontUploadInputRef.current?.click()}
+                                    className="w-full h-9 rounded-[11px] border border-dashed border-[var(--yt-border)] bg-[var(--yt-bg)]/60 hover:border-[var(--yt-accent)] text-[11.5px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                                  >
+                                    <Upload className="h-3.5 w-3.5" />
+                                    Upload font file (.ttf / .otf / .woff2)
+                                  </button>
+                                  {customFontFileLabel && (
+                                    <div className="flex items-center justify-between px-2.5 py-1.5 rounded-[8px] bg-[var(--yt-accent)]/12 text-[11px] text-[var(--yt-accent)] font-medium">
+                                      <span className="truncate">{customFontFileLabel}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCustomFontFileLabel('');
+                                          setCustomFontLoadedFamily('');
+                                          setCustomFontInputDraft('');
+                                          setLayoutPrefs((p) => ({
+                                            ...p,
+                                            fontFamily: 'system',
+                                            fontName: '',
+                                          }));
+                                        }}
+                                        className="font-bold hover:underline shrink-0 ml-2"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </SettingsCard>
+
+                            <SettingsCard className="p-3.5 space-y-3">
+                              <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] block">
+                                Size &amp; Thickness
+                              </span>
+
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[13px] font-semibold">Font size</span>
+                                  <span className="px-2 py-0.5 rounded-[7px] bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] font-mono text-[11px] font-semibold">
+                                    {activeFontScale}%
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2.5">
+                                  <span className="text-[10px] font-semibold text-[var(--yt-muted)]">A</span>
+                                  <input
+                                    type="range"
+                                    min={85}
+                                    max={125}
+                                    step={5}
+                                    value={activeFontScale}
+                                    aria-label="Font size percentage"
+                                    onChange={(e) =>
+                                      setLayoutPrefs((p) => ({
+                                        ...p,
+                                        fontSizeScale: Number(e.target.value),
+                                      }))
+                                    }
+                                    className="flex-1 accent-[var(--yt-accent)] h-1.5 cursor-pointer"
+                                  />
+                                  <span className="text-[15px] font-semibold text-[var(--yt-muted)]">A</span>
+                                </div>
+                              </div>
+
+                              <div className="h-px bg-[var(--yt-border)]" />
+
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[13px] font-semibold">Font thickness</span>
+                                  <span className="px-2 py-0.5 rounded-[7px] bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] font-mono text-[11px] font-semibold">
+                                    {FONT_WEIGHT_NAMES[activeFontWeight] || 'Medium'} ({activeFontWeight})
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2.5">
+                                  <span className="text-[11px] font-light text-[var(--yt-muted)]">Aa</span>
+                                  <input
+                                    type="range"
+                                    min={300}
+                                    max={700}
+                                    step={100}
+                                    value={activeFontWeight}
+                                    aria-label="Font thickness weight"
+                                    onChange={(e) =>
+                                      setLayoutPrefs((p) => ({
+                                        ...p,
+                                        fontWeight: Number(e.target.value),
+                                      }))
+                                    }
+                                    className="flex-1 accent-[var(--yt-accent)] h-1.5 cursor-pointer"
+                                  />
+                                  <span className="text-[11px] font-bold text-[var(--yt-muted)]">Aa</span>
+                                </div>
+                                <SettingsSegmentedRow
+                                  options={[
+                                    { id: '400', label: 'Regular' },
+                                    { id: '500', label: 'Medium' },
+                                    { id: '700', label: 'Bold' },
+                                  ] as const}
+                                  value={String(activeFontWeight) as '400' | '500' | '700'}
+                                  onChange={(val) =>
+                                    setLayoutPrefs((p) => ({
+                                      ...p,
+                                      fontWeight: Number(val),
+                                    }))
                                   }
-                                  setCustomColorError(null);
-                                  setLayoutPrefs((p) => ({
-                                    ...p,
-                                    themeMode: 'custom',
-                                    customAccent: a,
-                                    customBackground: b,
-                                  }));
-                                }}
-                                className="m3-pill w-full h-9 rounded-[10px] bg-[var(--yt-accent)] text-white text-[12px] font-semibold hover:opacity-90"
+                                />
+                              </div>
+                            </SettingsCard>
+
+                            <SettingsCard className="p-3.5 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                  Live Specimen
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] text-[10px] font-semibold">
+                                  {previewFontLabel}
+                                </span>
+                              </div>
+                              <div className="rounded-[13px] border border-[var(--yt-border)] bg-[var(--yt-bg)]/70 p-3 space-y-1">
+                                <p
+                                  className="text-[var(--yt-text)] leading-snug"
+                                  style={{
+                                    fontFamily: resolvedFontStack,
+                                    fontSize: `${15 * (activeFontScale / 100)}px`,
+                                    fontWeight: Math.min(800, activeFontWeight + 150),
+                                  }}
+                                >
+                                  Solstice Drift • 2026
+                                </p>
+                                <p
+                                  className="text-[var(--yt-muted)] leading-relaxed"
+                                  style={{
+                                    fontFamily: resolvedFontStack,
+                                    fontSize: `${11.5 * (activeFontScale / 100)}px`,
+                                    fontWeight: activeFontWeight,
+                                  }}
+                                >
+                                  Poster titles, settings labels, and dock text update live as you tweak font family, scale, and weight.
+                                </p>
+                              </div>
+                            </SettingsCard>
+                          </div>
+                        )}
+
+                        {/* TAB 3: GLASS */}
+                        {appearanceTab === 'glass' && (
+                          <div className="space-y-3">
+                            <SettingsCard className="p-3.5 space-y-2.5">
+                              <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] block">
+                                Quick Presets
+                              </span>
+                              <div className="grid grid-cols-4 gap-1.5">
+                                {APPEARANCE_GLASS_PRESETS.map((pr) => {
+                                  const active = activeGlassPresetId === pr.id;
+                                  return (
+                                    <button
+                                      key={pr.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setLayoutPrefs((p) => ({ ...p, ...pr.patch }));
+                                        showNotice(`Applied ${pr.label} preset`);
+                                      }}
+                                      className={`h-8 rounded-[11px] border text-[11px] font-semibold transition-all ${
+                                        active
+                                          ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/18 text-[var(--yt-text)]'
+                                          : 'border-[var(--yt-border)] bg-[var(--yt-bg)]/60 text-[var(--yt-muted)] hover:text-[var(--yt-text)]'
+                                      }`}
+                                    >
+                                      {pr.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </SettingsCard>
+
+                            <SettingsCard className="p-3.5 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                  Glass Surface
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] text-[10px] font-semibold">
+                                  Android 12+
+                                </span>
+                              </div>
+
+                              <SettingsToggleRow
+                                title="Translucent navigation bar"
+                                subtitle="Floating frosted dock; turn off for a solid bar"
+                                checked={navTranslucent}
+                                onChange={(v) => setLayoutPrefs((p) => ({ ...p, navTranslucent: v }))}
+                              />
+
+                              {!navTranslucent && (
+                                <div className="px-2.5 py-2 rounded-[10px] border border-dashed border-[var(--yt-border)] bg-[var(--yt-bg)]/60 text-[11px] text-[var(--yt-muted)] leading-snug">
+                                  Glass tint, frost opacity, blur, and gloss are disabled while using a solid opaque bar.
+                                </div>
+                              )}
+
+                              <div
+                                className={`pl-3 ml-0.5 border-l-2 space-y-2.5 transition-opacity ${
+                                  navTranslucent
+                                    ? 'border-[var(--yt-accent)]/40 opacity-100'
+                                    : 'border-[var(--yt-border)] opacity-40 pointer-events-none'
+                                }`}
                               >
-                                Apply colors
-                              </button>
-                            </div>
-                          )}
-                          <p className="text-[11px] text-[var(--yt-muted)] leading-snug pt-0.5">
-                            {layoutPrefs.themeMode === 'custom'
-                              ? 'Card and text shades are worked out from your background.'
-                              : layoutPrefs.themeMode === 'material'
-                              ? 'Material You colours from your wallpaper (Android 12+), following Dark/Light mode.'
-                              : `Auto follows your phone's theme (currently: ${
-                                  isDarkPreview ? 'Dark' : 'Light'
-                                }).`}
-                          </p>
-                        </div>
+                                <div className="space-y-1">
+                                  <p className="text-[12.5px] font-semibold">Glass tint</p>
+                                  <SettingsSegmentedRow
+                                    options={[
+                                      { id: 'auto', label: 'Auto' },
+                                      { id: 'dark', label: 'Dark' },
+                                    ] as const}
+                                    value={navTintMode}
+                                    onChange={(val) =>
+                                      setLayoutPrefs((p) => ({ ...p, navTintMode: val }))
+                                    }
+                                  />
+                                </div>
 
-                        <div className="h-px bg-[var(--yt-border)]" />
+                                <div className="space-y-1">
+                                  <p className="text-[12.5px] font-semibold">Frost opacity</p>
+                                  <SettingsSegmentedRow
+                                    options={[
+                                      { id: 'subtle', label: 'Subtle' },
+                                      { id: 'balanced', label: 'Balanced' },
+                                      { id: 'solid', label: 'Solid' },
+                                    ] as const}
+                                    value={navOpacity}
+                                    onChange={(val) =>
+                                      setLayoutPrefs((p) => ({ ...p, navOpacity: val }))
+                                    }
+                                  />
+                                </div>
 
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Poster size</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'normal', label: 'Standard' },
-                              { id: 'compact', label: 'Compact' },
-                            ] as const}
-                            value={layoutPrefs.posterSize || 'normal'}
-                            onChange={(val) =>
-                              setLayoutPrefs((p) => ({
-                                ...p,
-                                posterSize: val,
-                                posterWidthPreset: val === 'compact' ? 'compact' : 'standard',
-                              }))
-                            }
-                          />
-                          <p className="text-[11px] text-[var(--yt-muted)] leading-snug pt-0.5">
-                            Compact fits more posters per shelf on smaller screens.
-                          </p>
-                        </div>
+                                <SettingsToggleRow
+                                  title="Backdrop blur"
+                                  subtitle="Real frosted blur behind the floating dock"
+                                  checked={navBlur}
+                                  onChange={(v) => setLayoutPrefs((p) => ({ ...p, navBlur: v }))}
+                                />
 
-                        <div className="h-px bg-[var(--yt-border)]" />
+                                <div
+                                  className={`pl-3 ml-0.5 border-l-2 space-y-1 transition-opacity ${
+                                    navTranslucent && navBlur
+                                      ? 'border-[var(--yt-accent)]/40 opacity-100'
+                                      : 'border-[var(--yt-border)] opacity-40 pointer-events-none'
+                                  }`}
+                                >
+                                  <p className="text-[12.5px] font-semibold">Blur strength</p>
+                                  <SettingsSegmentedRow
+                                    options={[
+                                      { id: 'light', label: 'Light' },
+                                      { id: 'medium', label: 'Medium' },
+                                      { id: 'strong', label: 'Strong' },
+                                    ] as const}
+                                    value={navBlurStrength}
+                                    onChange={(val) =>
+                                      setLayoutPrefs((p) => ({ ...p, navBlurStrength: val }))
+                                    }
+                                  />
+                                </div>
 
-                        <div>
-                          <SettingsToggleRow
-                            title="Show poster titles"
-                            subtitle="Display title text under each poster"
-                            checked={showPosterLabels}
-                            onChange={(v) =>
-                              setLayoutPrefs((p) => ({
-                                ...p,
-                                showPosterTitles: v,
-                                hidePosterLabels: !v,
-                              }))
-                            }
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Show poster year"
-                            subtitle="Display release year under each poster"
-                            checked={layoutPrefs.showPosterYear ?? true}
-                            onChange={(v) =>
-                              setLayoutPrefs((p) => ({ ...p, showPosterYear: v }))
-                            }
-                          />
-                        </div>
-                      </SettingsCard>
+                                <div className="space-y-1">
+                                  <p className="text-[12.5px] font-semibold">Gloss</p>
+                                  <SettingsSegmentedRow
+                                    options={[
+                                      { id: 'off', label: 'Off' },
+                                      { id: 'soft', label: 'Soft' },
+                                      { id: 'strong', label: 'Strong' },
+                                    ] as const}
+                                    value={navGloss}
+                                    onChange={(val) =>
+                                      setLayoutPrefs((p) => ({ ...p, navGloss: val }))
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            </SettingsCard>
 
-                      <SettingsSectionHeader title="Type" />
-                      <SettingsCard className="p-3 space-y-2.5">
-                        <div
-                          className="rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-surface-2)]/70 px-3 py-2.5"
-                          style={{ fontFamily: resolvedFontStack }}
-                        >
-                          <p className="text-[10px] font-bold tracking-[0.08em] uppercase text-[var(--yt-muted)]">
-                            LIVE PREVIEW
-                          </p>
-                          <p className="text-[18px] font-bold tracking-[-0.02em] leading-tight pt-0.5 text-[var(--yt-text)]">
-                            Dune: Part Two
-                          </p>
-                          <p className="text-[11.5px] text-[var(--yt-muted)] pt-0.5 tabular-nums">
-                            2024 · Sci-Fi · 2h 46m
-                          </p>
-                        </div>
+                            <SettingsCard className="p-3.5 space-y-2.5">
+                              <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] block">
+                                Active Pill &amp; Motion
+                              </span>
+                              <div className="space-y-1.5">
+                                <p className="text-[12.5px] font-semibold">Active pill style</p>
+                                <SettingsSegmentedRow
+                                  options={[
+                                    { id: 'glass', label: 'Glass' },
+                                    { id: 'accent', label: 'Accent' },
+                                  ] as const}
+                                  value={navPillStyle}
+                                  onChange={(val) =>
+                                    setLayoutPrefs((p) => ({ ...p, navPillStyle: val }))
+                                  }
+                                />
+                              </div>
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <div>
+                                <SettingsToggleRow
+                                  title="Accent glow"
+                                  subtitle="Theme colour glow on active tab and shadows"
+                                  checked={navGlow}
+                                  onChange={(v) => setLayoutPrefs((p) => ({ ...p, navGlow: v }))}
+                                />
+                                <div className="h-px bg-[var(--yt-border)]" />
+                                <SettingsToggleRow
+                                  title="Smooth motion"
+                                  subtitle="Sliding highlight and tap-shrink feedback"
+                                  checked={navMotion}
+                                  onChange={(v) => setLayoutPrefs((p) => ({ ...p, navMotion: v }))}
+                                />
+                              </div>
+                            </SettingsCard>
+                          </div>
+                        )}
 
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Font</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'embedded', label: 'Embedded' },
-                              { id: 'geometric', label: 'Geometric' },
-                              { id: 'system', label: 'System' },
-                            ] as const}
-                            value={activeFontStyle}
-                            onChange={(val) =>
-                              setLayoutPrefs((p) => ({ ...p, fontStyle: val }))
-                            }
-                          />
-                        </div>
+                        {/* TAB 4: TABS */}
+                        {appearanceTab === 'layout' && (
+                          <div className="space-y-3">
+                            <SettingsCard className="p-3.5 space-y-2">
+                              <div className="flex items-center justify-between gap-2 pb-0.5">
+                                <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                  Visible Dock Items
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] text-[10px] font-semibold">
+                                  Positive toggles
+                                </span>
+                              </div>
 
-                        <div className="h-px bg-[var(--yt-border)]" />
+                              <div className="flex items-center justify-between gap-3 py-1.5">
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-semibold">Home &amp; Settings</p>
+                                  <p className="text-[11px] text-[var(--yt-muted)] leading-snug">
+                                    Core navigation stays visible so you don&apos;t get locked out
+                                  </p>
+                                </div>
+                                <span className="shrink-0 px-2 py-0.5 rounded-full border border-[var(--yt-border)] bg-[var(--yt-bg)]/70 text-[10px] font-semibold text-[var(--yt-muted)]">
+                                  Always on
+                                </span>
+                              </div>
 
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Apply to</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'app', label: 'Whole app' },
-                              { id: 'titles', label: 'Titles & cards' },
-                            ] as const}
-                            value={activeFontScope}
-                            onChange={(val) =>
-                              setLayoutPrefs((p) => ({ ...p, fontScope: val }))
-                            }
-                          />
-                        </div>
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <SettingsToggleRow
+                                title="Show Library button"
+                                subtitle="Display Library tab in the dock"
+                                checked={showLibrary}
+                                onChange={(v) => {
+                                  if (!v && previewDockTab === 'library') setPreviewDockTab('home');
+                                  setLayoutPrefs((p) => ({ ...p, navHideLibrary: !v }));
+                                }}
+                              />
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <SettingsToggleRow
+                                title="Show Telegram button"
+                                subtitle="Display Telegram shortcut in the dock"
+                                checked={showTelegram}
+                                onChange={(v) => {
+                                  if (!v && previewDockTab === 'telegram') setPreviewDockTab('home');
+                                  setLayoutPrefs((p) => ({ ...p, navHideTelegram: !v }));
+                                }}
+                              />
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <SettingsToggleRow
+                                title="Show floating Search button"
+                                subtitle="Display the detached Search circle beside the dock"
+                                checked={showSearch}
+                                onChange={(v) => setLayoutPrefs((p) => ({ ...p, navHideSearch: !v }))}
+                              />
+                            </SettingsCard>
 
-                        <p className="text-[11px] text-[var(--yt-muted)] leading-snug pt-0.5">
-                          {embeddedFontMeta.available && embeddedFontMeta.fileName
-                            ? `Active GitHub font: ${embeddedFontMeta.fileName} · Applied automatically on launch.`
-                            : 'Using geometric sans fallback until you upload a .otf or .ttf into app/src/main/assets/fonts/ on GitHub.'}
-                        </p>
-                      </SettingsCard>
+                            <SettingsCard className="p-3.5 space-y-2.5">
+                              <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] block">
+                                Sizing &amp; Behaviour
+                              </span>
 
-                      <SettingsSectionHeader title="Navigation Bar" />
-                      <SettingsCard className="p-3 space-y-2.5">
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Active pill style</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'glass', label: 'Glass' },
-                              { id: 'accent', label: 'Accent' },
-                            ] as const}
-                            value={navPillStyle}
-                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, navPillStyle: val }))}
-                          />
-                        </div>
+                              <div className="space-y-1.5">
+                                <p className="text-[12.5px] font-semibold">Navigation bar labels</p>
+                                <SettingsSegmentedRow
+                                  options={[
+                                    { id: 'show', label: 'All' },
+                                    { id: 'active', label: 'Active only' },
+                                    { id: 'hide', label: 'Hidden' },
+                                  ] as const}
+                                  value={navLabelMode}
+                                  onChange={(val) =>
+                                    setLayoutPrefs((p) => ({ ...p, navLabelMode: val }))
+                                  }
+                                />
+                              </div>
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <div>
+                                <SettingsToggleRow
+                                  title="Compact height"
+                                  subtitle="Narrow dock height, spacing, and button padding"
+                                  checked={navNarrow}
+                                  onChange={(v) => setLayoutPrefs((p) => ({ ...p, navNarrow: v }))}
+                                />
+                                <div className="h-px bg-[var(--yt-border)]" />
+                                <SettingsToggleRow
+                                  title="Auto-hide on scroll"
+                                  subtitle="Slide away when scrolling down, return on scroll up"
+                                  checked={navAutoHideScroll}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({ ...p, navAutoHideScroll: v }))
+                                  }
+                                />
+                              </div>
+                            </SettingsCard>
 
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Glass tint</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'auto', label: 'Auto' },
-                              { id: 'dark', label: 'Dark' },
-                            ] as const}
-                            value={navTintMode}
-                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, navTintMode: val }))}
-                          />
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Frost opacity</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'subtle', label: 'Subtle' },
-                              { id: 'balanced', label: 'Balanced' },
-                              { id: 'solid', label: 'Solid' },
-                            ] as const}
-                            value={navOpacity}
-                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, navOpacity: val }))}
-                          />
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div>
-                          <SettingsToggleRow
-                            title="Translucent navigation bar"
-                            subtitle="Floating frosted glass dock; turn off for a solid opaque bar"
-                            checked={navTranslucent}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navTranslucent: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Backdrop blur"
-                            subtitle="Soften frost layering behind the navigation bar"
-                            checked={navBlur}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navBlur: v }))}
-                          />
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Navigation bar labels</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'show', label: 'All' },
-                              { id: 'active', label: 'Active only' },
-                              { id: 'hide', label: 'Hidden' },
-                            ] as const}
-                            value={navLabelMode}
-                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, navLabelMode: val }))}
-                          />
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div>
-                          <SettingsToggleRow
-                            title="Narrow navigation bar"
-                            subtitle="Compact dock height, spacing, and button padding"
-                            checked={navNarrow}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navNarrow: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Auto-hide on scroll"
-                            subtitle="Slide the dock away while scrolling down and bring it back when scrolling up"
-                            checked={navAutoHideScroll}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navAutoHideScroll: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Hide Telegram button"
-                            subtitle="Remove Telegram from the navigation bar (Home & Settings stay visible)"
-                            checked={navHideTelegram}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navHideTelegram: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Hide Library button"
-                            subtitle="Remove Library from the navigation bar"
-                            checked={navHideLibrary}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navHideLibrary: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Hide Search button"
-                            subtitle="Hide the detached floating Search circle"
-                            checked={navHideSearch}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, navHideSearch: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setLayoutPrefs((p) => ({
-                                ...p,
-                                navPillStyle: DEFAULT_NUVIO_LAYOUT.navPillStyle,
-                                navTintMode: DEFAULT_NUVIO_LAYOUT.navTintMode,
-                                navOpacity: DEFAULT_NUVIO_LAYOUT.navOpacity,
-                                navTranslucent: DEFAULT_NUVIO_LAYOUT.navTranslucent,
-                                navBlur: DEFAULT_NUVIO_LAYOUT.navBlur,
-                                navLabelMode: DEFAULT_NUVIO_LAYOUT.navLabelMode,
-                                navNarrow: DEFAULT_NUVIO_LAYOUT.navNarrow,
-                                navAutoHideScroll: DEFAULT_NUVIO_LAYOUT.navAutoHideScroll,
-                                navHideTelegram: DEFAULT_NUVIO_LAYOUT.navHideTelegram,
-                                navHideLibrary: DEFAULT_NUVIO_LAYOUT.navHideLibrary,
-                                navHideSearch: DEFAULT_NUVIO_LAYOUT.navHideSearch,
-                              }))
-                            }
-                            className="w-full py-2.5 text-left"
-                          >
-                            <p className="text-[13px] font-medium">Reset navigation bar</p>
-                            <p className="text-[11px] text-[var(--yt-muted)]">
-                              Restore default liquid glass style and visible tabs
-                            </p>
-                          </button>
-                        </div>
-                      </SettingsCard>
-                    </>
-                  )}
+                            <button
+                              type="button"
+                              onClick={() => setShowResetNavModal(true)}
+                              className="w-full rounded-[15px] border border-red-400/30 bg-red-500/[0.08] hover:bg-red-500/[0.14] px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                            >
+                              <div>
+                                <p className="text-[13px] font-semibold text-red-300">
+                                  Reset Navigation Bar
+                                </p>
+                                <p className="text-[11px] text-[var(--yt-muted)] mt-0.5">
+                                  Restore default liquid glass style and visible tabs
+                                </p>
+                              </div>
+                              <RotateCcw className="h-4 w-4 text-red-300 shrink-0" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* SUB-PAGE 2: HOME & LAYOUT (Restored 4-Tab Redesign: Hero · Catalog · Cards · Rows) */}
                   {settingsPage === 'home' && (() => {
@@ -11479,12 +12655,28 @@ export function MobilePreview({
               ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(240, 243, 250, 0.76) 100%)'
               : '#ffffff';
 
+          const blurPx =
+            navBlurStrength === 'light' ? 8 : navBlurStrength === 'strong' ? 28 : 18;
           const glassBackdrop =
-            navTranslucent && navBlur ? 'blur(24px) saturate(165%)' : 'none';
+            navTranslucent && navBlur ? `blur(${blurPx}px) saturate(165%)` : 'none';
+          const glossTopAlpha = !navTranslucent
+            ? 0
+            : navGloss === 'off'
+            ? 0
+            : navGloss === 'soft'
+            ? 0.16
+            : 0.4;
           const glassShadow = navTranslucent
             ? useDarkGlass
-              ? '0 18px 36px rgba(0, 0, 0, 0.48), 0 4px 12px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(255, 255, 255, 0.08)'
-              : '0 14px 32px rgba(15, 23, 42, 0.18), 0 3px 10px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(15, 23, 42, 0.05)'
+              ? `0 18px 36px rgba(0, 0, 0, 0.48), 0 4px 12px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, ${glossTopAlpha}), inset 0 -1px 0 rgba(255, 255, 255, 0.08)${
+                  navGlow ? ', 0 6px 24px color-mix(in srgb, var(--yt-accent) 28%, transparent)' : ''
+                }`
+              : `0 14px 32px rgba(15, 23, 42, 0.18), 0 3px 10px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, ${Math.min(
+                  0.95,
+                  glossTopAlpha * 2.2
+                )}), inset 0 -1px 0 rgba(15, 23, 42, 0.05)${
+                  navGlow ? ', 0 6px 20px color-mix(in srgb, var(--yt-accent) 22%, transparent)' : ''
+                }`
             : '0 10px 24px rgba(0, 0, 0, 0.28)';
           const glassBorder = navTranslucent
             ? useDarkGlass
@@ -11656,7 +12848,11 @@ export function MobilePreview({
                           setSelectedPreview(null);
                           setStreamSheetTarget(null);
                         }}
-                        className={`relative min-w-0 rounded-full flex items-center justify-center overflow-hidden whitespace-nowrap active:scale-95 motion-safe:transition-[flex,background,color,transform,box-shadow] motion-safe:duration-300 ${
+                        className={`relative min-w-0 rounded-full flex items-center justify-center overflow-hidden whitespace-nowrap ${
+                          navMotion
+                            ? 'active:scale-95 motion-safe:transition-[flex,background,color,transform,box-shadow] motion-safe:duration-300'
+                            : ''
+                        } ${
                           active && showLabel ? 'flex-row gap-1.5 px-3' : 'flex-col gap-0.5 px-1.5'
                         }`}
                         style={{
@@ -11724,7 +12920,11 @@ export function MobilePreview({
                         window.setTimeout(() => floatingSearchInputRef.current?.focus(), 140);
                       }
                     }}
-                    className="pointer-events-auto shrink-0 rounded-full grid place-items-center active:scale-92 motion-safe:transition-[transform,background,box-shadow] motion-safe:duration-200"
+                    className={`pointer-events-auto shrink-0 rounded-full grid place-items-center ${
+                      navMotion
+                        ? 'active:scale-92 motion-safe:transition-[transform,background,box-shadow] motion-safe:duration-200'
+                        : ''
+                    }`}
                     style={{
                       width: dockH,
                       height: dockH,
@@ -11814,6 +13014,231 @@ export function MobilePreview({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HSV Color Picker Modal for Custom Theme (scoped to phone frame) */}
+      {colorPickerTarget && (() => {
+        const currentHex = hsvToHex(cpHsv.h, cpHsv.s, cpHsv.v);
+        const updateSvFromEvent = (clientX: number, clientY: number) => {
+          const el = cpSvBoxRef.current;
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          const s = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+          const v = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+          const next = { ...cpHsv, s, v };
+          setCpHsv(next);
+          setCpHexDraft(hsvToHex(next.h, next.s, next.v));
+        };
+        const updateHueFromEvent = (clientX: number) => {
+          const el = cpHueBarRef.current;
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          const h = Math.max(0, Math.min(359.9, ((clientX - rect.left) / rect.width) * 360));
+          const next = { ...cpHsv, h };
+          setCpHsv(next);
+          setCpHexDraft(hsvToHex(next.h, next.s, next.v));
+        };
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={colorPickerTarget === 'accent' ? 'Accent color picker' : 'Background color picker'}
+            className="absolute inset-0 z-50 bg-black/60 backdrop-blur-[4px] flex items-center justify-center p-5"
+            onClick={() => setColorPickerTarget(null)}
+          >
+            <div
+              className="w-full rounded-[24px] border border-white/15 bg-[var(--yt-surface-2)] p-4 shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <h4 className="text-[15.5px] font-bold">
+                  {colorPickerTarget === 'accent' ? 'Accent color' : 'Background color'}
+                </h4>
+                <button
+                  type="button"
+                  aria-label="Close picker"
+                  onClick={() => setColorPickerTarget(null)}
+                  className="h-7 w-7 rounded-full border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[var(--yt-muted)] grid place-items-center"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-[13px] border border-[var(--yt-border)] bg-[var(--yt-bg)]">
+                <span
+                  className="h-6 w-6 rounded-full border border-white/30 shrink-0"
+                  style={{ background: currentHex }}
+                />
+                <input
+                  type="text"
+                  value={cpHexDraft}
+                  maxLength={7}
+                  aria-label="Hex color code"
+                  onChange={(e) => {
+                    const v = e.target.value.toUpperCase();
+                    setCpHexDraft(v);
+                    if (/^#[0-9A-F]{6}$/.test(v)) {
+                      setCpHsv(hexToHsv(v));
+                    }
+                  }}
+                  className="flex-1 bg-transparent border-none outline-none font-mono text-[13.5px] font-bold uppercase tracking-wider"
+                />
+              </div>
+
+              <div
+                ref={cpSvBoxRef}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  updateSvFromEvent(e.clientX, e.clientY);
+                }}
+                onPointerMove={(e) => {
+                  if (e.buttons === 1) updateSvFromEvent(e.clientX, e.clientY);
+                }}
+                className="relative w-full h-[148px] rounded-[14px] border border-white/15 overflow-hidden cursor-crosshair touch-none"
+                style={{
+                  background: `linear-gradient(0deg, #000, transparent), linear-gradient(90deg, #fff, hsl(${cpHsv.h}, 100%, 50%))`,
+                }}
+              >
+                <div
+                  className="pointer-events-none absolute h-[18px] w-[18px] rounded-full border-[2.5px] border-white shadow-md -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    left: `${cpHsv.s * 100}%`,
+                    top: `${(1 - cpHsv.v) * 100}%`,
+                  }}
+                />
+              </div>
+
+              <div
+                ref={cpHueBarRef}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  updateHueFromEvent(e.clientX);
+                }}
+                onPointerMove={(e) => {
+                  if (e.buttons === 1) updateHueFromEvent(e.clientX);
+                }}
+                className="relative w-full h-3.5 rounded-full border border-white/15 cursor-pointer touch-none"
+                style={{
+                  background:
+                    'linear-gradient(90deg, #ff2a2a 0%, #ffd60a 17%, #30d158 33%, #32ade6 50%, #3b5bdb 67%, #bf5af2 83%, #ff2a2a 100%)',
+                }}
+              >
+                <div
+                  className="pointer-events-none absolute top-1/2 h-5 w-5 rounded-full border-[2.5px] border-white shadow -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    left: `${(cpHsv.h / 360) * 100}%`,
+                    background: `hsl(${cpHsv.h}, 100%, 50%)`,
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                  Quick Swatches
+                </p>
+                <div className="grid grid-cols-8 gap-1">
+                  {CP_QUICK_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={`Use ${hex}`}
+                      onClick={() => {
+                        setCpHsv(hexToHsv(hex));
+                        setCpHexDraft(hex);
+                      }}
+                      className={`h-7 w-7 rounded-full border justify-self-center transition-transform hover:scale-110 ${
+                        currentHex === hex
+                          ? 'border-white ring-2 ring-[var(--yt-accent)]'
+                          : 'border-white/30'
+                      }`}
+                      style={{ background: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setColorPickerTarget(null)}
+                  className="h-9 rounded-full border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[12.5px] font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (colorPickerTarget === 'accent') setCustomAccentDraft(currentHex);
+                    else setCustomBgDraft(currentHex);
+                    setColorPickerTarget(null);
+                  }}
+                  className="h-9 rounded-full bg-[var(--yt-accent)] text-white text-[12.5px] font-semibold"
+                >
+                  Use color
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Reset Navigation Bar Confirmation Modal (scoped to phone frame) */}
+      {showResetNavModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset Navigation Bar"
+          className="absolute inset-0 z-50 bg-black/60 backdrop-blur-[4px] flex items-center justify-center p-5"
+          onClick={() => setShowResetNavModal(false)}
+        >
+          <div
+            className="w-full rounded-[22px] border border-white/15 bg-[var(--yt-surface-2)] p-4.5 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-[15.5px] font-bold">Reset Navigation Bar?</h4>
+            <p className="text-[12px] leading-relaxed text-[var(--yt-muted)]">
+              This restores the default Liquid Glass style, Balanced frost, Medium blur, Strong gloss, Hidden labels, and default visible tabs. Your Theme and Poster settings stay unchanged.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowResetNavModal(false)}
+                className="px-4 h-9 rounded-full border border-[var(--yt-border)] text-[12px] font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUndoNavSnapshot(captureNavSnapshot());
+                  setLayoutPrefs((p) => ({
+                    ...p,
+                    navPillStyle: DEFAULT_NUVIO_LAYOUT.navPillStyle,
+                    navTintMode: DEFAULT_NUVIO_LAYOUT.navTintMode,
+                    navOpacity: DEFAULT_NUVIO_LAYOUT.navOpacity,
+                    navTranslucent: DEFAULT_NUVIO_LAYOUT.navTranslucent,
+                    navBlur: DEFAULT_NUVIO_LAYOUT.navBlur,
+                    navBlurStrength: DEFAULT_NUVIO_LAYOUT.navBlurStrength,
+                    navGloss: DEFAULT_NUVIO_LAYOUT.navGloss,
+                    navGlow: DEFAULT_NUVIO_LAYOUT.navGlow,
+                    navMotion: DEFAULT_NUVIO_LAYOUT.navMotion,
+                    navLabelMode: DEFAULT_NUVIO_LAYOUT.navLabelMode,
+                    navNarrow: DEFAULT_NUVIO_LAYOUT.navNarrow,
+                    navAutoHideScroll: DEFAULT_NUVIO_LAYOUT.navAutoHideScroll,
+                    navHideTelegram: DEFAULT_NUVIO_LAYOUT.navHideTelegram,
+                    navHideLibrary: DEFAULT_NUVIO_LAYOUT.navHideLibrary,
+                    navHideSearch: DEFAULT_NUVIO_LAYOUT.navHideSearch,
+                  }));
+                  setShowResetNavModal(false);
+                  showNotice('Navigation Bar reset to defaults', true);
+                }}
+                className="px-4 h-9 rounded-full bg-red-500 text-white text-[12px] font-semibold"
+              >
+                Reset bar
+              </button>
             </div>
           </div>
         </div>
