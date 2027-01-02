@@ -105,6 +105,7 @@ public final class StremioActivity extends Activity {
     private static final int REQ_IMPORT_COLLECTIONS = 4103;
     private static final int REQ_DRIVE_AUTH = 4104;
     private String pendingDriveAction = "connect"; // "connect" | "backup" | "restore"
+    private boolean driveBackupInProgress = false;
     private volatile boolean pairingDialogCancelled = false;
     private String homeHeroRowKey = "";
     private boolean draggingRow;
@@ -853,12 +854,16 @@ public final class StremioActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_DRIVE_AUTH) {
             if (resultCode != RESULT_OK || data == null) {
+                driveBackupInProgress = false;
                 Toast.makeText(this, "Google sign-in cancelled.", Toast.LENGTH_SHORT).show();
+                if ("settings".equals(activeTab) && "account".equals(settingsPage)) renderActiveTab();
                 return;
             }
             String token = app.tubestream.extension.account.GoogleDriveBackupClient.extractAccessTokenFromIntent(this, data);
             if (token == null || token.isEmpty()) {
+                driveBackupInProgress = false;
                 Toast.makeText(this, "Could not authorize Google Drive app folder.", Toast.LENGTH_LONG).show();
+                if ("settings".equals(activeTab) && "account".equals(settingsPage)) renderActiveTab();
                 return;
             }
             handleDriveAuthorized(token);
@@ -10402,7 +10407,10 @@ public final class StremioActivity extends Activity {
 
     private void startDriveAction(String action) {
         pendingDriveAction = action;
-        Toast.makeText(this, "Connecting to Google Drive…", Toast.LENGTH_SHORT).show();
+        driveBackupInProgress = "backup".equals(action);
+        if (!driveBackupInProgress) {
+            Toast.makeText(this, "Connecting to Google Drive…", Toast.LENGTH_SHORT).show();
+        }
         app.tubestream.extension.account.GoogleDriveBackupClient.requestDriveAuthorization(
             this, REQ_DRIVE_AUTH,
             new app.tubestream.extension.account.GoogleDriveBackupClient.AuthCallback() {
@@ -10412,8 +10420,12 @@ public final class StremioActivity extends Activity {
                 @Override public void onResolutionLaunched() { }
                 @Override public void onError(String message) {
                     runOnUiThread(() -> {
+                        driveBackupInProgress = false;
                         if (!isFinishing() && !isDestroyed()) {
                             Toast.makeText(StremioActivity.this, message, Toast.LENGTH_LONG).show();
+                            if ("settings".equals(activeTab) && "account".equals(settingsPage)) {
+                                renderActiveTab();
+                            }
                         }
                     });
                 }
@@ -10434,12 +10446,14 @@ public final class StremioActivity extends Activity {
                 app.tubestream.extension.account.GoogleDriveBackupClient.OpResult res =
                     app.tubestream.extension.account.GoogleDriveBackupClient.performBackupNow(getApplicationContext(), token);
                 main.post(() -> {
+                    driveBackupInProgress = false;
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, res.getMessage(), Toast.LENGTH_LONG).show();
                     if ("settings".equals(activeTab)) renderActiveTab();
                 });
                 return;
             }
+            driveBackupInProgress = false;
 
             if ("restore".equals(action)) {
                 app.tubestream.extension.account.GoogleDriveBackupClient.OpResult inspected =
@@ -10500,40 +10514,137 @@ public final class StremioActivity extends Activity {
     private void showDriveRestoreChoiceDialog(String token, String fileId, String rawJson) {
         app.tubestream.extension.account.BackupManager.SnapshotSummary sum =
             app.tubestream.extension.account.BackupManager.parseSummary(rawJson);
-        String detail = sum != null
-            ? ("Drive backup (" + formatSyncTime(sum.getExportedAtMs()) + (sum.getDeviceLabel().isEmpty() ? "" : " · " + sum.getDeviceLabel()) + ")\n"
-                + sum.getSavedCount() + " saved · " + sum.getWatchedCount() + " watched · " + sum.getRatingsCount() + " rated")
-            : "A backup already exists in your Google Drive app folder.";
-        String[] choices = {
-            "Merge (keep newest changes)",
-            "Restore from Drive (replace local)",
-            "Keep local & back up now"
-        };
-        new AlertDialog.Builder(this)
-            .setTitle(detail)
-            .setItems(choices, (d, which) -> {
-                if (which == 0) {
-                    applyDriveRestoreAsync(token, fileId, rawJson,
-                        app.tubestream.extension.account.BackupManager.RestoreMode.MERGE);
-                } else if (which == 1) {
-                    applyDriveRestoreAsync(token, fileId, rawJson,
-                        app.tubestream.extension.account.BackupManager.RestoreMode.REPLACE);
-                } else {
-                    safeExec(() -> {
-                        app.tubestream.extension.account.GoogleDriveBackupClient.OpResult up =
-                            app.tubestream.extension.account.GoogleDriveBackupClient.performBackupNow(getApplicationContext(), token);
-                        main.post(() -> {
-                            if (isFinishing() || isDestroyed()) return;
-                            Toast.makeText(this, up.getMessage(), Toast.LENGTH_LONG).show();
-                            if ("settings".equals(activeTab)) renderActiveTab();
-                        });
-                    });
-                }
-            })
-            .setNeutralButton("Cancel", (d, w) -> {
-                if ("settings".equals(activeTab)) renderActiveTab();
-            })
-            .show();
+        String backupWhen = sum != null
+            ? (formatSyncTime(sum.getExportedAtMs()) + (sum.getDeviceLabel().isEmpty() ? "" : " (" + sum.getDeviceLabel() + ")"))
+            : "your Google Drive app folder";
+        String countsLine = sum != null
+            ? (sum.getSavedCount() + " saved · " + sum.getWatchedCount() + " watched · " + sum.getRatingsCount() + " rated")
+            : "Contains your saved addons, library, watch progress, and settings.";
+
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setPadding(dp(14), 0, dp(14), dp(14));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(16), dp(12), dp(16), dp(16));
+        GradientDrawable sheetBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {
+                HostUiBridge.blendTowards(surfaceColor, Color.WHITE, darkMode ? 0.06f : 0f),
+                darkMode ? HostUiBridge.blendTowards(surfaceColor, Color.BLACK, 0.14f) : surfaceColor
+            }
+        );
+        sheetBg.setCornerRadius(dp(26));
+        sheetBg.setStroke(dp(1), darkMode ? Color.argb(46, 255, 255, 255) : dividerColor);
+        sheet.setBackground(sheetBg);
+
+        View handle = new View(this);
+        handle.setBackground(roundedBg(darkMode ? Color.argb(56, 255, 255, 255) : dividerColor, 999, 0, 0));
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(36), dp(4));
+        hLp.gravity = Gravity.CENTER_HORIZONTAL;
+        hLp.bottomMargin = dp(14);
+        sheet.addView(handle, hLp);
+
+        int badgeFg = darkMode ? HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.35f) : accentColor;
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout iconBadge = buildDataIconBadge(
+            "download",
+            badgeFg,
+            withAlpha(accentColor, darkMode ? 46 : 26),
+            withAlpha(accentColor, darkMode ? 88 : 70)
+        );
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        iLp.setMargins(0, 0, dp(11), 0);
+        head.addView(iconBadge, iLp);
+        TextView titleTv = label("Restore from Google Drive?", 16, true, textPrimary);
+        titleTv.setLetterSpacing(-0.01f);
+        head.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sheet.addView(head);
+
+        sheet.addView(spacer(10));
+        TextView bodyTv = label(
+            "Backup from " + backupWhen + ". " + countsLine
+                + "\nChoose Replace to overwrite your local setup or Merge to keep your newest changes.",
+            13, false, textSecondary
+        );
+        bodyTv.setLineSpacing(dp(3), 1f);
+        bodyTv.setFontFeatureSettings("tnum");
+        sheet.addView(bodyTv);
+
+        sheet.addView(spacer(14));
+        Button mergeBtn = outlineButton("Merge newest changes");
+        mergeBtn.setTextSize(13f);
+        mergeBtn.setTypeface(resolveTypeface(true, false));
+        mergeBtn.setBackground(pressable(roundedBg(
+            darkMode ? Color.argb(18, 255, 255, 255) : surface2Color,
+            999,
+            darkMode ? Color.argb(46, 255, 255, 255) : dividerColor,
+            1
+        )));
+        mergeBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            applyDriveRestoreAsync(token, fileId, rawJson,
+                app.tubestream.extension.account.BackupManager.RestoreMode.MERGE);
+        });
+        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        mLp.bottomMargin = dp(8);
+        sheet.addView(mergeBtn, mLp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button cancelBtn = outlineButton("Cancel");
+        cancelBtn.setTextSize(13f);
+        cancelBtn.setTypeface(resolveTypeface(true, false));
+        cancelBtn.setBackground(pressable(roundedBg(
+            darkMode ? Color.argb(18, 255, 255, 255) : surface2Color,
+            999,
+            darkMode ? Color.argb(46, 255, 255, 255) : dividerColor,
+            1
+        )));
+        cancelBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            if ("settings".equals(activeTab)) renderActiveTab();
+        });
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        cLp.setMargins(0, 0, dp(9), 0);
+        actions.addView(cancelBtn, cLp);
+
+        Button replaceBtn = primaryRoundedButton("Replace local setup");
+        replaceBtn.setTextSize(13f);
+        GradientDrawable rGrad = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.14f), accentColor }
+        );
+        rGrad.setCornerRadius(dp(999));
+        replaceBtn.setBackground(pressable(rGrad));
+        replaceBtn.setTextColor(onAccentColor);
+        replaceBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            applyDriveRestoreAsync(token, fileId, rawJson,
+                app.tubestream.extension.account.BackupManager.RestoreMode.REPLACE);
+        });
+        actions.addView(replaceBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        sheet.addView(actions);
+
+        root.addView(sheet, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ));
+        dlg.setContentView(root);
+        android.view.Window win = dlg.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            win.setGravity(Gravity.BOTTOM);
+            win.setDimAmount(0.62f);
+        }
+        dlg.setCanceledOnTouchOutside(true);
+        dlg.show();
     }
 
     private void applyDriveRestoreAsync(
@@ -10598,6 +10709,42 @@ public final class StremioActivity extends Activity {
             .show();
     }
 
+    private String accountInitials(String name, String email) {
+        String clean = name != null ? name.trim() : "";
+        if (!clean.isEmpty()) {
+            String[] parts = clean.split("\\s+");
+            StringBuilder sb = new StringBuilder();
+            for (String part : parts) {
+                if (part == null || part.isEmpty()) continue;
+                String letters = part.replaceAll("[^\\p{L}\\p{Nd}]", "");
+                if (!letters.isEmpty()) {
+                    sb.append(Character.toUpperCase(letters.charAt(0)));
+                    if (sb.length() == 2) return sb.toString();
+                }
+            }
+            if (sb.length() > 0) return sb.toString();
+        }
+        String cleanEmail = email != null ? email.trim() : "";
+        if (!cleanEmail.isEmpty()) {
+            return String.valueOf(Character.toUpperCase(cleanEmail.charAt(0)));
+        }
+        return "G";
+    }
+
+    private Drawable buildAccountHeroSurface(int borderColor) {
+        GradientDrawable base = buildTrackingCardSurface(borderColor);
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(0.88f, 0.05f);
+        glow.setGradientRadius(dp(195));
+        glow.setColors(new int[] {
+            withAlpha(accentColor, darkMode ? 52 : 28),
+            Color.TRANSPARENT
+        });
+        glow.setCornerRadius(dp(22));
+        return new LayerDrawable(new Drawable[] { base, glow });
+    }
+
     private void renderAccountPage() {
         boolean connected = app.tubestream.extension.account.SecureTokenStore.isGoogleConnected(this);
         String email = app.tubestream.extension.account.SecureTokenStore.getGoogleEmail(this);
@@ -10606,80 +10753,398 @@ public final class StremioActivity extends Activity {
         String lastDevice = app.tubestream.extension.account.SecureTokenStore.getDriveLastDevice(this);
         String lastErr = app.tubestream.extension.account.SecureTokenStore.getDriveLastError(this);
 
-        bodyContainer.addView(sectionHeader("Google Drive app folder"));
-        LinearLayout card = settingsCard();
-        if (!connected) {
-            card.addView(label("Automatic reinstall restore", 14, true, textPrimary));
-            TextView intro = label(
-                "Sign in with Google to save a private backup inside your own Google Drive app folder. "
-                    + "Addons, library, watch progress, 1–10 ratings, and settings restore automatically after reinstall. "
-                    + "No third-party tokens or executable extension files are uploaded.",
-                12, false, textSecondary
-            );
-            intro.setPadding(0, dp(4), 0, dp(12));
-            card.addView(intro);
-            Button signInBtn = primaryRoundedButton("Sign in with Google");
-            signInBtn.setOnClickListener(v -> startDriveAction("connect"));
-            card.addView(signInBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-        } else {
-            card.addView(label(!name.isEmpty() ? name : "Google account connected", 14, true, textPrimary));
-            TextView sub = label(
-                (!email.isEmpty() ? email + " · " : "") + "Last backup: " + formatSyncTime(lastBackup)
-                    + (lastDevice.isEmpty() ? "" : " · " + lastDevice),
-                12, false, textSecondary
-            );
-            sub.setPadding(0, dp(2), 0, dp(10));
-            card.addView(sub);
+        final int cardBorder = darkMode ? Color.argb(30, 255, 255, 255) : dividerColor;
+        final int subFill = darkMode ? Color.argb(56, 18, 18, 28) : surface2Color;
+        final int subStroke = darkMode ? Color.argb(22, 255, 255, 255) : dividerColor;
+        final int okFg = Color.parseColor(darkMode ? "#6EE7B7" : "#047857");
+        final int okBg = Color.argb(darkMode ? 36 : 26, 52, 211, 153);
+        final int okStroke = Color.argb(darkMode ? 78 : 66, 52, 211, 153);
+        final int errFg = Color.parseColor(darkMode ? "#FCA5A5" : "#B91C1C");
+        final int errBg = Color.argb(darkMode ? 30 : 20, 248, 113, 113);
+        final int errStroke = Color.argb(darkMode ? 74 : 64, 248, 113, 113);
 
-            if (!lastErr.isEmpty()) {
-                TextView errTv = label(lastErr, 11, false, Color.parseColor("#FF8A80"));
-                errTv.setPadding(0, 0, 0, dp(8));
-                card.addView(errTv);
+        bodyContainer.addView(dataSectionLabel("Google Drive app folder", 2));
+
+        LinearLayout heroCard = new LinearLayout(this);
+        heroCard.setOrientation(LinearLayout.VERTICAL);
+        heroCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        heroCard.setBackground(buildAccountHeroSurface(cardBorder));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        heroLp.bottomMargin = dp(4);
+        heroCard.setLayoutParams(heroLp);
+
+        if (!connected) {
+            heroCard.setGravity(Gravity.CENTER_HORIZONTAL);
+            int badgeFg = darkMode ? HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.35f) : accentColor;
+            FrameLayout driveBadge = buildDataIconBadge(
+                "cloud",
+                badgeFg,
+                withAlpha(accentColor, darkMode ? 46 : 26),
+                withAlpha(accentColor, darkMode ? 88 : 70)
+            );
+            LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            dbLp.bottomMargin = dp(12);
+            heroCard.addView(driveBadge, dbLp);
+
+            TextView titleTv = label("Connect Google Drive", 15, true, textPrimary);
+            titleTv.setGravity(Gravity.CENTER);
+            titleTv.setIncludeFontPadding(false);
+            heroCard.addView(titleTv);
+
+            TextView intro = label(
+                "Back up your addons, library, Home rows, watch progress, and theme privately to your hidden app folder.",
+                12, false, textSecondary
+            );
+            intro.setGravity(Gravity.CENTER);
+            intro.setPadding(dp(4), dp(6), dp(4), dp(15));
+            intro.setLineSpacing(dp(2), 1f);
+            heroCard.addView(intro);
+
+            Button signInBtn = primaryRoundedButton("Sign in with Google");
+            signInBtn.setTextSize(13f);
+            GradientDrawable signGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.16f), accentColor }
+            );
+            signGrad.setCornerRadius(dp(999));
+            signInBtn.setBackground(pressable(signGrad));
+            signInBtn.setOnClickListener(v -> startDriveAction("connect"));
+            heroCard.addView(signInBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        } else {
+            // Identity Header: Monogram Avatar + Name/Email + Synced/Error Pill
+            LinearLayout headRow = new LinearLayout(this);
+            headRow.setOrientation(LinearLayout.HORIZONTAL);
+            headRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            FrameLayout avatarWrap = new FrameLayout(this);
+            GradientDrawable avatarBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[] {
+                    HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.18f),
+                    HostUiBridge.blendTowards(accentColor, Color.BLACK, 0.24f)
+                }
+            );
+            avatarBg.setCornerRadius(dp(15));
+            avatarBg.setStroke(dp(1), Color.argb(darkMode ? 62 : 48, 255, 255, 255));
+            FrameLayout avatarBox = new FrameLayout(this);
+            avatarBox.setBackground(avatarBg);
+            TextView initTv = label(accountInitials(name, email), 15, true, Color.WHITE);
+            initTv.setGravity(Gravity.CENTER);
+            initTv.setIncludeFontPadding(false);
+            avatarBox.addView(initTv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER
+            ));
+            avatarWrap.addView(avatarBox, new FrameLayout.LayoutParams(dp(46), dp(46)));
+
+            View presenceDot = new View(this);
+            presenceDot.setBackground(roundedBg(Color.parseColor("#34D399"), 999, surfaceColor, 2));
+            FrameLayout.LayoutParams pLp = new FrameLayout.LayoutParams(dp(13), dp(13), Gravity.BOTTOM | Gravity.END);
+            avatarWrap.addView(presenceDot, pLp);
+
+            LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            avLp.setMargins(0, 0, dp(11), 0);
+            headRow.addView(avatarWrap, avLp);
+
+            LinearLayout idCol = new LinearLayout(this);
+            idCol.setOrientation(LinearLayout.VERTICAL);
+            idCol.setPadding(0, 0, dp(8), 0);
+            TextView nameTv = label(!name.isEmpty() ? name : "Google account connected", 15, true, textPrimary);
+            nameTv.setLetterSpacing(-0.015f);
+            nameTv.setIncludeFontPadding(false);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            idCol.addView(nameTv);
+
+            TextView emailTv = label(!email.isEmpty() ? email : "Drive app folder active", 11, false, textSecondary);
+            emailTv.setPadding(0, dp(3), 0, 0);
+            emailTv.setIncludeFontPadding(false);
+            emailTv.setSingleLine(true);
+            emailTv.setEllipsize(TextUtils.TruncateAt.END);
+            idCol.addView(emailTv);
+            headRow.addView(idCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            boolean hasErr = !lastErr.isEmpty();
+            headRow.addView(buildTrackingStatusPill(
+                hasErr ? "Issue" : "Synced",
+                hasErr ? errFg : okFg,
+                hasErr ? errBg : okBg,
+                hasErr ? errStroke : okStroke
+            ));
+            LinearLayout.LayoutParams hrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            hrLp.bottomMargin = dp(13);
+            heroCard.addView(headRow, hrLp);
+
+            // 2-Cell Backup Metadata Grid (Last backup + Device)
+            LinearLayout metaGrid = new LinearLayout(this);
+            metaGrid.setOrientation(LinearLayout.HORIZONTAL);
+
+            LinearLayout cell1 = new LinearLayout(this);
+            cell1.setOrientation(LinearLayout.VERTICAL);
+            cell1.setPadding(dp(11), dp(9), dp(11), dp(9));
+            cell1.setBackground(roundedBg(subFill, 13, subStroke, 1));
+            TextView lbl1 = label("Last backup", 10, true, textSecondary);
+            lbl1.setIncludeFontPadding(false);
+            cell1.addView(lbl1);
+            TextView val1 = label(formatSyncTime(lastBackup), 12, true, textPrimary);
+            val1.setPadding(0, dp(3), 0, 0);
+            val1.setIncludeFontPadding(false);
+            val1.setSingleLine(true);
+            val1.setEllipsize(TextUtils.TruncateAt.END);
+            val1.setFontFeatureSettings("tnum");
+            cell1.addView(val1);
+            LinearLayout.LayoutParams c1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            c1Lp.setMargins(0, 0, dp(8), 0);
+            metaGrid.addView(cell1, c1Lp);
+
+            String deviceText = !lastDevice.isEmpty() ? lastDevice : app.tubestream.extension.account.BackupManager.deviceLabel();
+            LinearLayout cell2 = new LinearLayout(this);
+            cell2.setOrientation(LinearLayout.VERTICAL);
+            cell2.setPadding(dp(11), dp(9), dp(11), dp(9));
+            cell2.setBackground(roundedBg(subFill, 13, subStroke, 1));
+            TextView lbl2 = label("Device", 10, true, textSecondary);
+            lbl2.setIncludeFontPadding(false);
+            cell2.addView(lbl2);
+            TextView val2 = label(deviceText, 12, true, textPrimary);
+            val2.setPadding(0, dp(3), 0, 0);
+            val2.setIncludeFontPadding(false);
+            val2.setSingleLine(true);
+            val2.setEllipsize(TextUtils.TruncateAt.END);
+            cell2.addView(val2);
+            metaGrid.addView(cell2, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            LinearLayout.LayoutParams mgLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            mgLp.bottomMargin = dp(12);
+            heroCard.addView(metaGrid, mgLp);
+
+            // Inline Drive error banner if any
+            if (hasErr) {
+                LinearLayout errBox = new LinearLayout(this);
+                errBox.setOrientation(LinearLayout.HORIZONTAL);
+                errBox.setGravity(Gravity.CENTER_VERTICAL);
+                errBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+                errBox.setBackground(roundedBg(errBg, 12, errStroke, 1));
+                ImageView alertIv = new ImageView(this);
+                alertIv.setImageDrawable(UiIcons.get("alert", errFg));
+                LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+                aLp.setMargins(0, 0, dp(7), 0);
+                errBox.addView(alertIv, aLp);
+                TextView errTv = label(lastErr, 11, true, errFg);
+                errTv.setMaxLines(2);
+                errTv.setEllipsize(TextUtils.TruncateAt.END);
+                errBox.addView(errTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                ebLp.bottomMargin = dp(12);
+                heroCard.addView(errBox, ebLp);
             }
 
-            card.addView(toggleRow(
-                "Auto-backup changes",
-                "Syncs quietly in the background after edits",
-                app.tubestream.extension.account.SecureTokenStore.isDriveAutoBackupEnabled(this),
-                val -> app.tubestream.extension.account.SecureTokenStore.setDriveAutoBackupEnabled(this, val)
-            ));
-            card.addView(spacer(10));
+            // Auto-backup changes Toggle Box
+            final boolean[] autoEnabled = new boolean[] {
+                app.tubestream.extension.account.SecureTokenStore.isDriveAutoBackupEnabled(this)
+            };
+            LinearLayout toggleBox = new LinearLayout(this);
+            toggleBox.setOrientation(LinearLayout.HORIZONTAL);
+            toggleBox.setGravity(Gravity.CENTER_VERTICAL);
+            toggleBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+            toggleBox.setBackground(roundedBg(subFill, 15, subStroke, 1));
+            LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            tbLp.bottomMargin = dp(13);
 
+            LinearLayout tCol = new LinearLayout(this);
+            tCol.setOrientation(LinearLayout.VERTICAL);
+            tCol.setPadding(0, 0, dp(10), 0);
+            TextView tTitle = label("Auto-backup changes", 13, true, textPrimary);
+            tTitle.setIncludeFontPadding(false);
+            tCol.addView(tTitle);
+            TextView tSub = label("Syncs quietly in the background after edits", 11, false, textSecondary);
+            tSub.setPadding(0, dp(2), 0, 0);
+            tSub.setIncludeFontPadding(false);
+            tCol.addView(tSub);
+            toggleBox.addView(tCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final FrameLayout autoSw = buildSwitch(autoEnabled[0]);
+            toggleBox.addView(autoSw, new LinearLayout.LayoutParams(dp(materialMode ? 46 : 44), dp(materialMode ? 28 : 26)));
+            toggleBox.setOnClickListener(v -> {
+                boolean next = !autoEnabled[0];
+                autoEnabled[0] = next;
+                app.tubestream.extension.account.SecureTokenStore.setDriveAutoBackupEnabled(this, next);
+                setSwitchChecked(autoSw, next);
+                Toast.makeText(
+                    this,
+                    next ? "Auto-backup changes enabled" : "Auto-backup paused",
+                    Toast.LENGTH_SHORT
+                ).show();
+            });
+            heroCard.addView(toggleBox, tbLp);
+
+            // Action Pair: Back up now + Restore now
             LinearLayout btnRow = new LinearLayout(this);
             btnRow.setOrientation(LinearLayout.HORIZONTAL);
-            Button backUpBtn = primaryRoundedButton("Back up now");
-            backUpBtn.setOnClickListener(v -> startDriveAction("backup"));
-            btnRow.addView(backUpBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
-            btnRow.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
-            Button restoreBtn = outlineButton("Restore now");
+
+            final LinearLayout backUpBtn = new LinearLayout(this);
+            backUpBtn.setOrientation(LinearLayout.HORIZONTAL);
+            backUpBtn.setGravity(Gravity.CENTER);
+            backUpBtn.setClickable(!driveBackupInProgress);
+            backUpBtn.setEnabled(!driveBackupInProgress);
+            backUpBtn.setAlpha(driveBackupInProgress ? 0.7f : 1f);
+            backUpBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+            GradientDrawable bGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.16f), accentColor }
+            );
+            bGrad.setCornerRadius(dp(999));
+            backUpBtn.setBackground(pressable(bGrad));
+
+            ImageView bIcon = new ImageView(this);
+            bIcon.setImageDrawable(UiIcons.get("cloud", onAccentColor));
+            LinearLayout.LayoutParams biLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+            biLp.setMargins(0, 0, dp(6), 0);
+            backUpBtn.addView(bIcon, biLp);
+
+            final TextView bLbl = label(driveBackupInProgress ? "Backing up…" : "Back up now", 12, true, onAccentColor);
+            bLbl.setIncludeFontPadding(false);
+            bLbl.setSingleLine(true);
+            backUpBtn.addView(bLbl);
+            backUpBtn.setOnClickListener(v -> {
+                if (driveBackupInProgress) return;
+                backUpBtn.setEnabled(false);
+                backUpBtn.setAlpha(0.7f);
+                bLbl.setText("Backing up…");
+                startDriveAction("backup");
+            });
+            LinearLayout.LayoutParams buLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            buLp.setMargins(0, 0, dp(9), 0);
+            btnRow.addView(backUpBtn, buLp);
+
+            LinearLayout restoreBtn = new LinearLayout(this);
+            restoreBtn.setOrientation(LinearLayout.HORIZONTAL);
+            restoreBtn.setGravity(Gravity.CENTER);
+            restoreBtn.setClickable(true);
+            restoreBtn.setFocusable(true);
+            restoreBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+            restoreBtn.setBackground(pressable(roundedBg(
+                darkMode ? Color.argb(18, 255, 255, 255) : surface2Color,
+                999,
+                darkMode ? Color.argb(46, 255, 255, 255) : dividerColor,
+                1
+            )));
+            ImageView rIcon = new ImageView(this);
+            rIcon.setImageDrawable(UiIcons.get("download", textPrimary));
+            LinearLayout.LayoutParams riLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+            riLp.setMargins(0, 0, dp(6), 0);
+            restoreBtn.addView(rIcon, riLp);
+            TextView rLbl = label("Restore now", 12, true, textPrimary);
+            rLbl.setIncludeFontPadding(false);
+            rLbl.setSingleLine(true);
+            restoreBtn.addView(rLbl);
             restoreBtn.setOnClickListener(v -> startDriveAction("restore"));
-            btnRow.addView(restoreBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
-            card.addView(btnRow);
+            btnRow.addView(restoreBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
 
-            card.addView(spacer(8));
-            Button signOutBtn = outlineButton("Sign out");
-            signOutBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Sign out of Google backup?")
-                .setMessage("Your Drive backup stays intact in your Google Drive app folder for future reinstalls.")
-                .setPositiveButton("Sign out", (d, w) -> {
+            LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            brLp.bottomMargin = dp(10);
+            heroCard.addView(btnRow, brLp);
+
+            // Soft Coral-Red Sign out Pill Button
+            LinearLayout signOutBtn = new LinearLayout(this);
+            signOutBtn.setOrientation(LinearLayout.HORIZONTAL);
+            signOutBtn.setGravity(Gravity.CENTER);
+            signOutBtn.setClickable(true);
+            signOutBtn.setFocusable(true);
+            signOutBtn.setBackground(pressable(roundedBg(errBg, 999, errStroke, 1)));
+            ImageView soIcon = new ImageView(this);
+            soIcon.setImageDrawable(UiIcons.get("logout", errFg));
+            LinearLayout.LayoutParams soiLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+            soiLp.setMargins(0, 0, dp(6), 0);
+            signOutBtn.addView(soIcon, soiLp);
+            TextView soLbl = label("Sign out", 12, true, errFg);
+            soLbl.setIncludeFontPadding(false);
+            soLbl.setSingleLine(true);
+            signOutBtn.addView(soLbl);
+            signOutBtn.setOnClickListener(v -> showDataConfirmSheet(
+                "logout", errFg, errBg, errStroke,
+                "Sign out of Google?",
+                "Pauses cloud backup on this device. Your existing Drive backup and local app setup stay safe.",
+                "Sign out",
+                true,
+                () -> {
                     app.tubestream.extension.account.GoogleDriveBackupClient.signOut(this);
+                    Toast.makeText(this, "Signed out of Google Drive.", Toast.LENGTH_SHORT).show();
                     renderActiveTab();
-                })
-                .setNegativeButton("Cancel", null)
-                .show());
-            card.addView(signOutBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+                }
+            ));
+            heroCard.addView(signOutBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+            ));
         }
-        bodyContainer.addView(card);
+        bodyContainer.addView(heroCard);
 
-        bodyContainer.addView(sectionHeader("No Google account?"));
-        LinearLayout fallbackCard = settingsCard();
-        fallbackCard.setPadding(dp(12), dp(4), dp(12), dp(4));
-        fallbackCard.addView(actionRow(
-            "Use local JSON backup",
-            "Export or import your full setup from device storage",
-            () -> openSettingsPage("data")
-        ));
-        bodyContainer.addView(fallbackCard);
+        // No Google account? Local JSON Backup Card
+        bodyContainer.addView(dataSectionLabel("No Google account?", 16));
+        LinearLayout jsonCard = new LinearLayout(this);
+        jsonCard.setOrientation(LinearLayout.HORIZONTAL);
+        jsonCard.setGravity(Gravity.CENTER_VERTICAL);
+        jsonCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        jsonCard.setBackground(pressable(buildTrackingCardSurface(cardBorder)));
+        jsonCard.setClickable(true);
+        jsonCard.setFocusable(true);
+
+        int cyanFg = Color.parseColor(darkMode ? "#38BDF8" : "#0284C7");
+        int cyanBg = Color.argb(darkMode ? 36 : 24, 56, 189, 248);
+        int cyanStroke = Color.argb(darkMode ? 76 : 64, 56, 189, 248);
+        FrameLayout jsonBadge = buildDataIconBadge("doc", cyanFg, cyanBg, cyanStroke);
+        LinearLayout.LayoutParams jbLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        jbLp.setMargins(0, 0, dp(12), 0);
+        jsonCard.addView(jsonBadge, jbLp);
+
+        LinearLayout jsonTexts = new LinearLayout(this);
+        jsonTexts.setOrientation(LinearLayout.VERTICAL);
+        jsonTexts.setPadding(0, 0, dp(8), 0);
+        TextView jsonTitle = label("Use local JSON backup", 14, true, textPrimary);
+        jsonTitle.setIncludeFontPadding(false);
+        jsonTexts.addView(jsonTitle);
+        TextView jsonSub = label("Export or import your full setup from device storage", 11, false, textSecondary);
+        jsonSub.setPadding(0, dp(3), 0, 0);
+        jsonSub.setLineSpacing(dp(1), 1f);
+        jsonTexts.addView(jsonSub);
+        jsonCard.addView(jsonTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ImageView jsonChev = new ImageView(this);
+        jsonChev.setImageDrawable(UiIcons.get("chevron", textSecondary));
+        jsonChev.setAlpha(0.75f);
+        jsonCard.addView(jsonChev, new LinearLayout.LayoutParams(dp(17), dp(17)));
+        jsonCard.setOnClickListener(v -> openSettingsPage("data"));
+        bodyContainer.addView(jsonCard);
+
+        // Privacy Scope Footnote
+        LinearLayout noteRow = new LinearLayout(this);
+        noteRow.setOrientation(LinearLayout.HORIZONTAL);
+        noteRow.setGravity(Gravity.TOP);
+        noteRow.setPadding(dp(4), dp(14), dp(4), dp(8));
+
+        ImageView lockIv = new ImageView(this);
+        lockIv.setImageDrawable(UiIcons.get("lock", textSecondary));
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        lLp.setMargins(0, dp(2), dp(8), 0);
+        noteRow.addView(lockIv, lLp);
+
+        TextView scopeTv = label(
+            "Stored privately inside your Drive app folder. Third-party tracking tokens remain encrypted on-device and are never uploaded.",
+            11, false, textSecondary
+        );
+        scopeTv.setLineSpacing(dp(2), 1f);
+        noteRow.addView(scopeTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bodyContainer.addView(noteRow);
     }
 
     // ==================== TRAKT & SIMKL TRACKING ====================

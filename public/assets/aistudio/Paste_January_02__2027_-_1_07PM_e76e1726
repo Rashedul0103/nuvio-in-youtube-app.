@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Account &amp; Backup</title>
+<style>
+  :root {
+    --font-sans: "Google Sans", "Plus Jakarta Sans", "Segoe UI Variable Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+    /* Matches the user's custom theme (#39394A background + #7C4DEE accent) */
+    --studio-bg: #1e1e28;
+    --background: #2f2f3d;
+    --background-deep: #262632;
+    --foreground: #f4f4f8;
+    --card: #3b3b4c;
+    --card-elevated: #454559;
+    --primary: #7c4dee;
+    --primary-bright: #956ef5;
+    --primary-foreground: #ffffff;
+    --primary-rgb: 124, 77, 238;
+    --accent-cyan: #38bdf8;
+    --muted: #323241;
+    --muted-foreground: #b2b3c7;
+    --secondary: #48485e;
+    --success: #34d399;
+    --success-soft: rgba(52, 211, 153, 0.14);
+    --danger: #f87171;
+    --danger-strong: #ef4444;
+    --danger-soft: rgba(248, 113, 113, 0.12);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--studio-bg);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 65% 45% at 20% 0%, rgba(124, 77, 238, 0.18), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 88% 100%, rgba(56, 48, 92, 0.22), transparent 65%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  button { font-family: inherit; }
+
+  .phone-shell {
+    width: 100%;
+    max-width: 400px;
+    border-radius: 44px;
+    padding: 10px;
+    background: linear-gradient(155deg, #434354 0%, #23232e 55%, #323242 100%);
+    box-shadow:
+      0 30px 70px -20px rgba(0, 0, 0, 0.78),
+      0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  }
+
+  .phone-frame {
+    position: relative;
+    width: 100%;
+    height: 820px;
+    border-radius: 35px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 90% 38% at 50% 0%, rgba(124, 77, 238, 0.2), transparent 68%),
+      linear-gradient(180deg, var(--background) 0%, var(--background-deep) 100%);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-camera {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 10px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #121218;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    z-index: 10;
+  }
+
+  .android-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 22px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    opacity: 0.92;
+    flex-shrink: 0;
+  }
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Top Bar */
+  .app-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px 12px;
+    flex-shrink: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--foreground);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.1); }
+  .icon-btn:active { transform: scale(0.94); }
+  .app-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  /* Scroll Area */
+  .screen-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 14px 112px;
+    scrollbar-width: none;
+  }
+  .screen-scroll::-webkit-scrollbar { display: none; }
+
+  .section-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin: 18px 4px 8px;
+  }
+  .section-label:first-child { margin-top: 2px; }
+
+  /* Card Base */
+  .card {
+    background: linear-gradient(180deg, rgba(69, 69, 89, 0.8) 0%, rgba(55, 55, 72, 0.9) 100%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 16px;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.08) inset,
+      0 14px 32px -18px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Account Hero Card */
+  .account-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .account-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 80% 50% at 88% 0%, rgba(124, 77, 238, 0.22), transparent 65%);
+    pointer-events: none;
+  }
+  .account-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 11px;
+    margin-bottom: 14px;
+  }
+  .account-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .avatar {
+    position: relative;
+    width: 46px;
+    height: 46px;
+    border-radius: 15px;
+    background: linear-gradient(145deg, #8b5cf6 0%, #5b21b6 100%);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 10px 22px -10px rgba(124, 77, 238, 0.72);
+  }
+  .avatar-dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--success);
+    border: 2.5px solid #3c3c4f;
+  }
+  .account-info { min-width: 0; }
+  .account-name {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .account-email {
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .pill-ok {
+    background: var(--success-soft);
+    color: #6ee7b7;
+    border: 1px solid rgba(52, 211, 153, 0.28);
+  }
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  /* 2-Cell Backup Metadata Grid */
+  .meta-grid {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 13px;
+  }
+  .meta-cell {
+    background: rgba(30, 30, 42, 0.44);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 13px;
+    padding: 9px 11px;
+  }
+  .meta-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    margin-bottom: 2px;
+  }
+  .meta-val {
+    font-size: 12.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Toggle Row */
+  .toggle-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: rgba(30, 30, 42, 0.44);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 15px;
+    padding: 11px 12px;
+    margin-bottom: 14px;
+  }
+  .toggle-title {
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .toggle-sub {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+  }
+
+  .switch {
+    position: relative;
+    width: 44px;
+    height: 26px;
+    flex-shrink: 0;
+    display: inline-block;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    cursor: pointer;
+    transition: background 0.2s ease;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    left: 2px;
+    top: 2px;
+    border-radius: 50%;
+    background: #e5e7eb;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+    transition: transform 0.22s var(--motion-ease), background 0.2s ease;
+  }
+  .switch input:checked + .slider {
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(18px);
+    background: #fff;
+  }
+
+  /* Buttons */
+  .action-pair {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin-bottom: 10px;
+  }
+  .btn-primary {
+    height: 44px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    box-shadow:
+      0 10px 22px -10px rgba(124, 77, 238, 0.72),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    transition: transform 0.14s ease, filter 0.16s ease, opacity 0.16s ease;
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary:disabled { opacity: 0.65; cursor: wait; }
+
+  .btn-secondary {
+    height: 44px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.055);
+    color: var(--foreground);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .btn-secondary:hover { background: rgba(255, 255, 255, 0.11); }
+  .btn-secondary:active { transform: scale(0.98); }
+
+  .btn-signout {
+    position: relative;
+    width: 100%;
+    height: 42px;
+    border-radius: 999px;
+    border: 1px solid rgba(248, 113, 113, 0.26);
+    background: rgba(248, 113, 113, 0.08);
+    color: #fca5a5;
+    font-size: 13px;
+    font-weight: 650;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .btn-signout:hover { background: rgba(248, 113, 113, 0.15); }
+  .btn-signout:active { transform: scale(0.98); }
+
+  /* Signed-out Preview State */
+  .signed-out-wrap {
+    text-align: center;
+    padding: 8px 4px 2px;
+  }
+  .drive-badge-lg {
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+    margin: 0 auto 12px;
+    background: rgba(124, 77, 238, 0.18);
+    color: #c8b3ff;
+    border: 1px solid rgba(124, 77, 238, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .signed-out-title {
+    margin: 0 0 5px;
+    font-size: 15.5px;
+    font-weight: 700;
+  }
+  .signed-out-desc {
+    margin: 0 0 15px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
+
+  /* Local JSON Backup Card */
+  .nav-card {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+    color: var(--foreground);
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .nav-card:hover {
+    background: linear-gradient(180deg, rgba(78, 78, 100, 0.86) 0%, rgba(62, 62, 82, 0.94) 100%);
+  }
+  .nav-card:active { transform: scale(0.99); }
+  .nav-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .icon-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .badge-cyan {
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--accent-cyan);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+  }
+  .badge-violet {
+    background: rgba(124, 77, 238, 0.18);
+    color: #c8b3ff;
+    border: 1px solid rgba(124, 77, 238, 0.34);
+  }
+  .badge-danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border: 1px solid rgba(248, 113, 113, 0.3);
+  }
+  .nav-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .nav-sub {
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    margin-top: 2px;
+    line-height: 1.35;
+  }
+
+  /* Info Footnote */
+  .scope-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 14px 4px 0;
+    font-size: 11px;
+    line-height: 1.44;
+    color: var(--muted-foreground);
+    opacity: 0.88;
+  }
+
+  /* Floating Frosted Bottom Dock — 4 tabs matching image_0f27d6.png */
+  .dock-wrap {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .dock-pill {
+    flex: 1;
+    height: 60px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(60, 60, 78, 0.72) 0%, rgba(36, 36, 48, 0.82) 100%);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 14px 30px -10px rgba(0, 0, 0, 0.65),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+    padding: 5px;
+    pointer-events: auto;
+  }
+  .dock-item {
+    height: 100%;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: rgba(244, 244, 248, 0.74);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease;
+  }
+  .dock-item.active {
+    background: linear-gradient(180deg, rgba(162, 134, 246, 0.34) 0%, rgba(124, 77, 238, 0.28) 100%);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 0 18px rgba(124, 77, 238, 0.36);
+  }
+  .dock-search {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(60, 60, 78, 0.76) 0%, rgba(36, 36, 48, 0.86) 100%);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 14px 30px -10px rgba(0, 0, 0, 0.65),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    flex-shrink: 0;
+  }
+
+  /* Confirmation Bottom Sheet */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(14, 14, 20, 0.64);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    display: flex;
+    align-items: flex-end;
+    padding: 14px;
+    z-index: 40;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+  .sheet-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .confirm-sheet {
+    width: 100%;
+    background: linear-gradient(180deg, #434357 0%, #303040 100%);
+    border: 1px solid var(--border-strong);
+    border-radius: 26px;
+    padding: 18px 16px 16px;
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
+    transform: translateY(22px);
+    transition: transform 0.26s var(--motion-ease);
+  }
+  .sheet-backdrop.open .confirm-sheet { transform: translateY(0); }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    margin: 0 auto 14px;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 10px;
+  }
+  .sheet-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .sheet-body {
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.48;
+    color: var(--muted-foreground);
+  }
+  .sheet-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+  .btn-confirm-danger {
+    height: 44px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #f87171 0%, var(--danger-strong) 100%);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 10px 22px -10px rgba(239, 68, 68, 0.7);
+  }
+  .btn-confirm-primary {
+    height: 44px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 10px 22px -10px rgba(124, 77, 238, 0.7);
+  }
+
+  .hidden { display: none !important; }
+  .spin { animation: spin 0.85s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Toast */
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 90px;
+    transform: translate(-50%, 10px);
+    background: rgba(24, 24, 34, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    padding: 9px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 50;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+    transition: opacity 0.2s ease, transform 0.22s var(--motion-ease);
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spin { animation: none; }
+    .confirm-sheet, .sheet-backdrop, .toast, .slider, .slider::before { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<!--
+  DEV NOTE — ACCOUNT & BACKUP SCREEN (TubeStream Android Redesign)
+  ================================================================
+  - Theme Tokens: Matches the user's custom theme (#39394A background + #7C4DEE accent).
+  - Scope: Standalone redesigned Account & Backup screen matching image_0f27d6.png.
+  - Uses the 4-item floating bottom dock (Home, Cloud, Library, Settings active) + Search.
+  - Interactive states included for developer review:
+    * Back up now -> animated spinner -> updates "Last backup" to "Just now".
+    * Restore now -> confirmation bottom sheet before overwriting local data.
+    * Sign out -> confirmation bottom sheet -> previews Signed-out / Sign in state.
+-->
+
+<div class="phone-shell">
+  <div class="phone-frame">
+    <div class="status-camera" aria-hidden="true"></div>
+
+    <!-- Android Status Bar -->
+    <div class="android-status">
+      <span>1:01</span>
+      <div class="status-icons">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="3" height="6" rx="1"/><rect x="7" y="10" width="3" height="10" rx="1"/><rect x="12" y="6" width="3" height="14" rx="1"/><rect x="17" y="3" width="3" height="17" rx="1"/></svg>
+        <span>19%</span>
+      </div>
+    </div>
+
+    <!-- App Top Bar -->
+    <header class="app-topbar">
+      <div class="topbar-left">
+        <button class="icon-btn" type="button" aria-label="Back" onclick="showToast('Returning to Settings')">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        </button>
+        <h1 class="app-title">Account &amp; Backup</h1>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="screen-scroll">
+      <!--
+        DEV NOTE — GOOGLE DRIVE APP FOLDER BACKUP
+        =========================================
+        - OAuth scope: https://www.googleapis.com/auth/drive.appdata (hidden private app folder).
+        - Account info populated from Google Sign-In / Credential Manager.
+        - Device label: Build.MANUFACTURER + " " + Build.MODEL (e.g., "vivo V2204").
+        - Auto-backup changes: DataStore key `drive_auto_backup_enabled` (default: true).
+          When ON, enqueue a debounced WorkManager OneTimeWorkRequest (e.g. 2–5 min delay,
+          NetworkType.CONNECTED) after edits to addons, library, Home rows, or settings.
+        - IMPORTANT: Never include Trakt/SIMKL OAuth tokens in the Drive backup payload.
+        - Restore now: Always show a confirmation dialog explaining local setup will be replaced.
+      -->
+      <div class="section-label">Google Drive app folder</div>
+      <section class="card account-card" aria-label="Google Drive app folder backup">
+
+        <!-- Signed-in View -->
+        <div id="signedInView">
+          <div class="account-head">
+            <div class="account-identity">
+              <div class="avatar" aria-hidden="true">
+                MR
+                <span class="avatar-dot"></span>
+              </div>
+              <div class="account-info">
+                <h2 class="account-name">Md. Rashedul Islam</h2>
+                <div class="account-email">rashedulislam0103@gmail.com</div>
+              </div>
+            </div>
+            <span class="status-pill pill-ok">
+              <span class="status-dot"></span><span>Synced</span>
+            </span>
+          </div>
+
+          <div class="meta-grid">
+            <div class="meta-cell">
+              <div class="meta-label">Last backup</div>
+              <div class="meta-val" id="lastBackupVal">Jan 2, 00:03</div>
+            </div>
+            <div class="meta-cell">
+              <div class="meta-label">Device</div>
+              <div class="meta-val">vivo V2204</div>
+            </div>
+          </div>
+
+          <div class="toggle-box">
+            <div>
+              <div class="toggle-title">Auto-backup changes</div>
+              <div class="toggle-sub">Syncs quietly in the background after edits</div>
+            </div>
+            <label class="switch" aria-label="Auto-backup changes">
+              <input type="checkbox" id="autoBackupToggle" checked onchange="toggleAutoBackup(this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="action-pair">
+            <button class="btn-primary" id="backupNowBtn" type="button" onclick="runBackupNow()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+              <span>Back up now</span>
+            </button>
+            <button class="btn-secondary" type="button" onclick="openConfirm('restore')">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Restore now</span>
+            </button>
+          </div>
+
+          <button class="btn-signout" type="button" onclick="openConfirm('signout')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>Sign out</span>
+          </button>
+        </div>
+
+        <!-- Signed-out Preview View -->
+        <div id="signedOutView" class="signed-out-wrap hidden">
+          <div class="drive-badge-lg" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+          </div>
+          <h2 class="signed-out-title">Connect Google Drive</h2>
+          <p class="signed-out-desc">
+            Back up your addons, library, Home rows, watch progress, and theme privately to your hidden app folder.
+          </p>
+          <button class="btn-primary" style="width:100%;" type="button" onclick="signInGoogle()">
+            <span>Sign in with Google</span>
+          </button>
+        </div>
+      </section>
+
+      <!--
+        DEV NOTE — LOCAL JSON BACKUP FALLBACK
+        =====================================
+        - Navigate directly to the Data & Storage screen's Backup & Restore section
+          (or launch SAF Export/Import sheet directly).
+        - Useful for offline backups or users without a Google account.
+      -->
+      <div class="section-label">No Google account?</div>
+      <button class="card nav-card" type="button" onclick="showToast('Opening Data & Storage → Local JSON backup')">
+        <div class="nav-left">
+          <div class="icon-badge badge-cyan" aria-hidden="true">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </div>
+          <div>
+            <div class="nav-title">Use local JSON backup</div>
+            <div class="nav-sub">Export or import your full setup from device storage</div>
+          </div>
+        </div>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted-foreground);flex-shrink:0;"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+
+      <div class="scope-note">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>Stored privately inside your Drive app folder. Third-party tracking tokens remain encrypted on-device and are never uploaded.</span>
+      </div>
+    </main>
+
+    <!-- Floating Frosted Bottom Navigation Dock (4 items matching image_0f27d6.png) -->
+    <div class="dock-wrap" aria-label="Bottom navigation">
+      <div class="dock-pill">
+        <button class="dock-item" type="button" aria-label="Home" onclick="showToast('Home')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        </button>
+        <button class="dock-item" type="button" aria-label="Cloud" onclick="showToast('Cloud & Backup')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+        </button>
+        <button class="dock-item" type="button" aria-label="Library" onclick="showToast('Library')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button class="dock-item active" type="button" aria-label="Settings" aria-current="page">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+        </button>
+      </div>
+      <button class="dock-search" type="button" aria-label="Search" onclick="showToast('Search')">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      </button>
+    </div>
+
+    <!-- Confirmation Bottom Sheet -->
+    <div class="sheet-backdrop" id="sheetBackdrop" onclick="handleBackdropClick(event)">
+      <div class="confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <div class="icon-badge badge-violet" id="sheetIcon"></div>
+          <h2 class="sheet-title" id="sheetTitle">Confirm action</h2>
+        </div>
+        <p class="sheet-body" id="sheetBody"></p>
+        <div class="sheet-actions">
+          <button class="btn-secondary" type="button" onclick="closeSheet()">Cancel</button>
+          <button class="btn-confirm-primary" id="sheetConfirmBtn" type="button" onclick="executeConfirm()">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<script>
+  let pendingAction = null;
+  let toastTimer = null;
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2300);
+  }
+
+  function toggleAutoBackup(enabled) {
+    showToast(enabled ? "Auto-backup changes enabled" : "Auto-backup paused");
+  }
+
+  function runBackupNow() {
+    const btn = document.getElementById("backupNowBtn");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = `<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>Backing up…</span>`;
+
+    setTimeout(() => {
+      document.getElementById("lastBackupVal").textContent = "Just now";
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      showToast("Backup saved to Google Drive");
+    }, 950);
+  }
+
+  function openConfirm(action) {
+    pendingAction = action;
+    const title = document.getElementById("sheetTitle");
+    const body = document.getElementById("sheetBody");
+    const icon = document.getElementById("sheetIcon");
+    const btn = document.getElementById("sheetConfirmBtn");
+
+    if (action === "restore") {
+      title.textContent = "Restore from Google Drive?";
+      body.textContent = "Replaces your current addons, library, Home rows, watch progress, and settings with the backup from Jan 2, 00:03 (vivo V2204).";
+      icon.className = "icon-badge badge-violet";
+      icon.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+      btn.className = "btn-confirm-primary";
+      btn.textContent = "Restore now";
+    } else if (action === "signout") {
+      title.textContent = "Sign out of Google?";
+      body.textContent = "Pauses cloud backup on this device. Your existing Drive backup and local app setup stay safe.";
+      icon.className = "icon-badge badge-danger";
+      icon.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`;
+      btn.className = "btn-confirm-danger";
+      btn.textContent = "Sign out";
+    }
+
+    document.getElementById("sheetBackdrop").classList.add("open");
+  }
+
+  function closeSheet() {
+    document.getElementById("sheetBackdrop").classList.remove("open");
+    pendingAction = null;
+  }
+
+  function handleBackdropClick(e) {
+    if (e.target.id === "sheetBackdrop") closeSheet();
+  }
+
+  function executeConfirm() {
+    if (pendingAction === "restore") {
+      showToast("Restored backup from Google Drive");
+    } else if (pendingAction === "signout") {
+      document.getElementById("signedInView").classList.add("hidden");
+      document.getElementById("signedOutView").classList.remove("hidden");
+      showToast("Signed out of Google Drive");
+    }
+    closeSheet();
+  }
+
+  function signInGoogle() {
+    document.getElementById("signedOutView").classList.add("hidden");
+    document.getElementById("signedInView").classList.remove("hidden");
+    showToast("Signed in as Md. Rashedul Islam");
+  }
+</script>
+</body>
+</html>

@@ -18,6 +18,7 @@ import {
   Copy,
   Download,
   Film,
+  FileText,
   Folder,
   HardDrive,
   History,
@@ -26,6 +27,7 @@ import {
   Library,
   Loader2,
   Lock,
+  LogOut,
   Palette,
   Pencil,
   Play,
@@ -627,6 +629,9 @@ export function MobilePreview({
   const [previewPencariEnabled, setPreviewPencariEnabled] = useState(false);
   const [previewGoogleConnected, setPreviewGoogleConnected] = useState(false);
   const [previewDriveAutoBackup, setPreviewDriveAutoBackup] = useState(true);
+  const [previewDriveLastBackup, setPreviewDriveLastBackup] = useState('Jan 2, 00:03');
+  const [previewDriveBackingUp, setPreviewDriveBackingUp] = useState(false);
+  const driveBackupTimerRef = useRef<number | null>(null);
   const [previewTraktConnected, setPreviewTraktConnected] = useState(false);
   const [previewSimklConnected, setPreviewSimklConnected] = useState(false);
   const [previewTraktSynced, setPreviewTraktSynced] = useState('Not synced');
@@ -702,6 +707,8 @@ export function MobilePreview({
     | 'delete-row'
     | 'disconnect-trakt'
     | 'disconnect-simkl'
+    | 'restore-drive'
+    | 'signout-google'
   >(null);
   const [pendingDeleteRow, setPendingDeleteRow] = useState<{ key: string; title: string; isCollection?: boolean; collectionId?: string } | null>(null);
 
@@ -997,6 +1004,9 @@ export function MobilePreview({
     return () => {
       if (trackingSyncTimerRef.current) {
         window.clearTimeout(trackingSyncTimerRef.current);
+      }
+      if (driveBackupTimerRef.current) {
+        window.clearTimeout(driveBackupTimerRef.current);
       }
     };
   }, []);
@@ -6509,72 +6519,301 @@ export function MobilePreview({
                   })()}
 
                   {/* SUB-PAGE: ACCOUNT & BACKUP */}
-                  {settingsPage === 'account' && (
-                    <>
-                      <SettingsSectionHeader title="Google Drive app folder" />
-                      <SettingsCard className="p-3.5 space-y-2.5">
-                        {!previewGoogleConnected ? (
-                          <>
-                            <p className="text-[14px] font-bold">Automatic reinstall restore</p>
-                            <p className="text-[12px] text-[var(--yt-muted)] leading-relaxed">
-                              Sign in with Google to save a private backup inside your own Google Drive app folder. Addons, library, watch progress, 1–10 ratings, and settings restore automatically after reinstall.
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPreviewGoogleConnected(true);
-                                showNotice('Signed in (preview state)');
-                              }}
-                              className="m3-pill w-full h-10 rounded-[10px] bg-[var(--yt-accent)] text-white text-[12.5px] font-semibold"
-                            >
-                              Sign in with Google
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <p className="text-[14px] font-bold">Google account connected</p>
-                            <p className="text-[11.5px] text-[var(--yt-muted)]">
-                              Auto-backup ready inside your private Drive app folder
-                            </p>
-                            <SettingsToggleRow
-                              title="Auto-backup changes"
-                              subtitle="Syncs quietly in the background after edits"
-                              checked={previewDriveAutoBackup}
-                              onChange={setPreviewDriveAutoBackup}
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => showNotice('Backed up to Drive (preview)')}
-                                className="m3-pill flex-1 h-9 rounded-[10px] bg-[var(--yt-accent)] text-white text-[12px] font-semibold"
+                  {settingsPage === 'account' && (() => {
+                    const triggerPreviewBackup = () => {
+                      if (previewDriveBackingUp) return;
+                      if (driveBackupTimerRef.current) {
+                        window.clearTimeout(driveBackupTimerRef.current);
+                      }
+                      setPreviewDriveBackingUp(true);
+                      driveBackupTimerRef.current = window.setTimeout(() => {
+                        setPreviewDriveLastBackup('Just now');
+                        setPreviewDriveBackingUp(false);
+                        showNotice('Backup saved to Google Drive');
+                      }, 850);
+                    };
+
+                    return (
+                      <div className="space-y-3.5 pt-1 pb-2">
+                        <div className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] px-1">
+                          Google Drive app folder
+                        </div>
+
+                        <section
+                          aria-label="Google Drive app folder backup"
+                          className="relative overflow-hidden rounded-[22px] border border-[var(--yt-border)] p-4 shadow-[0_14px_30px_-18px_rgba(0,0,0,0.45)]"
+                          style={{
+                            background: isDarkPreview
+                              ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface) 92%, white 8%) 0%, var(--yt-surface) 100%)'
+                              : 'var(--yt-surface)',
+                          }}
+                        >
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0"
+                            style={{
+                              background:
+                                'radial-gradient(ellipse 80% 50% at 88% 0%, color-mix(in srgb, var(--yt-accent) 22%, transparent), transparent 65%)',
+                            }}
+                          />
+
+                          {!previewGoogleConnected ? (
+                            <div className="relative text-center pt-1 pb-0.5">
+                              <div
+                                aria-hidden="true"
+                                className="h-12 w-12 rounded-[16px] border mx-auto mb-3 grid place-items-center"
+                                style={{
+                                  backgroundColor:
+                                    'color-mix(in srgb, var(--yt-accent) 18%, transparent)',
+                                  borderColor:
+                                    'color-mix(in srgb, var(--yt-accent) 36%, transparent)',
+                                  color: isDarkPreview
+                                    ? 'color-mix(in srgb, var(--yt-accent) 45%, white)'
+                                    : 'var(--yt-accent)',
+                                }}
                               >
-                                Back up now
-                              </button>
+                                <Cloud className="h-5.5 w-5.5" />
+                              </div>
+                              <h3 className="text-[15.5px] font-bold tracking-[-0.015em] mb-1">
+                                Connect Google Drive
+                              </h3>
+                              <p className="text-[12px] leading-relaxed text-[var(--yt-muted)] mb-4">
+                                Back up your addons, library, Home rows, watch progress, and theme
+                                privately to your hidden app folder.
+                              </p>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setPreviewGoogleConnected(false);
-                                  showNotice('Signed out of Google backup');
+                                  setPreviewGoogleConnected(true);
+                                  showNotice('Signed in as Md. Rashedul Islam');
                                 }}
-                                className="m3-pill flex-1 h-9 rounded-[10px] border border-[var(--yt-border)] text-[12px] font-semibold"
+                                className="w-full min-h-[44px] h-11 rounded-full text-white text-[13px] font-bold inline-flex items-center justify-center transition-all active:scale-[0.98] whitespace-nowrap"
+                                style={{
+                                  background:
+                                    'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                  boxShadow:
+                                    '0 10px 22px -10px color-mix(in srgb, var(--yt-accent) 72%, transparent)',
+                                }}
                               >
-                                Sign out
+                                Sign in with Google
                               </button>
                             </div>
-                          </>
-                        )}
-                      </SettingsCard>
+                          ) : (
+                            <div className="relative space-y-3">
+                              {/* Identity Header */}
+                              <div className="flex items-center justify-between gap-2.5">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div
+                                    aria-hidden="true"
+                                    className="relative h-11.5 w-11.5 rounded-[15px] border border-white/25 text-white font-extrabold text-[15px] tracking-[-0.02em] flex items-center justify-center shrink-0"
+                                    style={{
+                                      background:
+                                        'linear-gradient(145deg, color-mix(in srgb, var(--yt-accent) 80%, white) 0%, color-mix(in srgb, var(--yt-accent) 75%, black) 100%)',
+                                      boxShadow:
+                                        '0 10px 22px -10px color-mix(in srgb, var(--yt-accent) 72%, transparent)',
+                                    }}
+                                  >
+                                    MR
+                                    <span
+                                      className="absolute -right-0.5 -bottom-0.5 h-3.5 w-3.5 rounded-full bg-[#34D399] border-[2.5px]"
+                                      style={{ borderColor: 'var(--yt-surface)' }}
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-[15px] font-bold tracking-[-0.015em] leading-tight truncate">
+                                      Md. Rashedul Islam
+                                    </div>
+                                    <div className="text-[11.5px] text-[var(--yt-muted)] mt-0.5 truncate">
+                                      rashedulislam0103@gmail.com
+                                    </div>
+                                  </div>
+                                </div>
 
-                      <SettingsSectionHeader title="No Google account?" />
-                      <SettingsCard className="px-3 py-1">
-                        <SettingsActionRow
-                          title="Use local JSON backup"
-                          subtitle="Export or import your full setup from device storage"
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold border shrink-0 whitespace-nowrap ${
+                                    isDarkPreview
+                                      ? 'bg-[#34D399]/14 text-[#6EE7B7] border-[#34D399]/28'
+                                      : 'bg-emerald-500/12 text-emerald-700 border-emerald-600/25'
+                                  }`}
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                                  Synced
+                                </span>
+                              </div>
+
+                              {/* 2-Cell Backup Metadata Grid */}
+                              <div className="grid grid-cols-2 gap-2">
+                                <div
+                                  className="rounded-[13px] border border-[var(--yt-border)] px-2.5 py-2"
+                                  style={{
+                                    background: isDarkPreview
+                                      ? 'rgba(0, 0, 0, 0.20)'
+                                      : 'var(--yt-surface-2)',
+                                  }}
+                                >
+                                  <div className="text-[10.5px] font-semibold text-[var(--yt-muted)]">
+                                    Last backup
+                                  </div>
+                                  <div className="text-[12.5px] font-bold tabular-nums mt-0.5 truncate">
+                                    {previewDriveLastBackup}
+                                  </div>
+                                </div>
+                                <div
+                                  className="rounded-[13px] border border-[var(--yt-border)] px-2.5 py-2"
+                                  style={{
+                                    background: isDarkPreview
+                                      ? 'rgba(0, 0, 0, 0.20)'
+                                      : 'var(--yt-surface-2)',
+                                  }}
+                                >
+                                  <div className="text-[10.5px] font-semibold text-[var(--yt-muted)]">
+                                    Device
+                                  </div>
+                                  <div className="text-[12.5px] font-bold mt-0.5 truncate">
+                                    vivo V2204
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Auto-Backup Toggle */}
+                              <div
+                                onClick={() => {
+                                  const next = !previewDriveAutoBackup;
+                                  setPreviewDriveAutoBackup(next);
+                                  showNotice(
+                                    next
+                                      ? 'Auto-backup changes enabled'
+                                      : 'Auto-backup paused'
+                                  );
+                                }}
+                                className="flex items-center justify-between gap-2.5 rounded-[15px] border border-[var(--yt-border)] px-3 py-2.5 cursor-pointer active:opacity-80"
+                                style={{
+                                  background: isDarkPreview
+                                    ? 'rgba(0, 0, 0, 0.20)'
+                                    : 'var(--yt-surface-2)',
+                                }}
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[13px] font-semibold tracking-[-0.01em] leading-tight">
+                                    Auto-backup changes
+                                  </div>
+                                  <div className="text-[11px] text-[var(--yt-muted)] mt-0.5">
+                                    Syncs quietly in the background after edits
+                                  </div>
+                                </div>
+                                <div onClick={(e) => e.stopPropagation()}>
+                                  <SettingsToggleSwitch
+                                    checked={previewDriveAutoBackup}
+                                    label="Auto-backup changes"
+                                    onChange={(next) => {
+                                      setPreviewDriveAutoBackup(next);
+                                      showNotice(
+                                        next
+                                          ? 'Auto-backup changes enabled'
+                                          : 'Auto-backup paused'
+                                      );
+                                    }}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Primary Action Pair */}
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  disabled={previewDriveBackingUp}
+                                  onClick={triggerPreviewBackup}
+                                  className="min-h-[44px] h-11 rounded-full text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-65 whitespace-nowrap"
+                                  style={{
+                                    background:
+                                      'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                    boxShadow:
+                                      '0 10px 22px -10px color-mix(in srgb, var(--yt-accent) 72%, transparent)',
+                                  }}
+                                >
+                                  {previewDriveBackingUp ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Cloud className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>
+                                    {previewDriveBackingUp ? 'Backing up…' : 'Back up now'}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmAction('restore-drive')}
+                                  className="min-h-[44px] h-11 rounded-full border border-[var(--yt-border)] bg-white/[0.055] hover:bg-white/[0.11] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  <span>Restore now</span>
+                                </button>
+                              </div>
+
+                              {/* Sign out Pill */}
+                              <button
+                                type="button"
+                                onClick={() => setConfirmAction('signout-google')}
+                                className={`w-full min-h-[42px] h-10.5 rounded-full border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                                  isDarkPreview
+                                    ? 'border-[#F87171]/28 bg-[#F87171]/10 hover:bg-[#F87171]/16 text-[#FCA5A5]'
+                                    : 'border-red-600/25 bg-red-500/10 hover:bg-red-500/15 text-red-700'
+                                }`}
+                              >
+                                <LogOut className="h-3.5 w-3.5" />
+                                <span>Sign out</span>
+                              </button>
+                            </div>
+                          )}
+                        </section>
+
+                        <div className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] px-1 pt-1">
+                          No Google account?
+                        </div>
+
+                        <button
+                          type="button"
                           onClick={() => openSettingsPage('data')}
-                        />
-                      </SettingsCard>
-                    </>
-                  )}
+                          className="w-full text-left rounded-[22px] border border-[var(--yt-border)] p-4 flex items-center justify-between gap-3 transition-colors hover:bg-white/[0.04] active:scale-[0.99]"
+                          style={{
+                            background: isDarkPreview
+                              ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface) 92%, white 8%) 0%, var(--yt-surface) 100%)'
+                              : 'var(--yt-surface)',
+                          }}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              aria-hidden="true"
+                              className={`h-10 w-10 rounded-[13px] border grid place-items-center shrink-0 ${
+                                isDarkPreview
+                                  ? 'bg-[#38BDF8]/14 border-[#38BDF8]/28 text-[#38BDF8]'
+                                  : 'bg-sky-500/12 border-sky-600/25 text-sky-700'
+                              }`}
+                            >
+                              <FileText className="h-4.5 w-4.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[13.5px] font-bold tracking-[-0.01em] leading-tight">
+                                Use local JSON backup
+                              </div>
+                              <div className="text-[11.5px] text-[var(--yt-muted)] mt-0.5 leading-snug">
+                                Export or import your full setup from device storage
+                              </div>
+                            </div>
+                          </div>
+                          <ChevronRight className="h-4.5 w-4.5 text-[var(--yt-muted)] shrink-0" />
+                        </button>
+
+                        <div className="flex items-start gap-2 px-1 pt-0.5 text-[11px] leading-relaxed text-[var(--yt-muted)]">
+                          <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                          <span>
+                            Stored privately inside your Drive app folder. Third-party tracking
+                            tokens remain encrypted on-device and are never uploaded.
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* SUB-PAGE: TRACKING (Trakt & SIMKL) */}
                   {settingsPage === 'tracking' && (() => {
@@ -8672,6 +8911,24 @@ export function MobilePreview({
                 badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
                 icon: <RefreshCw className="h-4.5 w-4.5" />,
               }
+            : confirmAction === 'restore-drive'
+            ? {
+                title: 'Restore from Google Drive?',
+                body: `Choose how to apply the backup from ${previewDriveLastBackup} (vivo V2204): replace your current local setup or merge newest changes.`,
+                confirmLabel: 'Replace local',
+                danger: false,
+                badgeClass: 'border-[#7C4DEE]/35 bg-[#7C4DEE]/18 text-[#C8B3FF]',
+                icon: <Download className="h-4.5 w-4.5" />,
+              }
+            : confirmAction === 'signout-google'
+            ? {
+                title: 'Sign out of Google?',
+                body: 'Pauses cloud backup on this device. Your existing Drive backup and local app setup stay safe.',
+                confirmLabel: 'Sign out',
+                danger: true,
+                badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
+                icon: <LogOut className="h-4.5 w-4.5" />,
+              }
             : {
                 title: 'Reset settings to defaults?',
                 body: 'Restores theme, layout, and playback settings to default values. Your addons and saved library remain intact.',
@@ -8701,6 +8958,19 @@ export function MobilePreview({
               <p className="text-[12.5px] leading-relaxed text-[var(--yt-muted)] mb-4">
                 {cfg.body}
               </p>
+              {confirmAction === 'restore-drive' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    showNotice('Merged backup from Google Drive');
+                    setConfirmAction(null);
+                    setPendingDeleteRow(null);
+                  }}
+                  className="w-full h-11 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.11] text-[13px] font-semibold transition-colors mb-2"
+                >
+                  Merge newest changes
+                </button>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -8743,6 +9013,11 @@ export function MobilePreview({
                       setPreviewSimklSynced('Not synced');
                       setPreviewSimklError(false);
                       showNotice('SIMKL disconnected');
+                    } else if (confirmAction === 'restore-drive') {
+                      showNotice('Restored backup from Google Drive');
+                    } else if (confirmAction === 'signout-google') {
+                      setPreviewGoogleConnected(false);
+                      showNotice('Signed out of Google Drive');
                     } else {
                       setLayoutPrefs(DEFAULT_NUVIO_LAYOUT);
                       setHomeRowOrder([]);

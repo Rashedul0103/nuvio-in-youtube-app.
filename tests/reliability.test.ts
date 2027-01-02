@@ -788,5 +788,48 @@ test('Android and Web share redesigned Tracking settings, Auto sync defaults, an
   assert.ok(manifest.includes('BIND_JOB_SERVICE'), 'AndroidManifest.xml should guard job service with BIND_JOB_SERVICE');
 });
 
+test('Android and Web share redesigned Account & Backup UI and Drive restore sheet', () => {
+  const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
+  const byName = (name: string) => {
+    const found = files.find((f) => f.path.endsWith(`/${name}`));
+    assert.ok(found, `${name} should exist`);
+    return found.content;
+  };
 
+  const icons = byName('UiIcons.java');
+  assert.ok(icons.includes('case "doc":'), 'UiIcons.java should include doc icon');
+  assert.ok(icons.includes('case "logout":'), 'UiIcons.java should include logout icon');
+
+  const activity = byName('StremioActivity.java');
+  for (const symbol of [
+    'accountInitials(',
+    'buildAccountHeroSurface(',
+    'driveBackupInProgress',
+    'Replace local setup',
+    'Stored privately inside your Drive app folder. Third-party tracking tokens remain encrypted on-device and are never uploaded.',
+  ]) {
+    assert.ok(activity.includes(symbol), `StremioActivity.java should include ${symbol}`);
+  }
+
+  const preview = readFileSync(join(process.cwd(), 'src/components/MobilePreview.tsx'), 'utf8');
+  assert.ok(preview.includes('Replace local'), 'MobilePreview.tsx should include Replace local confirm action');
+
+  for (const shared of [
+    'Connect Google Drive',
+    'Last backup',
+    'Device',
+    'Auto-backup changes',
+    'Back up now',
+    'Backing up…',
+    'Restore now',
+    'Restore from Google Drive?',
+    'Merge newest changes',
+    'Sign out of Google?',
+    'Use local JSON backup',
+    'Stored privately inside your Drive app folder.',
+  ]) {
+    assert.ok(activity.includes(shared), `StremioActivity.java should expose "${shared}"`);
+    assert.ok(preview.includes(shared), `MobilePreview.tsx should expose "${shared}"`);
+  }
+});
 
