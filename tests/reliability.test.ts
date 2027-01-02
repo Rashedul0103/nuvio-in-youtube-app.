@@ -559,21 +559,15 @@ test('all user-facing settings are exposed on Android and Web', () => {
     assert.ok(store.includes(`${fn}(`), `LibraryStore.java should define ${fn}`);
   }
 
-  for (const label of [
-    'Active pill style',
-    'Glass tint',
-    'Frost opacity',
-    'Translucent navigation bar',
-    'Backdrop blur',
-    'Navigation bar labels',
-    'Narrow navigation bar',
-    'Auto-hide on scroll',
-    'Hide Telegram button',
-    'Hide Library button',
-    'Hide Search button',
-    'Reset navigation bar',
-  ]) {
+  // The web preview still words the dock switches as "Hide"; the app words them as "Show".
+  const shared = ['Active pill style', 'Glass tint', 'Frost opacity', 'Translucent navigation bar',
+    'Backdrop blur', 'Navigation bar labels', 'Auto-hide on scroll'];
+  for (const label of [...shared, 'Compact height', 'Show Telegram button', 'Show Library button',
+    'Show floating Search button', 'Reset Navigation Bar']) {
     assert.ok(activity.includes(label), `StremioActivity.java should expose "${label}"`);
+  }
+  for (const label of [...shared, 'Narrow navigation bar', 'Hide Telegram button', 'Hide Library button',
+    'Hide Search button', 'Reset navigation bar']) {
     assert.ok(preview.includes(label), `MobilePreview.tsx should expose "${label}"`);
   }
 });

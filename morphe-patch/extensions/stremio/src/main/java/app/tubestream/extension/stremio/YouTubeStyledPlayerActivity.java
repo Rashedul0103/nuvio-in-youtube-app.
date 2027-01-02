@@ -421,6 +421,11 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     };
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(FontKit.wrap(base));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         main.post(localServerKeepAlive);
@@ -497,10 +502,12 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         );
         flp.setMargins(dp(28), 0, dp(28), dp(104));
         root.addView(subtitleText, flp);
+        FontKit.keep(subtitleText);
 
         topSubtitleText = new TextView(this);
         topSubtitleText.setGravity(Gravity.CENTER_HORIZONTAL);
         topSubtitleText.setVisibility(View.GONE);
+        FontKit.keep(topSubtitleText);
         FrameLayout.LayoutParams topSubLp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.CENTER_HORIZONTAL
@@ -2128,7 +2135,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
 
     private void styleSubtitle(TextView subtitleText) {
         if (subtitleText == null) return;
-        subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, SUB_SIZE_SP[subtitleSizeIdx]);
+        subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, SUB_SIZE_SP[subtitleSizeIdx] / FontKit.sizeFactor());
         int colorIdx = Math.max(0, Math.min(SUB_COLORS.length - 1, libraryStore.getSubColorIdx()));
         subtitleText.setTextColor(SUB_COLORS[colorIdx]);
         subtitleText.setTypeface(Typeface.DEFAULT,
@@ -4018,4 +4025,11 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         }
         if (player != null) { player.release(); player = null; }
     }
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        FontKit.watch(getWindow().getDecorView());
+        if (!hasFocus) getWindow().getDecorView().post(() -> FontKit.watchDialogs(this));
+    }
+
 }

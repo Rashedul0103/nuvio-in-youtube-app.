@@ -238,5 +238,11 @@ export function buildAndroidExtensionSources(
       summary: 'Details page layout: artwork with a draggable card that reveals the synopsis behind it.',
       content: applyPackage(ANDROID_SOURCES_SNAPSHOT['DetailsSheet.java'], pkg),
     },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/FontKit.java`,
+      language: 'java',
+      summary: 'Custom font family, size and thickness for every screen.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['FontKit.java'], pkg),
+    },
   ];
 }
