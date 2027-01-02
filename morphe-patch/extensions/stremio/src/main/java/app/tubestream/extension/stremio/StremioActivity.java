@@ -880,11 +880,16 @@ public final class StremioActivity extends Activity {
             handleDriveAuthorized(token);
             return;
         }
+        // Several files arrive without a single data address
+        if (requestCode == REQ_FONT_NETFLIX) {
+            if (resultCode == RESULT_OK && data != null) importNetflixFonts(data);
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
 
-        if (requestCode == REQ_FONT_CUSTOM || requestCode == REQ_FONT_NETFLIX) {
-            importPickedFont(uri, requestCode == REQ_FONT_NETFLIX);
+        if (requestCode == REQ_FONT_CUSTOM) {
+            importPickedFont(uri);
             return;
         }
 
@@ -6485,9 +6490,12 @@ public final class StremioActivity extends Activity {
         card.addView(note);
 
         if ("netflix".equals(family)) {
-            addFontButton(card, "Replace Netflix Sans file", () -> pickFont(REQ_FONT_NETFLIX));
-            addFontButton(card, "Remove the file", () -> {
-                FontKit.removeFile(this, FontKit.NETFLIX_FILE);
+            TextView using = label("Using " + FontKit.netflixSummary(this), 11, true, accentColor);
+            using.setPadding(dp(2), dp(10), dp(2), 0);
+            card.addView(using);
+            addFontButton(card, "Choose Netflix Sans files again", () -> pickFont(REQ_FONT_NETFLIX));
+            addFontButton(card, "Remove the files", () -> {
+                FontKit.removeNetflix(this);
                 libraryStore.setFontFamily("system");
                 restyleApp();
             });
@@ -6577,8 +6585,10 @@ public final class StremioActivity extends Activity {
                 libraryStore.setFontWeight(Integer.parseInt(val));
                 restyleApp();
             }));
-        if ("netflix".equals(family) || "custom".equals(family)) {
-            TextView limit = label("A font file with a single weight can only show regular and bold.", 11, false, textSecondary);
+        if ("custom".equals(family) || "netflix".equals(family)) {
+            TextView limit = label("netflix".equals(family)
+                ? "Thickness uses whichever of your files is closest."
+                : "A font file with a single weight can only show regular and bold.", 11, false, textSecondary);
             limit.setPadding(dp(2), dp(8), 0, 0);
             sizes.addView(limit);
         }
@@ -6658,8 +6668,8 @@ public final class StremioActivity extends Activity {
             renderActiveTab();
             return;
         }
-        if ("netflix".equals(id) && !FontKit.hasFile(this, FontKit.NETFLIX_FILE)) {
-            Toast.makeText(this, "Netflix Sans isn't included. Choose your own .ttf or .otf file.", Toast.LENGTH_LONG).show();
+        if ("netflix".equals(id) && !FontKit.hasNetflix(this)) {
+            Toast.makeText(this, "Netflix Sans isn't included. Select your Light, Medium and Bold files together.", Toast.LENGTH_LONG).show();
             pickFont(REQ_FONT_NETFLIX);
             return;
         }
@@ -6691,6 +6701,8 @@ public final class StremioActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
+        // Netflix Sans comes as one file per thickness
+        if (request == REQ_FONT_NETFLIX) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try {
             startActivityForResult(intent, request);
         } catch (Throwable t) {
@@ -6698,7 +6710,37 @@ public final class StremioActivity extends Activity {
         }
     }
 
-    private void importPickedFont(Uri uri, boolean netflix) {
+    private void importNetflixFonts(Intent data) {
+        final List<Uri> picked = new ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < Math.min(12, data.getClipData().getItemCount()); i++) {
+                picked.add(data.getClipData().getItemAt(i).getUri());
+            }
+        } else if (data.getData() != null) {
+            picked.add(data.getData());
+        }
+        safeExec(() -> {
+            int usable = 0;
+            for (int i = 0; i < picked.size(); i++) {
+                try (java.io.InputStream in = getContentResolver().openInputStream(picked.get(i))) {
+                    if (in != null && FontKit.importFont(this, in, "picked-" + i)) usable++;
+                } catch (Throwable ignored) {}
+            }
+            final boolean installed = FontKit.installNetflix(this, picked.size()) > 0;
+            final int skipped = picked.size() - usable;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (skipped > 0) {
+                    Toast.makeText(this, skipped + " of the files couldn't be used as fonts.", Toast.LENGTH_LONG).show();
+                }
+                if (!installed) return;
+                libraryStore.setFontFamily("netflix");
+                restyleApp();
+            });
+        });
+    }
+
+    private void importPickedFont(Uri uri) {
         safeExec(() -> {
             String name = "your font";
             try (android.database.Cursor cursor = getContentResolver().query(uri,
@@ -6707,7 +6749,7 @@ public final class StremioActivity extends Activity {
             } catch (Throwable ignored) {}
             boolean ok = false;
             try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
-                if (in != null) ok = FontKit.importFont(this, in, netflix ? FontKit.NETFLIX_FILE : FontKit.CUSTOM_FILE);
+                if (in != null) ok = FontKit.importFont(this, in, FontKit.CUSTOM_FILE);
             } catch (Throwable ignored) {}
             final boolean imported = ok;
             final String shownName = name;
@@ -6717,8 +6759,8 @@ public final class StremioActivity extends Activity {
                     Toast.makeText(this, "That isn't a usable .ttf or .otf font (10 MB at most).", Toast.LENGTH_LONG).show();
                     return;
                 }
-                if (!netflix) libraryStore.setFontName(shownName);
-                libraryStore.setFontFamily(netflix ? "netflix" : "custom");
+                libraryStore.setFontName(shownName);
+                libraryStore.setFontFamily("custom");
                 restyleApp();
             });
         });

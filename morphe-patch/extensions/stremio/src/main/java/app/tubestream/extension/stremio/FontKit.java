@@ -28,7 +28,6 @@ import java.util.WeakHashMap;
 final class FontKit {
     static final int DEFAULT_WEIGHT = 400;
     static final String CUSTOM_FILE = "custom.font";
-    static final String NETFLIX_FILE = "netflix.font";
     private static final long MAX_FONT_BYTES = 10L * 1024 * 1024;
     private static final int[] WEIGHTS = {300, 400, 500, 600, 700};
     private static final String[] WEIGHT_NAMES = {"Light", "Regular", "Medium", "SemiBold", "Bold"};
@@ -155,7 +154,7 @@ final class FontKit {
                     return tf;
                 }
             } else if ("netflix".equals(name)) {
-                file = new File(dir, NETFLIX_FILE);
+                file = nearestNetflix(wanted);
             } else if ("custom".equals(name)) {
                 if (systemName.startsWith("system:")) base = Typeface.create(systemName.substring(7), Typeface.NORMAL);
                 else file = new File(dir, CUSTOM_FILE);
@@ -173,11 +172,104 @@ final class FontKit {
             }
         } catch (Throwable ignored) {}
         if (base == null) base = original != null ? original : Typeface.DEFAULT;
+        // With a file per thickness the file is the thickness; bold is only imitated when
+        // no heavy enough file was picked
+        if ("netflix".equals(name) && file != null && file.exists()) {
+            int style = (wanted >= 600 && fileWeight(file) < 600 ? Typeface.BOLD : 0)
+                | (italic ? Typeface.ITALIC : 0);
+            Typeface exact = style == 0 ? base : Typeface.create(base, style);
+            CACHE.put(key, exact);
+            return exact;
+        }
         Typeface result = Build.VERSION.SDK_INT >= 28
             ? Typeface.create(base, wanted, italic)
             : Typeface.create(base, wanted >= 600 ? Typeface.BOLD : Typeface.NORMAL);
         CACHE.put(key, result);
         return result;
+    }
+
+    /** Every Netflix Sans file the user has picked, one per thickness. */
+    private static File[] netflixFiles(File folder) {
+        File[] found = folder.listFiles((unused, n) -> n.startsWith("netflix") && n.endsWith(".font"));
+        return found != null ? found : new File[0];
+    }
+
+    /** The picked file closest to this thickness; between two equally close, the heavier. */
+    private static File nearestNetflix(int wanted) {
+        File best = null;
+        int bestGap = Integer.MAX_VALUE;
+        int bestWeight = 0;
+        for (File candidate : netflixFiles(dir)) {
+            int w = fileWeight(candidate);
+            int gap = Math.abs(w - wanted);
+            if (gap < bestGap || (gap == bestGap && w > bestWeight)) {
+                best = candidate;
+                bestGap = gap;
+                bestWeight = w;
+            }
+        }
+        return best;
+    }
+
+    /** The thickness a font file declares for itself, in its "OS/2" table. */
+    private static int fileWeight(File file) {
+        try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+            in.seek(4);
+            int tables = in.readUnsignedShort();
+            for (int i = 0; i < tables && i < 200; i++) {
+                in.seek(12 + 16L * i);
+                if (in.readInt() == 0x4F532F32) {
+                    in.readInt();
+                    in.seek(in.readInt() + 4L);
+                    return in.readUnsignedShort();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return DEFAULT_WEIGHT;
+    }
+
+    static boolean hasNetflix(Context context) {
+        return netflixFiles(fontDir(context)).length > 0;
+    }
+
+    /** "Light, Medium, Bold" for the picked files. */
+    static String netflixSummary(Context context) {
+        java.util.TreeSet<Integer> found = new java.util.TreeSet<>();
+        for (File file : netflixFiles(fontDir(context))) found.add(fileWeight(file));
+        StringBuilder out = new StringBuilder();
+        for (int w : found) {
+            if (out.length() > 0) out.append(", ");
+            out.append(w <= 300 ? "Light" : w <= 400 ? "Regular" : w <= 500 ? "Medium"
+                : w <= 600 ? "Semibold" : "Bold");
+        }
+        return out.toString();
+    }
+
+    static void removeNetflix(Context context) {
+        for (File file : netflixFiles(fontDir(context))) file.delete();
+        CACHE.clear();
+    }
+
+    /**
+     * Replaces the Netflix files with newly imported ones, each stored under its own thickness.
+     * The old files stay if none of the new ones was usable.
+     */
+    static int installNetflix(Context context, int picked) {
+        File folder = fontDir(context);
+        java.util.List<File> ready = new java.util.ArrayList<>();
+        for (int i = 0; i < picked; i++) {
+            File file = new File(folder, "picked-" + i);
+            if (file.exists()) ready.add(file);
+        }
+        if (ready.isEmpty()) return 0;
+        removeNetflix(context);
+        for (File file : ready) {
+            File target = new File(folder, "netflix-" + fileWeight(file) + ".font");
+            target.delete();
+            file.renameTo(target);
+        }
+        CACHE.clear();
+        return netflixFiles(folder).length;
     }
 
     private static int nearestWeight(int wanted) {
