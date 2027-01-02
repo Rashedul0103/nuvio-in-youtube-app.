@@ -24,6 +24,7 @@ import {
   History,
   Home,
   Info,
+  KeyRound,
   Library,
   Loader2,
   Lock,
@@ -430,13 +431,18 @@ function SettingsToggleSwitch({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`m3-switch relative h-[24px] w-[42px] shrink-0 rounded-full transition-[background-color,transform] duration-150 active:scale-95 ${
-        checked ? 'bg-[var(--yt-accent)]' : 'bg-neutral-500/35'
+      className={`m3-switch relative h-[24px] w-[42px] shrink-0 rounded-full border transition-[background-color,transform] duration-150 active:scale-95 ${
+        checked ? 'bg-[var(--yt-accent)]' : 'bg-white/15'
       }`}
+      style={{
+        borderColor: checked ? 'rgba(255, 255, 255, 0.22)' : 'var(--yt-border)',
+      }}
     >
       <span
-        className={`m3-switch-thumb absolute top-[3px] left-[3px] h-[18px] w-[18px] rounded-full bg-white transition-transform duration-150 ${
-          checked ? 'm3-switch-thumb-on translate-x-[18px]' : 'translate-x-0'
+        className={`m3-switch-thumb absolute top-[2px] left-[2px] h-[18px] w-[18px] rounded-full transition-transform duration-150 ${
+          checked
+            ? 'm3-switch-thumb-on translate-x-[18px] bg-white'
+            : 'translate-x-0 bg-[#D4D6E4]'
         }`}
       />
     </button>
@@ -625,6 +631,26 @@ export function MobilePreview({
   const [showRatingPicker, setShowRatingPicker] = useState(false);
   const [previewTgMode, setPreviewTgMode] = useState<'none' | 'account' | 'bot'>('none');
   const [previewTgQuery, setPreviewTgQuery] = useState('');
+  const [previewTgKeysSaved, setPreviewTgKeysSaved] = useState(true);
+  const [previewTgEditingKeys, setPreviewTgEditingKeys] = useState(false);
+  const [previewTgApiId, setPreviewTgApiId] = useState('28491042');
+  const [previewTgApiHash, setPreviewTgApiHash] = useState('8f1c9a0d42e74a1c8b9910e4c3f8a712');
+  const [previewTgSyncing, setPreviewTgSyncing] = useState(false);
+  const tgSyncTimerRef = useRef<number | null>(null);
+  const [previewTgSignInTab, setPreviewTgSignInTab] = useState<'account' | 'bot'>('account');
+  const [previewTgPhoneDraft, setPreviewTgPhoneDraft] = useState('');
+  const [previewTgBotDraft, setPreviewTgBotDraft] = useState('');
+  const [previewTgChannelQuery, setPreviewTgChannelQuery] = useState('');
+  const [previewTgChannels, setPreviewTgChannels] = useState([
+    { id: 1, letter: 'A', name: 'Android Authority', videos: 0, showTab: false, videoSource: false },
+    { id: 2, letter: 'A', name: 'Awesome Morphe', videos: 0, showTab: false, videoSource: false },
+    { id: 3, letter: 'B', name: 'Bcs Top Support', videos: 0, showTab: false, videoSource: false },
+    { id: 4, letter: 'R', name: 'RBMods (Discussion)', videos: 0, showTab: false, videoSource: false },
+    { id: 5, letter: '☆', name: 'MillenniumMods Discussion ReDirect', videos: 0, showTab: false, videoSource: false },
+  ]);
+  const [previewTgCacheLimit, setPreviewTgCacheLimit] = useState<'512 MB' | '1.5 GB' | '3 GB'>('1.5 GB');
+  const [previewTgCacheUsedLabel, setPreviewTgCacheUsedLabel] = useState('0 KB');
+  const [previewTgCacheUsedPct, setPreviewTgCacheUsedPct] = useState(0);
   const [previewPluginTab, setPreviewPluginTab] = useState<'overview' | 'add' | 'repos' | 'providers'>('overview');
   const [previewPencariEnabled, setPreviewPencariEnabled] = useState(false);
   const [previewGoogleConnected, setPreviewGoogleConnected] = useState(false);
@@ -709,6 +735,10 @@ export function MobilePreview({
     | 'disconnect-simkl'
     | 'restore-drive'
     | 'signout-google'
+    | 'tg-signout'
+    | 'tg-switch-mode'
+    | 'tg-remove-keys'
+    | 'tg-clear-videos'
   >(null);
   const [pendingDeleteRow, setPendingDeleteRow] = useState<{ key: string; title: string; isCollection?: boolean; collectionId?: string } | null>(null);
 
@@ -1007,6 +1037,9 @@ export function MobilePreview({
       }
       if (driveBackupTimerRef.current) {
         window.clearTimeout(driveBackupTimerRef.current);
+      }
+      if (tgSyncTimerRef.current) {
+        window.clearTimeout(tgSyncTimerRef.current);
       }
     };
   }, []);
@@ -5454,54 +5487,644 @@ export function MobilePreview({
                   )}
 
                   {/* SUB-PAGE: TELEGRAM */}
-                  {settingsPage === 'telegram' && (
-                    <>
-                      <SettingsSectionHeader title="Zero-Host Telegram Streaming" />
-                      <SettingsCard className="p-3.5 space-y-2">
-                        <p className="text-[14px] font-bold">Connection Mode</p>
-                        <p className="text-[11.5px] text-[var(--yt-muted)] leading-relaxed">
-                          Connects directly inside the app over encrypted MTProto — no server, Docker, or proxy needed. Only one mode (Account Login or Bot Token) runs at a time.
-                        </p>
-                        <SettingsSegmentedRow
-                          options={[
-                            { id: 'none', label: 'Disconnected' },
-                            { id: 'account', label: 'Account' },
-                            { id: 'bot', label: 'Bot Token' },
-                          ] as const}
-                          value={previewTgMode}
-                          onChange={(v) => setPreviewTgMode(v)}
-                        />
-                      </SettingsCard>
-                      <SettingsSectionHeader title="API Credentials (my.telegram.org)" />
-                      <SettingsCard className="p-3.5 space-y-2">
-                        <p className="text-[11.5px] text-[var(--yt-muted)] leading-relaxed">
-                          Stored encrypted on this device with Android Keystore. Never included in Drive backups or JSON exports.
-                        </p>
-                        <p className="text-[12px] font-semibold">
-                          Mode status:{' '}
-                          <span className={previewTgMode === 'none' ? 'text-[var(--yt-muted)]' : 'text-emerald-500'}>
-                            {previewTgMode === 'none'
-                              ? 'Disconnected'
-                              : previewTgMode === 'account'
-                              ? 'Account Login preview active'
-                              : 'Bot Mode preview active (live messages only)'}
-                          </span>
-                        </p>
+                  {settingsPage === 'telegram' && (() => {
+                    const enabledChannelCount = previewTgChannels.filter(
+                      (c) => c.showTab || c.videoSource
+                    ).length;
+                    const normalizedChannelQuery = previewTgChannelQuery.trim().toLowerCase();
+                    const filteredChannels = previewTgChannels.filter((c) =>
+                      c.name.toLowerCase().includes(normalizedChannelQuery)
+                    );
+                    const triggerTgSync = () => {
+                      if (previewTgSyncing) return;
+                      if (tgSyncTimerRef.current) {
+                        window.clearTimeout(tgSyncTimerRef.current);
+                      }
+                      setPreviewTgSyncing(true);
+                      tgSyncTimerRef.current = window.setTimeout(() => {
+                        setPreviewTgSyncing(false);
+                        showNotice(`${previewTgChannels.length} channels synced`);
+                      }, 850);
+                    };
+
+                    return (
+                      <div className="space-y-3.5 pt-1 pb-2">
+                        {/* Telegram Account / Sign-in Hero Card */}
+                        <section
+                          className="relative overflow-hidden rounded-[22px] border border-[var(--yt-border)] p-4"
+                          style={{
+                            background: isDarkPreview
+                              ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface) 90%, white 10%) 0%, var(--yt-surface) 100%)'
+                              : 'var(--yt-surface)',
+                            boxShadow:
+                              '0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 14px 32px -18px rgba(0, 0, 0, 0.55)',
+                          }}
+                        >
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0"
+                            style={{
+                              background:
+                                'radial-gradient(ellipse 80% 50% at 88% 0%, rgba(42, 171, 238, 0.18), transparent 65%)',
+                            }}
+                          />
+
+                          <div className="relative flex items-center justify-between gap-2.5 mb-3.5">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                aria-hidden="true"
+                                className="relative h-11.5 w-11.5 rounded-[15px] border border-white/25 text-white font-extrabold text-[18px] flex items-center justify-center shrink-0"
+                                style={{
+                                  background: 'linear-gradient(145deg, #2AABEE 0%, #1D7FB8 100%)',
+                                  boxShadow: '0 10px 22px -10px rgba(42, 171, 238, 0.65)',
+                                }}
+                              >
+                                {previewTgMode !== 'none' ? (
+                                  previewTgMode === 'account' ? 'R' : 'B'
+                                ) : (
+                                  <Cloud className="h-5 w-5" />
+                                )}
+                                {previewTgMode !== 'none' && (
+                                  <span
+                                    className="absolute -right-0.5 -bottom-0.5 h-3.5 w-3.5 rounded-full bg-[#34D399] border-[2.5px]"
+                                    style={{ borderColor: 'var(--yt-surface)' }}
+                                  />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <h3 className="text-[16px] font-bold tracking-[-0.015em] leading-tight truncate">
+                                  {previewTgMode === 'account'
+                                    ? 'R Ahmed'
+                                    : previewTgMode === 'bot'
+                                    ? 'TubeStream Bot'
+                                    : 'Telegram'}
+                                </h3>
+                                <div
+                                  className={`text-[11.5px] font-semibold mt-0.5 truncate ${
+                                    previewTgMode !== 'none'
+                                      ? isDarkPreview
+                                        ? 'text-[#6EE7B7]'
+                                        : 'text-emerald-700'
+                                      : 'text-[var(--yt-muted)]'
+                                  }`}
+                                >
+                                  {previewTgMode === 'account'
+                                    ? 'Connected · Account Login'
+                                    : previewTgMode === 'bot'
+                                    ? 'Connected · Bot Token'
+                                    : previewTgKeysSaved
+                                    ? 'Ready to connect'
+                                    : 'Not connected'}
+                                </div>
+                              </div>
+                            </div>
+
+                            {previewTgMode !== 'none' ? (
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold border shrink-0 whitespace-nowrap ${
+                                  isDarkPreview
+                                    ? 'bg-[#34D399]/14 text-[#6EE7B7] border-[#34D399]/28'
+                                    : 'bg-emerald-500/12 text-emerald-700 border-emerald-600/25'
+                                }`}
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                                Live
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10.5px] font-bold border border-[var(--yt-border)] bg-black/15 text-[var(--yt-muted)] shrink-0">
+                                Offline
+                              </span>
+                            )}
+                          </div>
+
+                          {previewTgMode !== 'none' ? (
+                            <div className="relative space-y-2">
+                              <div
+                                className={`grid gap-2 ${
+                                  previewTgMode === 'account' ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'
+                                }`}
+                              >
+                                {previewTgMode === 'account' && (
+                                  <button
+                                    type="button"
+                                    disabled={previewTgSyncing}
+                                    onClick={triggerTgSync}
+                                    className="min-h-[42px] h-10.5 rounded-full text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-65 whitespace-nowrap"
+                                    style={{
+                                      background:
+                                        'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                      boxShadow:
+                                        '0 8px 20px -10px color-mix(in srgb, var(--yt-accent) 72%, transparent)',
+                                    }}
+                                  >
+                                    {previewTgSyncing ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <RefreshCw className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>{previewTgSyncing ? 'Syncing…' : 'Sync now'}</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmAction('tg-switch-mode')}
+                                  className="min-h-[42px] h-10.5 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.11] text-[12.5px] font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap"
+                                >
+                                  {previewTgMode === 'account' ? 'Use Bot Token' : 'Use Account Login'}
+                                </button>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => setConfirmAction('tg-signout')}
+                                className={`w-full min-h-[40px] h-10 rounded-full border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                                  isDarkPreview
+                                    ? 'border-[#F87171]/28 bg-[#F87171]/10 hover:bg-[#F87171]/16 text-[#FCA5A5]'
+                                    : 'border-red-600/25 bg-red-500/10 hover:bg-red-500/15 text-red-700'
+                                }`}
+                              >
+                                <LogOut className="h-3.5 w-3.5" />
+                                <span>Sign out</span>
+                              </button>
+                            </div>
+                          ) : !previewTgKeysSaved ? (
+                            <p className="relative text-[12px] leading-relaxed text-[var(--yt-muted)]">
+                              Save your Telegram API ID and API hash below to sign in over encrypted
+                              MTProto with no external server.
+                            </p>
+                          ) : (
+                            <div className="relative space-y-2.5">
+                              <div className="grid grid-cols-2 gap-2">
+                                {([
+                                  { id: 'account', label: 'Account Login' },
+                                  { id: 'bot', label: 'Bot Token' },
+                                ] as const).map((opt) => {
+                                  const active = previewTgSignInTab === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => setPreviewTgSignInTab(opt.id)}
+                                      className={`h-9.5 rounded-full text-[12px] font-bold border transition-all whitespace-nowrap ${
+                                        active
+                                          ? 'text-white border-white/20'
+                                          : 'text-[var(--yt-muted)] border-[var(--yt-border)] bg-black/20 hover:bg-white/[0.06]'
+                                      }`}
+                                      style={
+                                        active
+                                          ? {
+                                              background:
+                                                'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                            }
+                                          : undefined
+                                      }
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <p className="text-[11.5px] leading-relaxed text-[#F5C518]">
+                                {previewTgSignInTab === 'bot'
+                                  ? 'A bot only sees videos that arrive while it is connected, not older ones.'
+                                  : 'Gives this app your whole account. CloudStream extensions run in the same app, so use a spare account.'}
+                              </p>
+
+                              {previewTgSignInTab === 'account' ? (
+                                <input
+                                  type="tel"
+                                  value={previewTgPhoneDraft}
+                                  onChange={(e) => setPreviewTgPhoneDraft(e.target.value)}
+                                  placeholder="Phone number with country code"
+                                  className="w-full h-10.5 rounded-[14px] border border-[var(--yt-border)] bg-black/25 px-3.5 text-[13px] outline-none focus:border-[var(--yt-accent)]"
+                                />
+                              ) : (
+                                <input
+                                  type="password"
+                                  value={previewTgBotDraft}
+                                  onChange={(e) => setPreviewTgBotDraft(e.target.value)}
+                                  placeholder="Bot token from @BotFather"
+                                  className="w-full h-10.5 rounded-[14px] border border-[var(--yt-border)] bg-black/25 px-3.5 text-[13px] outline-none focus:border-[var(--yt-accent)]"
+                                />
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextMode = previewTgSignInTab;
+                                  setPreviewTgMode(nextMode);
+                                  showNotice(
+                                    nextMode === 'account'
+                                      ? 'Signed in as R Ahmed'
+                                      : 'Connected via Bot Token'
+                                  );
+                                }}
+                                className="w-full min-h-[42px] h-10.5 rounded-full text-white text-[12.5px] font-bold inline-flex items-center justify-center transition-all active:scale-[0.98] whitespace-nowrap"
+                                style={{
+                                  background:
+                                    'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                  boxShadow:
+                                    '0 8px 20px -10px color-mix(in srgb, var(--yt-accent) 72%, transparent)',
+                                }}
+                              >
+                                {previewTgSignInTab === 'account' ? 'Send code' : 'Connect bot'}
+                              </button>
+                            </div>
+                          )}
+                        </section>
+
+                        {/* API Keys Section */}
+                        <div className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] px-1 pt-1">
+                          API keys
+                        </div>
+                        <section
+                          className="rounded-[22px] border border-[var(--yt-border)] p-3.5"
+                          style={{
+                            background: isDarkPreview
+                              ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface) 92%, white 8%) 0%, var(--yt-surface) 100%)'
+                              : 'var(--yt-surface)',
+                          }}
+                        >
+                          {previewTgKeysSaved && !previewTgEditingKeys ? (
+                            <div className="flex items-center justify-between gap-2.5">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div
+                                  aria-hidden="true"
+                                  className={`h-9 w-9 rounded-[12px] border grid place-items-center shrink-0 ${
+                                    isDarkPreview
+                                      ? 'bg-[#2AABEE]/16 border-[#2AABEE]/32 text-[#7DD3FC]'
+                                      : 'bg-sky-500/12 border-sky-600/25 text-sky-700'
+                                  }`}
+                                >
+                                  <KeyRound className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-[13px] font-semibold leading-tight truncate">
+                                    Saved on this phone
+                                  </div>
+                                  <div className="text-[10.8px] text-[var(--yt-muted)] mt-0.5 truncate">
+                                    Encrypted locally
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewTgEditingKeys(true)}
+                                  className="h-8 px-3 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.12] text-[11.5px] font-semibold transition-colors whitespace-nowrap"
+                                >
+                                  Change
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmAction('tg-remove-keys')}
+                                  className={`h-8 px-3 rounded-full border text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+                                    isDarkPreview
+                                      ? 'border-[#F87171]/28 bg-[#F87171]/10 hover:bg-[#F87171]/16 text-[#FCA5A5]'
+                                      : 'border-red-600/25 bg-red-500/10 hover:bg-red-500/15 text-red-700'
+                                  }`}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-2.5">
+                              <div className="flex items-center gap-2.5">
+                                <div
+                                  aria-hidden="true"
+                                  className={`h-9 w-9 rounded-[12px] border grid place-items-center shrink-0 ${
+                                    isDarkPreview
+                                      ? 'bg-[#2AABEE]/16 border-[#2AABEE]/32 text-[#7DD3FC]'
+                                      : 'bg-sky-500/12 border-sky-600/25 text-sky-700'
+                                  }`}
+                                >
+                                  <KeyRound className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-[13px] font-bold leading-tight">
+                                    Telegram API credentials
+                                  </div>
+                                  <div className="text-[11px] text-[var(--yt-muted)] mt-0.5 leading-snug">
+                                    Create them at my.telegram.org. Stored encrypted and never backed up.
+                                  </div>
+                                </div>
+                              </div>
+                              <input
+                                type="number"
+                                value={previewTgApiId}
+                                onChange={(e) => setPreviewTgApiId(e.target.value)}
+                                placeholder="API ID"
+                                className="w-full h-10 rounded-[14px] border border-[var(--yt-border)] bg-black/25 px-3.5 text-[13px] outline-none focus:border-[var(--yt-accent)]"
+                              />
+                              <input
+                                type="password"
+                                value={previewTgApiHash}
+                                onChange={(e) => setPreviewTgApiHash(e.target.value)}
+                                placeholder="API hash"
+                                className="w-full h-10 rounded-[14px] border border-[var(--yt-border)] bg-black/25 px-3.5 text-[13px] outline-none focus:border-[var(--yt-accent)]"
+                              />
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!previewTgApiId.trim() || !previewTgApiHash.trim()) {
+                                      showNotice('Enter both API ID and API hash');
+                                      return;
+                                    }
+                                    setPreviewTgKeysSaved(true);
+                                    setPreviewTgEditingKeys(false);
+                                    showNotice('API credentials saved encrypted on device');
+                                  }}
+                                  className="flex-1 h-10 rounded-full text-white text-[12.5px] font-bold"
+                                  style={{
+                                    background:
+                                      'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                  }}
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => showNotice('Opens my.telegram.org in browser')}
+                                  className="flex-1 h-10 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.11] text-[12px] font-semibold"
+                                >
+                                  Get keys
+                                </button>
+                                {previewTgKeysSaved && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewTgEditingKeys(false)}
+                                    className="px-4 h-10 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.11] text-[12px] font-semibold"
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </section>
+
+                        {/* Channels Section */}
                         {previewTgMode !== 'none' && (
+                          <>
+                            <div className="flex items-center justify-between gap-2 px-1 pt-1">
+                              <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                Channels ({previewTgChannels.length})
+                              </span>
+                              <span
+                                className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full border tabular-nums"
+                                style={{
+                                  backgroundColor:
+                                    'color-mix(in srgb, var(--yt-accent) 18%, transparent)',
+                                  borderColor:
+                                    'color-mix(in srgb, var(--yt-accent) 34%, transparent)',
+                                  color: isDarkPreview
+                                    ? 'color-mix(in srgb, var(--yt-accent) 45%, white)'
+                                    : 'var(--yt-accent)',
+                                }}
+                              >
+                                {enabledChannelCount} enabled
+                              </span>
+                            </div>
+
+                            <div className="relative">
+                              <Search className="h-4 w-4 text-[var(--yt-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type="search"
+                                value={previewTgChannelQuery}
+                                onChange={(e) => setPreviewTgChannelQuery(e.target.value)}
+                                placeholder="Search channels"
+                                aria-label="Search channels"
+                                className="w-full h-10.5 rounded-[14px] border border-[var(--yt-border)] bg-black/25 pl-9.5 pr-3.5 text-[13px] outline-none focus:border-[var(--yt-accent)]"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreviewTgChannels((prev) =>
+                                    prev.map((c) =>
+                                      c.name.toLowerCase().includes(normalizedChannelQuery)
+                                        ? { ...c, showTab: true, videoSource: true }
+                                        : c
+                                    )
+                                  );
+                                  showNotice('All channels turned on');
+                                }}
+                                className="h-8.5 px-3.5 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.12] text-[11.8px] font-semibold transition-colors whitespace-nowrap"
+                              >
+                                Turn all on
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreviewTgChannels((prev) =>
+                                    prev.map((c) =>
+                                      c.name.toLowerCase().includes(normalizedChannelQuery)
+                                        ? { ...c, showTab: false, videoSource: false }
+                                        : c
+                                    )
+                                  );
+                                  showNotice('All channels turned off');
+                                }}
+                                className="h-8.5 px-3.5 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.12] text-[11.8px] font-semibold transition-colors whitespace-nowrap"
+                              >
+                                Turn all off
+                              </button>
+                            </div>
+
+                            <div className="space-y-2.5">
+                              {filteredChannels.length === 0 ? (
+                                <div className="rounded-[19px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-5 text-center text-[12.5px] text-[var(--yt-muted)]">
+                                  No channels match &ldquo;{previewTgChannelQuery.trim()}&rdquo;.
+                                </div>
+                              ) : (
+                                filteredChannels.map((ch) => (
+                                  <div
+                                    key={ch.id}
+                                    className="rounded-[19px] border border-[var(--yt-border)] p-3.5"
+                                    style={{
+                                      background: isDarkPreview
+                                        ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface) 90%, white 10%) 0%, var(--yt-surface) 100%)'
+                                        : 'var(--yt-surface)',
+                                    }}
+                                  >
+                                    <div className="flex items-center gap-2.5 mb-2.5 min-w-0">
+                                      <div
+                                        aria-hidden="true"
+                                        className="h-9.5 w-9.5 rounded-[12px] border border-white/14 bg-white/10 text-[15px] font-extrabold flex items-center justify-center shrink-0"
+                                      >
+                                        {ch.letter}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="text-[14px] font-bold tracking-[-0.01em] truncate">
+                                          {ch.name}
+                                        </div>
+                                        <div className="text-[11px] text-[var(--yt-muted)] tabular-nums mt-0.5">
+                                          {ch.videos} videos
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div
+                                      className="rounded-[14px] border border-[var(--yt-border)] px-3 py-0.5"
+                                      style={{
+                                        background: isDarkPreview
+                                          ? 'rgba(0, 0, 0, 0.22)'
+                                          : 'var(--yt-surface-2)',
+                                      }}
+                                    >
+                                      <div className="flex items-center justify-between gap-2.5 py-2">
+                                        <span className="text-[12.2px] font-medium">
+                                          Show in Telegram tab
+                                        </span>
+                                        <SettingsToggleSwitch
+                                          checked={ch.showTab}
+                                          label={`Show ${ch.name} in Telegram tab`}
+                                          onChange={(next) => {
+                                            setPreviewTgChannels((prev) =>
+                                              prev.map((item) =>
+                                                item.id === ch.id
+                                                  ? { ...item, showTab: next }
+                                                  : item
+                                              )
+                                            );
+                                            showNotice(
+                                              `${ch.name} · Telegram tab: ${next ? 'On' : 'Off'}`
+                                            );
+                                          }}
+                                        />
+                                      </div>
+                                      <div className="h-px bg-[var(--yt-border)]" />
+                                      <div className="flex items-center justify-between gap-2.5 py-2">
+                                        <span className="text-[12.2px] font-medium">
+                                          Use as a video source
+                                        </span>
+                                        <SettingsToggleSwitch
+                                          checked={ch.videoSource}
+                                          label={`Use ${ch.name} as a video source`}
+                                          onChange={(next) => {
+                                            setPreviewTgChannels((prev) =>
+                                              prev.map((item) =>
+                                                item.id === ch.id
+                                                  ? { ...item, videoSource: next }
+                                                  : item
+                                              )
+                                            );
+                                            showNotice(
+                                              `${ch.name} · Video source: ${next ? 'On' : 'Off'}`
+                                            );
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </>
+                        )}
+
+                        {/* Storage Section */}
+                        <div className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] px-1 pt-1">
+                          Storage
+                        </div>
+                        <section
+                          className="rounded-[22px] border border-[var(--yt-border)] p-4"
+                          style={{
+                            background: isDarkPreview
+                              ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface) 92%, white 8%) 0%, var(--yt-surface) 100%)'
+                              : 'var(--yt-surface)',
+                          }}
+                        >
+                          <div className="flex items-baseline justify-between gap-2 mb-2.5">
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="text-[24px] font-extrabold tracking-[-0.03em] tabular-nums">
+                                {previewTgCacheUsedLabel}
+                              </span>
+                              <span className="text-[12.5px] font-bold text-[var(--yt-muted)]">
+                                used
+                              </span>
+                            </div>
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border tabular-nums ${
+                                isDarkPreview
+                                  ? 'bg-[#2AABEE]/14 border-[#2AABEE]/28 text-[#BAE6FD]'
+                                  : 'bg-sky-500/12 border-sky-600/25 text-sky-700'
+                              }`}
+                            >
+                              limit {previewTgCacheLimit}
+                            </span>
+                          </div>
+
+                          <div
+                            role="progressbar"
+                            aria-label="Telegram cache usage"
+                            className="h-2 rounded-full border border-[var(--yt-border)] bg-black/30 overflow-hidden mb-3"
+                          >
+                            <div
+                              className="h-full rounded-full transition-[width] duration-300"
+                              style={{
+                                width: `${previewTgCacheUsedPct}%`,
+                                background:
+                                  'linear-gradient(90deg, var(--yt-accent) 0%, #2AABEE 100%)',
+                              }}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 mb-3">
+                            {(['512 MB', '1.5 GB', '3 GB'] as const).map((limit) => {
+                              const active = previewTgCacheLimit === limit;
+                              return (
+                                <button
+                                  key={limit}
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewTgCacheLimit(limit);
+                                    showNotice(`Video cache limit set to ${limit}`);
+                                  }}
+                                  className={`h-9 rounded-full text-[12px] font-bold border transition-all whitespace-nowrap ${
+                                    active
+                                      ? 'text-white border-white/20'
+                                      : 'border-[var(--yt-border)] bg-black/20 text-[var(--yt-muted)] hover:bg-white/[0.06]'
+                                  }`}
+                                  style={
+                                    active
+                                      ? {
+                                          background:
+                                            'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                          boxShadow:
+                                            '0 6px 16px -6px color-mix(in srgb, var(--yt-accent) 72%, transparent)',
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  {limit}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <p className="text-[11.2px] leading-snug text-[var(--yt-muted)] mb-3">
+                            The limit is applied after playback, so one large video can exceed it
+                            while playing.
+                          </p>
+
                           <button
                             type="button"
-                            onClick={() => {
-                              setStremioTab('telegram');
-                              setSettingsPage(null);
-                            }}
-                            className="m3-pill w-full h-9 rounded-[10px] bg-[var(--yt-accent)] text-white text-[12px] font-semibold"
+                            onClick={() => setConfirmAction('tg-clear-videos')}
+                            className="w-full min-h-[42px] h-10.5 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.11] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                           >
-                            Open Telegram Browse Tab
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Clear cached videos</span>
                           </button>
-                        )}
-                      </SettingsCard>
-                    </>
-                  )}
+                        </section>
+                      </div>
+                    );
+                  })()}
 
                   {/* SUB-PAGE 4: PLAYBACK & PLAYER */}
                   {settingsPage === 'playback' && (
@@ -8562,14 +9185,24 @@ export function MobilePreview({
           const fgActive = navPillStyle === 'accent' ? '#ffffff' : fgPrimary;
 
           return (
-            <div
-              className="pointer-events-none absolute inset-x-2.5 bottom-2 z-30 flex flex-col items-center gap-2.5 motion-safe:transition-[transform,opacity] motion-safe:duration-300"
-              style={{
-                transform: navHiddenByScroll ? 'translateY(112%)' : 'translateY(0)',
-                opacity: navHiddenByScroll ? 0 : 1,
-                transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[102px] z-20 motion-safe:transition-opacity motion-safe:duration-300"
+                style={{
+                  opacity: navHiddenByScroll ? 0 : 1,
+                  background:
+                    'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--yt-bg) 82%, transparent) 52%, var(--yt-bg) 100%)',
+                }}
+              />
+              <div
+                className="pointer-events-none absolute inset-x-2.5 bottom-2 z-30 flex flex-col items-center gap-2.5 motion-safe:transition-[transform,opacity] motion-safe:duration-300"
+                style={{
+                  transform: navHiddenByScroll ? 'translateY(112%)' : 'translateY(0)',
+                  opacity: navHiddenByScroll ? 0 : 1,
+                  transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
               {/* Floating liquid-glass Search pill directly above the dock */}
               <div
                 role="search"
@@ -8793,7 +9426,8 @@ export function MobilePreview({
                   </button>
                 )}
               </nav>
-            </div>
+              </div>
+            </>
           );
         })()}
       </div>
@@ -8929,6 +9563,42 @@ export function MobilePreview({
                 badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
                 icon: <LogOut className="h-4.5 w-4.5" />,
               }
+            : confirmAction === 'tg-signout'
+            ? {
+                title: 'Sign out of Telegram?',
+                body: `Disconnects ${previewTgMode === 'account' ? 'R Ahmed' : 'TubeStream Bot'} from this device. Saved API keys stay on this phone unless you remove them.`,
+                confirmLabel: 'Sign out',
+                danger: true,
+                badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
+                icon: <AlertTriangle className="h-4.5 w-4.5" />,
+              }
+            : confirmAction === 'tg-switch-mode'
+            ? {
+                title: `Switch to ${previewTgMode === 'account' ? 'Bot Token' : 'Account Login'}?`,
+                body: 'Only one Telegram connection mode runs at a time. You may need to sign in again.',
+                confirmLabel: 'Switch',
+                danger: false,
+                badgeClass: 'border-[#7C4DEE]/35 bg-[#7C4DEE]/18 text-[#C8B3FF]',
+                icon: <Cloud className="h-4.5 w-4.5" />,
+              }
+            : confirmAction === 'tg-remove-keys'
+            ? {
+                title: 'Remove saved API keys?',
+                body: "Deletes your local Telegram api_id and api_hash from this phone. You'll need to enter them again to sign back in.",
+                confirmLabel: 'Remove keys',
+                danger: true,
+                badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
+                icon: <AlertTriangle className="h-4.5 w-4.5" />,
+              }
+            : confirmAction === 'tg-clear-videos'
+            ? {
+                title: 'Clear cached videos?',
+                body: 'Deletes all cached Telegram video files from this device. Your account, API keys, and channel settings stay intact.',
+                confirmLabel: 'Clear videos',
+                danger: true,
+                badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
+                icon: <AlertTriangle className="h-4.5 w-4.5" />,
+              }
             : {
                 title: 'Reset settings to defaults?',
                 body: 'Restores theme, layout, and playback settings to default values. Your addons and saved library remain intact.',
@@ -9018,6 +9688,26 @@ export function MobilePreview({
                     } else if (confirmAction === 'signout-google') {
                       setPreviewGoogleConnected(false);
                       showNotice('Signed out of Google Drive');
+                    } else if (confirmAction === 'tg-signout') {
+                      setPreviewTgMode('none');
+                      showNotice('Signed out of Telegram');
+                    } else if (confirmAction === 'tg-switch-mode') {
+                      const nextMode = previewTgMode === 'account' ? 'bot' : 'account';
+                      setPreviewTgMode(nextMode);
+                      showNotice(
+                        nextMode === 'bot' ? 'Switched to Bot Token' : 'Switched to Account Login'
+                      );
+                    } else if (confirmAction === 'tg-remove-keys') {
+                      setPreviewTgKeysSaved(false);
+                      setPreviewTgEditingKeys(false);
+                      setPreviewTgMode('none');
+                      setPreviewTgApiId('');
+                      setPreviewTgApiHash('');
+                      showNotice('Saved API keys removed');
+                    } else if (confirmAction === 'tg-clear-videos') {
+                      setPreviewTgCacheUsedLabel('0 KB');
+                      setPreviewTgCacheUsedPct(0);
+                      showNotice('Cached Telegram videos cleared');
                     } else {
                       setLayoutPrefs(DEFAULT_NUVIO_LAYOUT);
                       setHomeRowOrder([]);

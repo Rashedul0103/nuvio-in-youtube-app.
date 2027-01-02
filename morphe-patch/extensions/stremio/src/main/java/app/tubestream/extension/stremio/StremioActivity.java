@@ -262,6 +262,7 @@ public final class StremioActivity extends Activity {
     private LinearLayout bodyContainer;
     private TextView headerTitle;
     private LinearLayout bottomNav;
+    private View navDockScrim;
     private LinearLayout navDockContainer;
     private LinearLayout navSearchPill;
     private EditText navSearchInput;
@@ -1269,6 +1270,14 @@ public final class StremioActivity extends Activity {
             .setDuration(hidden ? 220L : 260L)
             .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
             .start();
+        if (navDockScrim != null) {
+            navDockScrim.animate().cancel();
+            navDockScrim.animate()
+                .alpha(hidden ? 0f : 1f)
+                .setDuration(hidden ? 220L : 260L)
+                .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                .start();
+        }
     }
 
     private void updateNavDockOnScroll(int scrollY) {
@@ -1392,6 +1401,13 @@ public final class StremioActivity extends Activity {
         navDockContainer.addView(bottomNav, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        navDockScrim = new View(this);
+        navDockScrim.setClickable(false);
+        navDockScrim.setFocusable(false);
+        navDockScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        parent.addView(navDockScrim, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(104), Gravity.BOTTOM));
+
         FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         int hMargin = dp(isTabletWidth() ? 24 : 12);
@@ -1422,6 +1438,7 @@ public final class StremioActivity extends Activity {
         // The tabs never ride on top of the keyboard; only the search field does
         int dockRow = typing ? View.GONE : View.VISIBLE;
         if (bottomNav.getVisibility() != dockRow) bottomNav.setVisibility(dockRow);
+        if (navDockScrim != null && navDockScrim.getVisibility() != dockRow) navDockScrim.setVisibility(dockRow);
         int margin = navDockBottomMarginPx();
         if (typing) {
             View parent = (View) navDockContainer.getParent();
@@ -1807,6 +1824,13 @@ public final class StremioActivity extends Activity {
             FrameLayout.LayoutParams dockLp = (FrameLayout.LayoutParams) navDockContainer.getLayoutParams();
             dockLp.setMargins(hMargin, 0, hMargin, navDockBottomMarginPx());
             navDockContainer.setLayoutParams(dockLp);
+        }
+        if (navDockScrim != null) {
+            GradientDrawable scrimBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { Color.TRANSPARENT, withAlpha(bgColor, 208), withAlpha(bgColor, 248) }
+            );
+            navDockScrim.setBackground(scrimBg);
         }
 
         // Restyle main tab pill

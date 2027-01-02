@@ -833,3 +833,51 @@ test('Android and Web share redesigned Account & Backup UI and Drive restore she
   }
 });
 
+test('Android and Web share redesigned Telegram settings UI, bottom sheets, and dock scrim', () => {
+  const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
+  const byName = (name: string) => {
+    const found = files.find((f) => f.path.endsWith(`/${name}`));
+    assert.ok(found, `${name} should exist`);
+    return found.content;
+  };
+
+  const icons = byName('UiIcons.java');
+  assert.ok(icons.includes('case "key":'), 'UiIcons.java should include key icon');
+
+  const activity = byName('StremioActivity.java');
+  assert.ok(activity.includes('navDockScrim'), 'StremioActivity.java should render gradient dock scrim');
+
+  const tgModule = readFileSync(
+    join(process.cwd(), 'app/src/main/java/app/tubestream/extension/telegram/TelegramModule.kt'),
+    'utf8'
+  );
+  for (const symbol of [
+    'showConfirmSheet(',
+    'pillSwitchRow(',
+    'heroCardSurface(',
+    'syncingChannels',
+  ]) {
+    assert.ok(tgModule.includes(symbol), `TelegramModule.kt should include ${symbol}`);
+  }
+
+  const preview = readFileSync(join(process.cwd(), 'src/components/MobilePreview.tsx'), 'utf8');
+  for (const shared of [
+    'Sync now',
+    'Syncing…',
+    'Saved on this phone',
+    'Encrypted locally',
+    'Search channels',
+    'Turn all on',
+    'Turn all off',
+    'Show in Telegram tab',
+    'Use as a video source',
+    'Clear cached videos',
+    'Sign out of Telegram?',
+    'Remove saved API keys?',
+    'Clear cached videos?',
+    'The limit is applied after playback, so one large video can exceed it',
+  ]) {
+    assert.ok(tgModule.includes(shared), `TelegramModule.kt should expose "${shared}"`);
+    assert.ok(preview.includes(shared), `MobilePreview.tsx should expose "${shared}"`);
+  }
+});

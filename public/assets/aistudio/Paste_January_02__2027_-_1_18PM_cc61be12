@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Telegram</title>
+<style>
+  :root {
+    --font-sans: "Google Sans", "Plus Jakarta Sans", "Segoe UI Variable Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+    /* Matches the user's custom theme (#39394A background + #7C4DEE accent) */
+    --studio-bg: #1e1e28;
+    --background: #2f2f3d;
+    --background-deep: #262632;
+    --foreground: #f4f4f8;
+    --card: #3b3b4c;
+    --card-elevated: #454559;
+    --primary: #7c4dee;
+    --primary-bright: #956ef5;
+    --primary-foreground: #ffffff;
+    --primary-rgb: 124, 77, 238;
+    --tg-blue: #2aabee;
+    --tg-blue-soft: rgba(42, 171, 238, 0.16);
+    --muted: #323241;
+    --muted-foreground: #b2b3c7;
+    --secondary: #48485e;
+    --success: #34d399;
+    --success-soft: rgba(52, 211, 153, 0.14);
+    --danger: #f87171;
+    --danger-strong: #ef4444;
+    --danger-soft: rgba(248, 113, 113, 0.12);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--studio-bg);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 65% 45% at 20% 0%, rgba(124, 77, 238, 0.18), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 88% 100%, rgba(56, 48, 92, 0.22), transparent 65%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  button, input { font-family: inherit; }
+
+  .phone-shell {
+    width: 100%;
+    max-width: 400px;
+    border-radius: 44px;
+    padding: 10px;
+    background: linear-gradient(155deg, #434354 0%, #23232e 55%, #323242 100%);
+    box-shadow:
+      0 30px 70px -20px rgba(0, 0, 0, 0.78),
+      0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  }
+
+  .phone-frame {
+    position: relative;
+    width: 100%;
+    height: 820px;
+    border-radius: 35px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 90% 38% at 50% 0%, rgba(42, 171, 238, 0.14), transparent 65%),
+      radial-gradient(ellipse 75% 40% at 20% 10%, rgba(124, 77, 238, 0.16), transparent 68%),
+      linear-gradient(180deg, var(--background) 0%, var(--background-deep) 100%);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-camera {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 10px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #121218;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    z-index: 10;
+  }
+
+  .android-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 22px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    opacity: 0.92;
+    flex-shrink: 0;
+  }
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Top Bar */
+  .app-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px 12px;
+    flex-shrink: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--foreground);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.1); }
+  .icon-btn:active { transform: scale(0.94); }
+  .app-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  /* Scroll Area */
+  .screen-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 14px 118px;
+    scrollbar-width: none;
+  }
+  .screen-scroll::-webkit-scrollbar { display: none; }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 18px 4px 8px;
+  }
+  .section-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .section-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(124, 77, 238, 0.18);
+    color: #d8caff;
+    border: 1px solid rgba(124, 77, 238, 0.34);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Card Base */
+  .card {
+    background: linear-gradient(180deg, rgba(69, 69, 89, 0.8) 0%, rgba(55, 55, 72, 0.9) 100%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 15px;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.08) inset,
+      0 14px 32px -18px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Account Card */
+  .account-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .account-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 80% 50% at 88% 0%, rgba(42, 171, 238, 0.18), transparent 65%);
+    pointer-events: none;
+  }
+  .account-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 11px;
+    margin-bottom: 13px;
+  }
+  .account-id {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .avatar {
+    position: relative;
+    width: 46px;
+    height: 46px;
+    border-radius: 15px;
+    background: linear-gradient(145deg, #2aabee 0%, #1d7fb8 100%);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #fff;
+    font-size: 18px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 10px 22px -10px rgba(42, 171, 238, 0.65);
+  }
+  .avatar-dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--success);
+    border: 2.5px solid #3d3e52;
+  }
+  .account-name {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+  }
+  .account-mode {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #6ee7b7;
+    margin-top: 2px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--success-soft);
+    color: #6ee7b7;
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .account-actions {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .btn-primary {
+    height: 41px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    color: #fff;
+    font-size: 12.8px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    box-shadow:
+      0 8px 20px -10px rgba(124, 77, 238, 0.72),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    transition: transform 0.14s ease, filter 0.16s ease;
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary:disabled { opacity: 0.65; cursor: wait; }
+
+  .btn-secondary {
+    height: 41px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--foreground);
+    font-size: 12.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .btn-secondary:hover { background: rgba(255, 255, 255, 0.11); }
+  .btn-secondary:active { transform: scale(0.98); }
+
+  .btn-signout {
+    position: relative;
+    width: 100%;
+    height: 39px;
+    border-radius: 999px;
+    border: 1px solid rgba(248, 113, 113, 0.26);
+    background: rgba(248, 113, 113, 0.08);
+    color: #fca5a5;
+    font-size: 12.5px;
+    font-weight: 650;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .btn-signout:hover { background: rgba(248, 113, 113, 0.15); }
+
+  /* API Keys Row Card */
+  .api-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 13px;
+  }
+  .api-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .icon-badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .badge-tg {
+    background: var(--tg-blue-soft);
+    color: #7dd3fc;
+    border: 1px solid rgba(42, 171, 238, 0.32);
+  }
+  .badge-danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border: 1px solid rgba(248, 113, 113, 0.3);
+  }
+  .api-title {
+    font-size: 13px;
+    font-weight: 650;
+  }
+  .api-sub {
+    font-size: 10.8px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+  }
+  .api-btns {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .mini-pill {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--foreground);
+    font-size: 11.5px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background 0.14s ease;
+  }
+  .mini-pill:hover { background: rgba(255, 255, 255, 0.12); }
+  .mini-pill.danger {
+    border-color: rgba(248, 113, 113, 0.28);
+    background: rgba(248, 113, 113, 0.08);
+    color: #fca5a5;
+  }
+
+  /* Search + Bulk Controls */
+  .search-wrap {
+    position: relative;
+    margin-bottom: 10px;
+  }
+  .search-icon {
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 100%;
+    height: 42px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: rgba(30, 30, 42, 0.56);
+    color: var(--foreground);
+    font-size: 13px;
+    padding: 0 14px 0 38px;
+    outline: none;
+    transition: border-color 0.16s ease, background 0.16s ease;
+  }
+  .search-input::placeholder { color: #8d8fa6; }
+  .search-input:focus {
+    border-color: rgba(124, 77, 238, 0.65);
+    background: rgba(30, 30, 42, 0.78);
+  }
+
+  .bulk-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .bulk-btn {
+    height: 33px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--foreground);
+    font-size: 11.8px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background 0.14s ease;
+  }
+  .bulk-btn:hover { background: rgba(255, 255, 255, 0.12); }
+
+  /* Channel Cards */
+  .channels-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .channel-card {
+    background: linear-gradient(180deg, rgba(69, 69, 89, 0.74) 0%, rgba(55, 55, 72, 0.86) 100%);
+    border: 1px solid var(--border);
+    border-radius: 19px;
+    padding: 13px;
+  }
+  .channel-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .channel-id {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .ch-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 800;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    flex-shrink: 0;
+  }
+  .ch-name {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ch-meta {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ch-toggles {
+    background: rgba(30, 30, 42, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 14px;
+    padding: 2px 11px;
+  }
+  .ch-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 0;
+  }
+  .ch-toggle-row + .ch-toggle-row {
+    border-top: 1px solid rgba(255, 255, 255, 0.065);
+  }
+  .ch-toggle-label {
+    font-size: 12.2px;
+    font-weight: 550;
+    color: var(--foreground);
+  }
+
+  /* High-Contrast Switches (Fixes low-contrast OFF state from screenshot) */
+  .switch {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    flex-shrink: 0;
+    display: inline-block;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    left: 2px;
+    top: 2px;
+    border-radius: 50%;
+    background: #d4d6e4;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+    transition: transform 0.22s var(--motion-ease), background 0.2s ease;
+  }
+  .switch input:checked + .slider {
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(18px);
+    background: #ffffff;
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 20px 12px;
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+  }
+
+  /* Subtle bottom gradient fade behind floating dock so cards never bleed hard through icons */
+
+  /* Storage Section Card */
+  .storage-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .storage-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .storage-used {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+  .storage-num {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .storage-unit {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--muted-foreground);
+  }
+  .limit-pill-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(42, 171, 238, 0.14);
+    color: #bae6fd;
+    border: 1px solid rgba(42, 171, 238, 0.28);
+    font-variant-numeric: tabular-nums;
+  }
+  .storage-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(18, 18, 26, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    margin-bottom: 13px;
+  }
+  .storage-bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--primary) 0%, var(--tg-blue) 100%);
+    transition: width 0.4s var(--motion-ease);
+  }
+  .limit-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+    margin-bottom: 11px;
+  }
+  .limit-btn {
+    height: 36px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(30, 30, 42, 0.52);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+  }
+  .limit-btn.active {
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #fff;
+    box-shadow: 0 6px 16px -6px rgba(124, 77, 238, 0.72);
+  }
+  .storage-note {
+    margin: 0 0 13px;
+    font-size: 11.2px;
+    line-height: 1.42;
+    color: var(--muted-foreground);
+  }
+
+  .dock-scrim {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 108px;
+    background: linear-gradient(180deg, rgba(38, 38, 50, 0) 0%, rgba(38, 38, 50, 0.86) 52%, rgba(38, 38, 50, 0.98) 100%);
+    pointer-events: none;
+    z-index: 15;
+  }
+
+  /* Floating Frosted Bottom Navigation Dock (4 tabs) */
+  .dock-wrap {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .dock-pill {
+    flex: 1;
+    height: 60px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(60, 60, 78, 0.78) 0%, rgba(36, 36, 48, 0.88) 100%);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 14px 30px -10px rgba(0, 0, 0, 0.65),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+    padding: 5px;
+    pointer-events: auto;
+  }
+  .dock-item {
+    height: 100%;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: rgba(244, 244, 248, 0.74);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .dock-item.active {
+    background: linear-gradient(180deg, rgba(162, 134, 246, 0.34) 0%, rgba(124, 77, 238, 0.28) 100%);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 0 18px rgba(124, 77, 238, 0.36);
+  }
+  .dock-search {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(60, 60, 78, 0.82) 0%, rgba(36, 36, 48, 0.9) 100%);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 14px 30px -10px rgba(0, 0, 0, 0.65),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    flex-shrink: 0;
+  }
+
+  /* Confirmation Sheet */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(14, 14, 20, 0.64);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    display: flex;
+    align-items: flex-end;
+    padding: 14px;
+    z-index: 40;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+  .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+  .confirm-sheet {
+    width: 100%;
+    background: linear-gradient(180deg, #434357 0%, #303040 100%);
+    border: 1px solid var(--border-strong);
+    border-radius: 26px;
+    padding: 18px 16px 16px;
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
+    transform: translateY(22px);
+    transition: transform 0.26s var(--motion-ease);
+  }
+  .sheet-backdrop.open .confirm-sheet { transform: translateY(0); }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    margin: 0 auto 14px;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 10px;
+  }
+  .sheet-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .sheet-body {
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.48;
+    color: var(--muted-foreground);
+  }
+  .sheet-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+  .btn-confirm-danger {
+    height: 44px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #f87171 0%, var(--danger-strong) 100%);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .spin { animation: spin 0.85s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Toast */
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 92px;
+    transform: translate(-50%, 10px);
+    background: rgba(24, 24, 34, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    padding: 9px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 50;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+    transition: opacity 0.2s ease, transform 0.22s var(--motion-ease);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spin { animation: none; }
+    .confirm-sheet, .sheet-backdrop, .toast, .slider, .slider::before { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<!--
+  DEV NOTE — TELEGRAM SETTINGS SCREEN (TubeStream Android Redesign)
+  =================================================================
+  - Theme Tokens: Matches the user's custom theme (#39394A background + #7C4DEE accent)
+    with subtle Telegram-blue (#2AABEE) accent strictly for Telegram identity marks.
+  - UX fixes over screenshot (image_0f10fb.png):
+    1) High-contrast switches so OFF vs ON states are immediately readable.
+    2) Soft bottom fade scrim (.dock-scrim) behind the floating dock so scrolled
+       channel rows (like Bcs Top Support) don't bleed harshly behind dock icons.
+    3) Live channel search + enabled count badge + Turn all on / Turn all off pills.
+-->
+
+<div class="phone-shell">
+  <div class="phone-frame">
+    <div class="status-camera" aria-hidden="true"></div>
+
+    <!-- Android Status Bar -->
+    <div class="android-status">
+      <span>1:10</span>
+      <div class="status-icons">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="3" height="6" rx="1"/><rect x="7" y="10" width="3" height="10" rx="1"/><rect x="12" y="6" width="3" height="14" rx="1"/><rect x="17" y="3" width="3" height="17" rx="1"/></svg>
+        <span>18%</span>
+      </div>
+    </div>
+
+    <!-- App Top Bar -->
+    <header class="app-topbar">
+      <div class="topbar-left">
+        <button class="icon-btn" type="button" aria-label="Back" onclick="showToast('Returning to Settings')">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        </button>
+        <h1 class="app-title">Telegram</h1>
+      </div>
+    </header>
+
+    <!-- Scrollable Content -->
+    <main class="screen-scroll">
+
+      <!--
+        DEV NOTE — TELEGRAM ACCOUNT CARD
+        ================================
+        - Displays active login mode ("Account Login" via TDLib phone/QR vs "Bot Token").
+        - Sync now: Refreshes joined channels list & video counts in background.
+        - Use Bot Token: Opens Bot Token entry dialog/sheet to switch login modes.
+        - Sign out: Confirm first, log out TDLib session, and clear local session key.
+      -->
+      <section class="card account-card" aria-label="Telegram account">
+        <div class="account-head">
+          <div class="account-id">
+            <div class="avatar" aria-hidden="true">
+              R
+              <span class="avatar-dot"></span>
+            </div>
+            <div>
+              <h2 class="account-name">R Ahmed</h2>
+              <div class="account-mode">Connected · Account Login</div>
+            </div>
+          </div>
+          <span class="status-pill"><span class="status-dot"></span>Live</span>
+        </div>
+
+        <div class="account-actions">
+          <button class="btn-primary" id="syncBtn" type="button" onclick="syncChannels()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span>Sync now</span>
+          </button>
+          <button class="btn-secondary" type="button" onclick="showToast('Switch to Bot Token mode')">
+            <span>Use Bot Token</span>
+          </button>
+        </div>
+
+        <button class="btn-signout" type="button" onclick="openConfirm('signout')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>Sign out</span>
+        </button>
+      </section>
+
+      <!--
+        DEV NOTE — API KEYS (api_id / api_hash)
+        =======================================
+        - Store Telegram api_id and api_hash strictly in EncryptedSharedPreferences /
+          Android Keystore. Never include them in cloud or Drive backups.
+        - Change: Opens masked input sheet to update api_id & api_hash.
+        - Remove: Confirm first before deleting saved API credentials from device.
+      -->
+      <div class="section-head">
+        <span class="section-label">API keys</span>
+      </div>
+      <section class="card api-card" aria-label="Telegram API keys">
+        <div class="api-left">
+          <div class="icon-badge badge-tg" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+          </div>
+          <div>
+            <div class="api-title">Saved on this phone</div>
+            <div class="api-sub">Encrypted locally</div>
+          </div>
+        </div>
+        <div class="api-btns">
+          <button class="mini-pill" type="button" onclick="showToast('Open API key editor')">Change</button>
+          <button class="mini-pill danger" type="button" onclick="openConfirm('removeKeys')">Remove</button>
+        </div>
+      </section>
+
+      <!--
+        DEV NOTE — CHANNELS (20)
+        ========================
+        - Live-filter channels by name as the user types in "Search channels".
+        - Turn all on / Turn all off applies to BOTH toggles ("Show in Telegram tab" &
+          "Use as a video source") for all currently synced channels.
+        - Persist per-channel booleans keyed by Telegram chat_id:
+          * show_in_tab (Boolean)
+          * use_as_video_source (Boolean)
+        - Prototype renders the 3 channels visible in the screenshot ("Android Authority",
+          "Awesome Morphe", "Bcs Top Support"); real app binds all 20 via LazyColumn/RecyclerView.
+      -->
+      <div class="section-head">
+        <span class="section-label">Channels (20)</span>
+        <span class="section-badge" id="activeCountBadge">0 enabled</span>
+      </div>
+
+      <div class="search-wrap">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input class="search-input" id="channelSearch" type="search" placeholder="Search channels" oninput="renderChannels()" aria-label="Search channels" />
+      </div>
+
+      <div class="bulk-row">
+        <button class="bulk-btn" type="button" onclick="setAllChannels(true)">Turn all on</button>
+        <button class="bulk-btn" type="button" onclick="setAllChannels(false)">Turn all off</button>
+      </div>
+
+      <div class="channels-list" id="channelsList"></div>
+
+      <!--
+        DEV NOTE — TELEGRAM VIDEO CACHE STORAGE
+        =======================================
+        - Persist selected cache limit under DataStore key:
+          * telegram_cache_limit_mb (Int: 512 | 1536 | 3072, default: 1536)
+        - Compute "used" bytes from TDLib's local video/file cache directory on Dispatchers.IO.
+        - Evict oldest cached videos AFTER playback finishes (never delete the file
+          currently being played, so one large video can temporarily exceed the limit).
+        - "Clear cached videos" should confirm first, then clear cached video files
+          without signing the user out or deleting saved API keys/channels.
+      -->
+      <div class="section-head">
+        <span class="section-label">Storage</span>
+      </div>
+      <section class="card storage-card" aria-label="Telegram video cache storage">
+        <div class="storage-top">
+          <div class="storage-used">
+            <span class="storage-num" id="tgUsedVal">0 KB</span>
+            <span class="storage-unit">used</span>
+          </div>
+          <span class="limit-pill-badge" id="tgLimitBadge">limit 1.5 GB</span>
+        </div>
+
+        <div class="storage-bar" role="progressbar" aria-label="Telegram cache usage">
+          <div class="storage-bar-fill" id="tgBarFill"></div>
+        </div>
+
+        <div class="limit-row" role="group" aria-label="Cache size limit">
+          <button class="limit-btn" type="button" data-limit="512 MB" onclick="setCacheLimit('512 MB')">512 MB</button>
+          <button class="limit-btn active" type="button" data-limit="1.5 GB" onclick="setCacheLimit('1.5 GB')">1.5 GB</button>
+          <button class="limit-btn" type="button" data-limit="3 GB" onclick="setCacheLimit('3 GB')">3 GB</button>
+        </div>
+
+        <p class="storage-note">
+          The limit is applied after playback, so one large video can exceed it while playing.
+        </p>
+
+        <button class="btn-secondary" style="width:100%;" type="button" onclick="openConfirm('clearVideos')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          <span>Clear cached videos</span>
+        </button>
+      </section>
+
+    </main>
+
+    <!-- Soft scrim to prevent hard text bleed behind the floating dock -->
+    <div class="dock-scrim" aria-hidden="true"></div>
+
+    <!-- Floating Frosted Bottom Navigation Dock (4 tabs matching image_0f10fb.png) -->
+    <div class="dock-wrap" aria-label="Bottom navigation">
+      <div class="dock-pill">
+        <button class="dock-item" type="button" aria-label="Home" onclick="showToast('Home')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        </button>
+        <button class="dock-item" type="button" aria-label="Cloud" onclick="showToast('Cloud & Telegram')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+        </button>
+        <button class="dock-item" type="button" aria-label="Library" onclick="showToast('Library')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button class="dock-item active" type="button" aria-label="Settings" aria-current="page">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+        </button>
+      </div>
+      <button class="dock-search" type="button" aria-label="Search" onclick="showToast('Search')">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      </button>
+    </div>
+
+    <!-- Confirmation Bottom Sheet -->
+    <div class="sheet-backdrop" id="sheetBackdrop" onclick="handleBackdropClick(event)">
+      <div class="confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <div class="icon-badge badge-danger">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </div>
+          <h2 class="sheet-title" id="sheetTitle">Confirm</h2>
+        </div>
+        <p class="sheet-body" id="sheetBody"></p>
+        <div class="sheet-actions">
+          <button class="btn-secondary" type="button" onclick="closeSheet()">Cancel</button>
+          <button class="btn-confirm-danger" id="sheetConfirmBtn" type="button" onclick="executeConfirm()">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<script>
+  // Visible channels from image_0f10fb.png verbatim
+  const channels = [
+    { id: 1, letter: "A", name: "Android Authority", videos: 0, showTab: false, videoSource: false },
+    { id: 2, letter: "A", name: "Awesome Morphe", videos: 0, showTab: false, videoSource: false },
+    { id: 3, letter: "B", name: "Bcs Top Support", videos: 0, showTab: false, videoSource: false },
+    { id: 4, letter: "R", name: "RBMods (Discussion)", videos: 0, showTab: false, videoSource: false },
+    { id: 5, letter: "☆", name: "MillenniumMods Discussion ReDirect", videos: 0, showTab: false, videoSource: false }
+  ];
+
+  let pendingAction = null;
+  let toastTimer = null;
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function updateBadge() {
+    const count = channels.filter(c => c.showTab || c.videoSource).length;
+    document.getElementById("activeCountBadge").textContent = `${count} enabled`;
+  }
+
+  function renderChannels() {
+    const query = document.getElementById("channelSearch").value.trim().toLowerCase();
+    const list = document.getElementById("channelsList");
+    const filtered = channels.filter(c => c.name.toLowerCase().includes(query));
+
+    if (filtered.length === 0) {
+      list.innerHTML = `<div class="empty-state">No channels match "${query}".</div>`;
+      return;
+    }
+
+    list.innerHTML = filtered.map(c => `
+      <div class="channel-card">
+        <div class="channel-top">
+          <div class="channel-id">
+            <div class="ch-avatar" aria-hidden="true">${c.letter}</div>
+            <div style="min-width:0;">
+              <div class="ch-name">${c.name}</div>
+              <div class="ch-meta">${c.videos} videos</div>
+            </div>
+          </div>
+        </div>
+        <div class="ch-toggles">
+          <div class="ch-toggle-row">
+            <span class="ch-toggle-label">Show in Telegram tab</span>
+            <label class="switch" aria-label="Show ${c.name} in Telegram tab">
+              <input type="checkbox" ${c.showTab ? "checked" : ""} onchange="toggleChannel(${c.id}, 'showTab', this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="ch-toggle-row">
+            <span class="ch-toggle-label">Use as a video source</span>
+            <label class="switch" aria-label="Use ${c.name} as a video source">
+              <input type="checkbox" ${c.videoSource ? "checked" : ""} onchange="toggleChannel(${c.id}, 'videoSource', this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+    `).join("");
+
+    updateBadge();
+  }
+
+  function toggleChannel(id, field, val) {
+    const ch = channels.find(c => c.id === id);
+    if (!ch) return;
+    ch[field] = val;
+    updateBadge();
+    const label = field === "showTab" ? "Telegram tab" : "Video source";
+    showToast(`${ch.name} · ${label}: ${val ? "On" : "Off"}`);
+  }
+
+  function setAllChannels(on) {
+    channels.forEach(c => {
+      c.showTab = on;
+      c.videoSource = on;
+    });
+  
+  function setCacheLimit(limit) {
+    document.getElementById("tgLimitBadge").textContent = `limit ${limit}`;
+    document.querySelectorAll(".limit-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.limit === limit);
+    });
+    showToast(`Video cache limit set to ${limit}`);
+  }
+
+  renderChannels();
+    showToast(on ? "All channels turned on" : "All channels turned off");
+  }
+
+  function syncChannels() {
+    const btn = document.getElementById("syncBtn");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>Syncing…</span>`;
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      showToast("20 channels synced");
+    }, 900);
+  }
+
+  function openConfirm(action) {
+    pendingAction = action;
+    const title = document.getElementById("sheetTitle");
+    const body = document.getElementById("sheetBody");
+    const btn = document.getElementById("sheetConfirmBtn");
+
+    if (action === "signout") {
+      title.textContent = "Sign out of Telegram?";
+      body.textContent = "Disconnects R Ahmed from this device. Saved API keys stay on this phone unless you remove them.";
+      btn.textContent = "Sign out";
+    } else if (action === "removeKeys") {
+      title.textContent = "Remove saved API keys?";
+      body.textContent = "Deletes your local Telegram api_id and api_hash from this phone. You'll need to enter them again to sign back in.";
+      btn.textContent = "Remove keys";
+    } else if (action === "clearVideos") {
+      title.textContent = "Clear cached videos?";
+      body.textContent = "Deletes all cached Telegram video files from this device. Your account, API keys, and channel settings stay intact.";
+      btn.textContent = "Clear videos";
+    }
+
+    document.getElementById("sheetBackdrop").classList.add("open");
+  }
+
+  function closeSheet() {
+    document.getElementById("sheetBackdrop").classList.remove("open");
+    pendingAction = null;
+  }
+
+  function handleBackdropClick(e) {
+    if (e.target.id === "sheetBackdrop") closeSheet();
+  }
+
+  function executeConfirm() {
+    if (pendingAction === "signout") {
+      showToast("Signed out of Telegram");
+    } else if (pendingAction === "removeKeys") {
+      showToast("Saved API keys removed");
+    } else if (pendingAction === "clearVideos") {
+      document.getElementById("tgUsedVal").textContent = "0 KB";
+      document.getElementById("tgBarFill").style.width = "0%";
+      showToast("Cached Telegram videos cleared");
+    }
+    closeSheet();
+  }
+
+  renderChannels();
+</script>
+</body>
+</html>
