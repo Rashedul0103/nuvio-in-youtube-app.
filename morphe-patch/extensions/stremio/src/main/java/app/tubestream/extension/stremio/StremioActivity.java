@@ -635,6 +635,9 @@ public final class StremioActivity extends Activity {
             root.addView(pullWrapper, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
             setContentView(root);
+            // The launch theme's dark window gives way to the chosen theme
+            getWindow().setBackgroundDrawable(new ColorDrawable(bgColor));
+            if (shouldPlayOpening(savedInstanceState)) showOpeningScreen();
             renderBottomNav();
             matchSplashToTheme();
             if (restoreSavedAddons()) {
@@ -653,7 +656,8 @@ public final class StremioActivity extends Activity {
                 openSettingsPage("appearance");
             }
             handleOAuthRedirectIntent(getIntent());
-            maybeRunSilentUpdateCheck();
+            // An update prompt waits until the opening screen has gone
+            if (!openingOnScreen) maybeRunSilentUpdateCheck();
         } catch (Throwable t) {
             showStartupError(t);
         }
@@ -1043,11 +1047,81 @@ public final class StremioActivity extends Activity {
     }
 
     /** Android 13+: the launch screen takes the chosen theme's colour from the next start on. */
+    // ==================== OPENING SCREEN ====================
+
+    private boolean openingOnScreen = false;
+    private long openingContentSince = 0;
+    private long openingReadySince = 0;
+
+    /** Only a start from closed by the launcher icon, never a redraw or a sign-in return. */
+    private boolean shouldPlayOpening(Bundle savedInstanceState) {
+        Intent intent = getIntent();
+        return savedInstanceState == null && intent != null
+            && Intent.ACTION_MAIN.equals(intent.getAction())
+            && !intent.getBooleanExtra(EXTRA_REOPEN_APPEARANCE, false)
+            && libraryStore.getOpeningAnimation();
+    }
+
+    private void showOpeningScreen() {
+        openingOnScreen = true;
+        HostUiBridge.syncSystemBars(this, 0xFF0B0917, true);
+        OpeningScreen opening = new OpeningScreen(this, this::homeReadyForOpening, () -> {
+            openingOnScreen = false;
+            HostUiBridge.syncSystemBars(this, bgColor, darkMode);
+            if (homeFullBleed) getWindow().setStatusBarColor(Color.TRANSPARENT);
+            if (!isFinishing() && !isDestroyed()) maybeRunSilentUpdateCheck();
+        });
+        opening.setElevation(dp(40));
+        addContentView(opening, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /**
+     * Ready when nothing on screen is still a loading placeholder and the visible covers have
+     * arrived. A cover that never arrives stops being waited for after a few seconds.
+     */
+    private boolean homeReadyForOpening() {
+        if (bodyContainer == null || bodyContainer.getHeight() == 0 || bodyContainer.getChildCount() == 0) {
+            return false;
+        }
+        PosterLoader.scheduleVisibilityCheck();
+        boolean[] waiting = new boolean[2];
+        findUnfinished(bodyContainer, waiting, new android.graphics.Rect());
+        long now = android.os.SystemClock.uptimeMillis();
+        if (waiting[0]) {
+            openingContentSince = 0;
+            openingReadySince = 0;
+            return false;
+        }
+        if (openingContentSince == 0) openingContentSince = now;
+        if (waiting[1] && now - openingContentSince < 3500) {
+            openingReadySince = 0;
+            return false;
+        }
+        if (openingReadySince == 0) openingReadySince = now;
+        return now - openingReadySince >= 400;
+    }
+
+    /** waiting[0]: a placeholder is on screen. waiting[1]: a cover is still being fetched. */
+    private void findUnfinished(View view, boolean[] waiting, android.graphics.Rect visible) {
+        if (view.getVisibility() != View.VISIBLE || !view.getGlobalVisibleRect(visible)) return;
+        if ("Loading".contentEquals(String.valueOf(view.getContentDescription()))) {
+            waiting[0] = true;
+        } else if (view instanceof ImageView && ((ImageView) view).getDrawable() == null
+                && view.getTag() instanceof String && ((String) view.getTag()).startsWith("http")) {
+            waiting[1] = true;
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) findUnfinished(group.getChildAt(i), waiting, visible);
+        }
+    }
+
     private void matchSplashToTheme() {
         if (android.os.Build.VERSION.SDK_INT < 33) return;
         try {
             int theme = getResources().getIdentifier(
-                materialMode && darkMode ? "SplashMaterialDark" : "AppTheme", "style", getPackageName());
+                libraryStore.getOpeningAnimation() ? "LaunchTheme"
+                    : materialMode && darkMode ? "SplashMaterialDark" : "AppTheme", "style", getPackageName());
             if (theme != 0) getSplashScreen().setSplashScreenTheme(theme);
         } catch (Throwable ignored) {}
     }
@@ -6255,6 +6329,12 @@ public final class StremioActivity extends Activity {
         appCard.addView(divider());
         appCard.addView(toggleRow("Show poster year", "Display release year under each poster",
             libraryStore.getShowPosterYear(), v -> libraryStore.setShowPosterYear(v)));
+        appCard.addView(divider());
+        appCard.addView(toggleRow("Opening animation", "Plays when the app starts from closed; tap to skip it",
+            libraryStore.getOpeningAnimation(), v -> {
+                libraryStore.setOpeningAnimation(v);
+                matchSplashToTheme();
+            }));
         bodyContainer.addView(appCard);
 
         bodyContainer.addView(sectionHeader("Type"));

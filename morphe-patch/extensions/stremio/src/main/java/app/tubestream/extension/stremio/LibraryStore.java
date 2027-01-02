@@ -881,6 +881,9 @@ public final class LibraryStore {
     }
     public synchronized void setThemeMode(String v) { prefs.edit().putString("pref_theme_mode", v != null ? v : "auto").apply(); }
 
+    public synchronized boolean getOpeningAnimation() { return prefs.getBoolean("pref_opening_animation", true); }
+    public synchronized void setOpeningAnimation(boolean v) { prefs.edit().putBoolean("pref_opening_animation", v).apply(); }
+
     public synchronized String getCustomAccent() { return prefs.getString("pref_custom_accent", CustomColors.DEFAULT_ACCENT); }
     public synchronized void setCustomAccent(String v) {
         String hex = CustomColors.normalize(v);
@@ -1383,7 +1386,7 @@ public final class LibraryStore {
     public synchronized void resetSettings() {
         cachedHiddenCatalogs = new HashSet<>();
         prefs.edit()
-            .remove("pref_theme_mode").remove("pref_folder_view")
+            .remove("pref_theme_mode").remove("pref_folder_view").remove("pref_opening_animation")
             .remove("pref_font_style").remove("pref_font_scope")
             .remove("pref_font_family").remove("pref_font_name")
             .remove("pref_font_scale").remove("pref_font_weight")
@@ -1452,6 +1455,7 @@ public final class LibraryStore {
             settings.put("customBackground", getCustomBackground());
             settings.put("fontStyle", getFontStyle());
             settings.put("fontScope", getFontScope());
+            settings.put("openingAnimation", getOpeningAnimation());
             settings.put("navPillStyle", getNavPillStyle());
             settings.put("navTintMode", getNavTintMode());
             settings.put("navOpacity", getNavOpacity());
@@ -1630,6 +1634,7 @@ public final class LibraryStore {
                 setCustomAccent(settings.optString("customAccent", ""));
                 setCustomBackground(settings.optString("customBackground", ""));
                 if (settings.has("fontStyle")) setFontStyle(settings.optString("fontStyle", "embedded"));
+                if (settings.has("openingAnimation")) setOpeningAnimation(settings.optBoolean("openingAnimation", true));
                 if (settings.has("fontScope")) setFontScope(settings.optString("fontScope", "app"));
                 if (settings.has("navPillStyle")) setNavPillStyle(settings.optString("navPillStyle", "glass"));
                 if (settings.has("navTintMode")) setNavTintMode(settings.optString("navTintMode", "auto"));

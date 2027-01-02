@@ -10,10 +10,7 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -901,27 +898,11 @@ public final class StremioExtension {
     }
 
     private static Icon buildShortcutIcon() {
-        int size = 108;
+        int size = 216;
         Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bmp);
 
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        // Solid deep charcoal full-bleed background so every launcher mask crops cleanly
-        paint.setColor(Color.parseColor("#121216"));
-        canvas.drawRect(0f, 0f, size, size, paint);
-
-        // Rounded TubeStream accent badge inside the 72x72 adaptive safe zone (18..90)
-        paint.setColor(Color.parseColor("#FF0033"));
-        canvas.drawRoundRect(new RectF(26f, 26f, 82f, 82f), 16f, 16f, paint);
-
-        // Optically centered crisp white play triangle
-        Path play = new Path();
-        play.moveTo(47f, 40f);
-        play.lineTo(68f, 54f);
-        play.lineTo(47f, 68f);
-        play.close();
-        paint.setColor(Color.WHITE);
-        canvas.drawPath(play, paint);
+        LogoMark.drawTile(canvas, size);
 
         if (Build.VERSION.SDK_INT >= 26) {
             return Icon.createWithAdaptiveBitmap(bmp);

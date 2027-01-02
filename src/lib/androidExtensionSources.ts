@@ -244,5 +244,17 @@ export function buildAndroidExtensionSources(
       summary: 'Custom font family, size and thickness for every screen.',
       content: applyPackage(ANDROID_SOURCES_SNAPSHOT['FontKit.java'], pkg),
     },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/LogoMark.java`,
+      language: 'java',
+      summary: 'The TubeStream mark and name, drawn as paths.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['LogoMark.java'], pkg),
+    },
+    {
+      relativePath: `extensions/stremio/src/main/java/${pkgPath}/extension/stremio/OpeningScreen.java`,
+      language: 'java',
+      summary: 'Opening animation shown while the home screen gets ready.',
+      content: applyPackage(ANDROID_SOURCES_SNAPSHOT['OpeningScreen.java'], pkg),
+    },
   ];
 }

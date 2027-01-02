@@ -9,6 +9,12 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowBackground">#0F1014</item>
     </style>
+    <!-- The launch window: the opening screen's own dark, so nothing flashes before it -->
+    <style name="LaunchTheme" parent="AppTheme">
+        <item name="android:windowBackground">#0B0917</item>
+        <item name="android:statusBarColor">#0F0C21</item>
+        <item name="android:navigationBarColor">#07060F</item>
+    </style>
     <!-- Transparent host for CloudStream extension settings dialogs and sheets -->
     <style name="ExtensionSettingsTheme" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">#FF0033</item>
