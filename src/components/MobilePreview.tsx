@@ -40,6 +40,8 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Send,
+  Server,
   Settings,
   ShieldCheck,
   Star,
@@ -677,12 +679,15 @@ function SettingsSegmentedRow<T extends string | number>({
   );
 }
 
+type SettingsPillTone = '' | 'ok' | 'warn' | 'accent';
+
 function SettingsNavRow({
   icon: Icon,
   title,
   subtitle,
   value,
   valueClassName,
+  pillTone,
   isDark,
   onClick,
 }: {
@@ -691,41 +696,88 @@ function SettingsNavRow({
   subtitle: string;
   value?: string;
   valueClassName?: string;
+  pillTone?: SettingsPillTone;
   isDark: boolean;
   onClick: () => void;
 }) {
+  const showPill = Boolean(value && pillTone !== undefined);
+  const pillStyle: React.CSSProperties | undefined = showPill
+    ? pillTone === 'ok'
+      ? {
+          backgroundColor: isDark ? 'rgba(52, 211, 153, 0.14)' : 'rgba(16, 185, 129, 0.12)',
+          borderColor: isDark ? 'rgba(52, 211, 153, 0.28)' : 'rgba(16, 185, 129, 0.28)',
+          color: isDark ? '#6EE7B7' : '#047857',
+        }
+      : pillTone === 'warn'
+      ? {
+          backgroundColor: isDark ? 'rgba(251, 191, 36, 0.15)' : 'rgba(245, 158, 11, 0.14)',
+          borderColor: isDark ? 'rgba(251, 191, 36, 0.34)' : 'rgba(245, 158, 11, 0.34)',
+          color: isDark ? '#FDE68A' : '#B45309',
+        }
+      : pillTone === 'accent'
+      ? {
+          backgroundColor: 'color-mix(in srgb, var(--yt-accent) 18%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--yt-accent) 34%, transparent)',
+          color: isDark
+            ? 'color-mix(in srgb, var(--yt-accent) 45%, #FFFFFF)'
+            : 'var(--yt-accent)',
+        }
+      : {
+          backgroundColor: isDark ? 'rgba(24, 24, 34, 0.5)' : 'rgba(0, 0, 0, 0.05)',
+          borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)',
+          color: isDark ? '#D4D6E4' : '#3F3F46',
+        }
+    : undefined;
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className="w-full min-h-[54px] px-1 py-2.5 flex items-center gap-3 text-left transition-[transform,opacity] duration-150 active:scale-[0.99] active:opacity-80"
+      className="w-full min-h-[56px] px-[9px] py-[10px] rounded-[16px] flex items-center gap-[11px] text-left transition-[background-color,transform,opacity] duration-150 hover:bg-white/[0.06] active:scale-[0.99] active:opacity-85"
     >
       <div
-        className="m3-nav-badge h-[34px] w-[34px] rounded-[10px] shrink-0 flex items-center justify-center text-[var(--yt-accent)]"
+        className="m3-nav-badge h-[36px] w-[36px] rounded-[11px] shrink-0 flex items-center justify-center border text-[var(--yt-accent)]"
         style={{
           backgroundColor: isDark
-            ? 'color-mix(in srgb, var(--yt-accent) 14%, transparent)'
-            : 'color-mix(in srgb, var(--yt-accent) 9%, transparent)',
+            ? 'color-mix(in srgb, var(--yt-accent) 16%, transparent)'
+            : 'color-mix(in srgb, var(--yt-accent) 10%, transparent)',
+          borderColor: isDark
+            ? 'color-mix(in srgb, var(--yt-accent) 34%, transparent)'
+            : 'color-mix(in srgb, var(--yt-accent) 24%, transparent)',
         }}
       >
         <Icon className="h-[17px] w-[17px]" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-bold tracking-[-0.01em] text-[var(--yt-text)] leading-tight truncate">
+        <p className="text-[13.8px] font-bold tracking-[-0.01em] text-[var(--yt-text)] leading-tight truncate">
           {title}
         </p>
-        <p className="text-[11px] text-[var(--yt-muted)] leading-snug truncate mt-0.5">{subtitle}</p>
+        <p className="text-[11.2px] text-[var(--yt-muted)] leading-snug truncate mt-[1px]">
+          {subtitle}
+        </p>
       </div>
-      {value && (
-        <span
-          className={`text-[11px] shrink-0 max-w-[110px] truncate tabular-nums ${
-            valueClassName ?? 'text-[var(--yt-muted)]'
-          }`}
-        >
-          {value}
-        </span>
-      )}
-      <ChevronRight className="h-4 w-4 text-[var(--yt-muted)]/75 shrink-0" />
+      <div className="flex items-center gap-[5px] shrink-0">
+        {value &&
+          (showPill ? (
+            <span
+              className={`text-[10.2px] font-bold px-[8px] py-[3px] rounded-full border whitespace-nowrap tabular-nums leading-none ${
+                valueClassName ?? ''
+              }`}
+              style={pillStyle}
+            >
+              {value}
+            </span>
+          ) : (
+            <span
+              className={`text-[11px] max-w-[110px] truncate tabular-nums ${
+                valueClassName ?? 'text-[var(--yt-muted)]'
+              }`}
+            >
+              {value}
+            </span>
+          ))}
+        <ChevronRight className="h-[15px] w-[15px] text-[var(--yt-muted)]/60 shrink-0" />
+      </div>
     </button>
   );
 }
@@ -999,6 +1051,7 @@ export function MobilePreview({
   const [addonsOffSource, setAddonsOffSource] = useState<Record<string, boolean>>({});
   const [rowViewMode, setRowViewMode] = useState<'all' | 'source'>('all');
   const [rowSearchQuery, setRowSearchQuery] = useState('');
+  const [settingsSearchQuery, setSettingsSearchQuery] = useState('');
   const [rowSelectMode, setRowSelectMode] = useState(false);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Record<string, boolean>>({});
   const [expandedAddonGroups, setExpandedAddonGroups] = useState<Record<string, boolean>>({});
@@ -4872,7 +4925,7 @@ export function MobilePreview({
                     </div>
                   )}
 
-                  {/* ROOT OVERVIEW */}
+                  {/* ROOT OVERVIEW (Redesigned 5-section searchable hub) */}
                   {settingsPage === null && (() => {
                     const catalogRowsOnly = editableHomeRows.filter((r) => !r.isContinue);
                     const visibleCatalogCount = catalogRowsOnly.filter(
@@ -4880,170 +4933,323 @@ export function MobilePreview({
                     ).length;
                     const totalCatalogCount = catalogRowsOnly.length;
 
+                    const activePluginCount = previewPluginEnabled
+                      ? previewPluginProviders.filter((p) => p.enabled).length
+                      : 0;
+                    const pluginBadge = !previewPluginConsent && previewPluginRepos.length > 0
+                      ? 'Consent needed'
+                      : activePluginCount > 0
+                      ? `${activePluginCount} active`
+                      : previewPluginRepos.length > 0
+                      ? `${previewPluginRepos.length} ${previewPluginRepos.length === 1 ? 'repo' : 'repos'}`
+                      : 'Add plugin';
+                    const pluginTone: SettingsPillTone =
+                      !previewPluginConsent && previewPluginRepos.length > 0
+                        ? 'warn'
+                        : activePluginCount > 0
+                        ? 'ok'
+                        : '';
+
+                    const tgVideoCount = previewTgChannels.reduce((sum, ch) => sum + ch.videos, 0);
+                    const tgModeLabel =
+                      previewTgMode === 'account'
+                        ? 'Account Login'
+                        : previewTgMode === 'bot'
+                        ? 'Bot Token'
+                        : 'Account or Bot streaming';
+                    const tgSubtitle =
+                      previewTgMode === 'none'
+                        ? 'Zero-host MTProto streaming'
+                        : `${tgModeLabel} · ${tgVideoCount} ${tgVideoCount === 1 ? 'video' : 'videos'}`;
+                    const tgBadge = previewTgMode === 'none' ? 'Not set up' : 'Connected';
+                    const tgTone: SettingsPillTone = previewTgMode === 'none' ? '' : 'ok';
+
+                    const trackerHasIssue = previewSimklError && previewSimklConnected;
+                    const trackerConnectedAny = previewTraktConnected || previewSimklConnected;
+                    const trackerBadge = trackerHasIssue
+                      ? 'Check sign-in'
+                      : trackerConnectedAny
+                      ? [previewTraktConnected && 'Trakt', previewSimklConnected && 'SIMKL']
+                          .filter(Boolean)
+                          .join(' · ')
+                      : 'Not connected';
+                    const trackerTone: SettingsPillTone = trackerHasIssue
+                      ? 'warn'
+                      : trackerConnectedAny
+                      ? 'ok'
+                      : '';
+
+                    const sections: Array<{
+                      label: string;
+                      items: Array<{
+                        key: string;
+                        icon: React.ComponentType<{ className?: string }>;
+                        title: string;
+                        subtitle: string;
+                        badge?: string;
+                        tone?: SettingsPillTone;
+                        onClick: () => void;
+                      }>;
+                    }> = [
+                      {
+                        label: 'General',
+                        items: [
+                          {
+                            key: 'appearance',
+                            icon: Palette,
+                            title: 'Appearance',
+                            subtitle: `Theme, typography · ${getThemeDisplayName(
+                              layoutPrefs.themeMode
+                            )} · ${posterMetrics.widthLabel}`,
+                            onClick: () => openSettingsPage('appearance'),
+                          },
+                          {
+                            key: 'home',
+                            icon: Home,
+                            title: 'Home & Layout',
+                            subtitle: 'Shelf rows, hero and catalog',
+                            badge:
+                              totalCatalogCount > 0
+                                ? `${visibleCatalogCount}/${totalCatalogCount}`
+                                : `${layoutPrefs.shelfRows} ${
+                                    layoutPrefs.shelfRows === 1 ? 'row' : 'rows'
+                                  }`,
+                            tone: 'accent',
+                            onClick: () => openSettingsPage('home'),
+                          },
+                        ],
+                      },
+                      {
+                        label: 'Sources',
+                        items: [
+                          {
+                            key: 'addons',
+                            icon: Puzzle,
+                            title: 'Addons & Sources',
+                            subtitle: 'Install, reorder and test manifests',
+                            badge: `${enabledAddons.length} active`,
+                            tone: enabledAddons.length > 0 ? 'ok' : '',
+                            onClick: () => openSettingsPage('addons'),
+                          },
+                          {
+                            key: 'cloudstream',
+                            icon: Cloud,
+                            title: 'CloudStream',
+                            subtitle: 'Repositories and extensions',
+                            badge: `${enabledCsPlugins.length} installed`,
+                            tone: '',
+                            onClick: () => openSettingsPage('cloudstream'),
+                          },
+                          {
+                            key: 'nuvio_plugins',
+                            icon: Puzzle,
+                            title: 'Plugins',
+                            subtitle: 'Find streams with plugin repos',
+                            badge: pluginBadge,
+                            tone: pluginTone,
+                            onClick: () => openSettingsPage('nuvio_plugins'),
+                          },
+                          {
+                            key: 'pencarimovie',
+                            icon: Server,
+                            title: 'Built-in PencariMovie',
+                            subtitle: 'Embedded local server',
+                            badge: previewPencariEnabled ? 'Ready' : 'Off',
+                            tone: previewPencariEnabled ? 'ok' : '',
+                            onClick: () => openSettingsPage('pencarimovie'),
+                          },
+                          {
+                            key: 'telegram',
+                            icon: Send,
+                            title: 'Telegram',
+                            subtitle: tgSubtitle,
+                            badge: tgBadge,
+                            tone: tgTone,
+                            onClick: () => openSettingsPage('telegram'),
+                          },
+                        ],
+                      },
+                      {
+                        label: 'Playback',
+                        items: [
+                          {
+                            key: 'playback',
+                            icon: PlayCircle,
+                            title: 'Playback & Player',
+                            subtitle: `${
+                              layoutPrefs.instantPlayEnabled ? 'Instant Play · ' : ''
+                            }${getStreamSortDisplayName(layoutPrefs.streamSort)} · ${
+                              layoutPrefs.doubleTapSeekSec || 10
+                            }s`,
+                            onClick: () => openSettingsPage('playback'),
+                          },
+                          {
+                            key: 'languages',
+                            icon: Captions,
+                            title: 'Audio & Subtitles',
+                            subtitle: 'Languages, text size, color & position',
+                            badge: getLanguageLabel(layoutPrefs.subLang),
+                            tone: '',
+                            onClick: () => openSettingsPage('languages'),
+                          },
+                        ],
+                      },
+                      {
+                        label: 'Account & Tracking',
+                        items: [
+                          {
+                            key: 'account',
+                            icon: User,
+                            title: 'Account & Backup',
+                            subtitle: previewGoogleConnected
+                              ? 'Google Drive app folder auto-restore'
+                              : 'Sign in for Drive cloud backups',
+                            badge: previewGoogleConnected ? 'Synced' : 'Not signed in',
+                            tone: previewGoogleConnected ? 'ok' : '',
+                            onClick: () => openSettingsPage('account'),
+                          },
+                          {
+                            key: 'tracking',
+                            icon: RefreshCw,
+                            title: 'Tracking',
+                            subtitle: 'Trakt & SIMKL two-way sync',
+                            badge: trackerBadge,
+                            tone: trackerTone,
+                            onClick: () => openSettingsPage('tracking'),
+                          },
+                        ],
+                      },
+                      {
+                        label: 'Storage & Updates',
+                        items: [
+                          {
+                            key: 'data',
+                            icon: HardDrive,
+                            title: 'Data & Storage',
+                            subtitle: 'Backup, restore & cache cleanup',
+                            badge: cacheStats.summary,
+                            tone: '',
+                            onClick: () => openSettingsPage('data'),
+                          },
+                          {
+                            key: 'updates',
+                            icon: ArrowUpCircle,
+                            title: 'About & Updates',
+                            subtitle: 'GitHub Releases · SHA-256 verified',
+                            badge: previewUpdateAvailable ? 'Update ready' : 'v1.0.0',
+                            tone: 'accent',
+                            onClick: () => openSettingsPage('updates'),
+                          },
+                        ],
+                      },
+                    ];
+
+                    const q = settingsSearchQuery.trim().toLowerCase();
+                    const filteredSections = sections
+                      .map((sec) => ({
+                        ...sec,
+                        items: sec.items.filter(
+                          (it) =>
+                            !q ||
+                            it.title.toLowerCase().includes(q) ||
+                            it.subtitle.toLowerCase().includes(q) ||
+                            (it.badge ?? '').toLowerCase().includes(q)
+                        ),
+                      }))
+                      .filter((sec) => sec.items.length > 0);
+
                     return (
                       <>
-                        {/* Group 1: General (matches Android renderSettingsRoot) */}
-                        <SettingsSectionHeader title="General" />
-                        <SettingsCard className="px-3 py-1">
-                          <SettingsNavRow
-                            icon={Palette}
-                            title="Appearance"
-                            subtitle="Theme, typography and poster density"
-                            value={`${getThemeDisplayName(layoutPrefs.themeMode)} · ${posterMetrics.widthLabel}`}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('appearance')}
+                        {/* Quick Search Bar */}
+                        <div className="relative mb-1">
+                          <Search className="h-[15px] w-[15px] text-[var(--yt-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="search"
+                            value={settingsSearchQuery}
+                            onChange={(e) => setSettingsSearchQuery(e.target.value)}
+                            placeholder="Search settings"
+                            aria-label="Search settings"
+                            className="w-full h-[40px] rounded-[14px] border border-[var(--yt-border)] pl-[38px] pr-8 text-[13px] text-[var(--yt-text)] placeholder:text-[var(--yt-muted)]/80 outline-none transition-colors focus:border-[var(--yt-accent)]/65"
+                            style={{
+                              backgroundColor: isDarkPreview
+                                ? 'rgba(24, 24, 34, 0.56)'
+                                : 'rgba(0, 0, 0, 0.04)',
+                            }}
                           />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={Home}
-                            title="Home & Layout"
-                            subtitle="Shelf rows, hero and catalog visibility"
-                            value={`${layoutPrefs.shelfRows} ${
-                              layoutPrefs.shelfRows === 1 ? 'row' : 'rows'
-                            }${
-                              totalCatalogCount > 0
-                                ? ` · ${visibleCatalogCount}/${totalCatalogCount}`
-                                : ''
-                            }`}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('home')}
-                          />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={Puzzle}
-                            title="Addons & Sources"
-                            subtitle="Install, reorder and test manifest links"
-                            value={`${enabledAddons.length} active`}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('addons')}
-                          />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={Cloud}
-                            title="CloudStream"
-                            subtitle="Repositories and extensions"
-                            value={`${enabledCsPlugins.length} installed`}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('cloudstream')}
-                          />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={Puzzle}
-                            title="Plugins"
-                            subtitle="Find streams with plugin repositories"
-                            value="Add plugin"
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('nuvio_plugins')}
-                          />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={Cloud}
-                            title="Built-in PencariMovie"
-                            subtitle="Embedded local server (auto-stops when idle)"
-                            value={previewPencariEnabled ? 'Ready' : 'Off'}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('pencarimovie')}
-                          />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={Cloud}
-                            title="Telegram"
-                            subtitle="Zero-host in-app MTProto streaming (Account or Bot)"
-                            value={
-                              previewTgMode === 'account'
-                                ? 'Account'
-                                : previewTgMode === 'bot'
-                                ? 'Bot'
-                                : 'Not configured'
-                            }
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('telegram')}
-                          />
-                        </SettingsCard>
+                          {settingsSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setSettingsSearchQuery('')}
+                              aria-label="Clear search"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 h-5 w-5 rounded-full flex items-center justify-center text-[var(--yt-muted)] hover:text-[var(--yt-text)] hover:bg-white/10"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
 
-                        {/* Group 2: Playback */}
-                        <SettingsSectionHeader title="Playback" />
-                        <SettingsCard className="px-3 py-1">
-                          <SettingsNavRow
-                            icon={PlayCircle}
-                            title="Playback & Player"
-                            subtitle="Instant play, stream sorting, seek step and buffering"
-                            value={`${layoutPrefs.instantPlayEnabled ? 'Instant Play · ' : ''}${getStreamSortDisplayName(
-                              layoutPrefs.streamSort
-                            )} · ${layoutPrefs.doubleTapSeekSec || 10}s`}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('playback')}
-                          />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={Captions}
-                            title="Audio & Subtitles"
-                            subtitle="Languages, text size, color and preview"
-                            value={getLanguageLabel(layoutPrefs.subLang)}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('languages')}
-                          />
-                        </SettingsCard>
+                        {filteredSections.length === 0 ? (
+                          <div
+                            className="mt-3 rounded-[22px] border border-[var(--yt-border)] px-4 py-6 text-center text-[12.5px] text-[var(--yt-muted)]"
+                            style={{
+                              backgroundColor: isDarkPreview
+                                ? 'rgba(69, 69, 89, 0.42)'
+                                : 'var(--yt-surface)',
+                            }}
+                          >
+                            No settings match &ldquo;{settingsSearchQuery.trim()}&rdquo;.
+                          </div>
+                        ) : (
+                          filteredSections.map((sec, sIdx) => (
+                            <div key={sec.label}>
+                              <h3
+                                className={`text-[11.2px] font-bold uppercase tracking-[0.06em] text-[var(--yt-muted)] px-1.5 mb-[7px] ${
+                                  sIdx === 0 ? 'mt-2.5' : 'mt-4'
+                                }`}
+                              >
+                                {sec.label}
+                              </h3>
+                              <div
+                                className="rounded-[22px] border border-[var(--yt-border)] p-[5px]"
+                                style={{
+                                  background: isDarkPreview
+                                    ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface-2) 78%, transparent) 0%, color-mix(in srgb, var(--yt-surface) 92%, transparent) 100%)'
+                                    : 'var(--yt-surface)',
+                                  boxShadow: isDarkPreview
+                                    ? '0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 14px 32px -18px rgba(0, 0, 0, 0.55)'
+                                    : '0 4px 16px -8px rgba(0, 0, 0, 0.08)',
+                                }}
+                              >
+                                {sec.items.map((it, idx) => (
+                                  <div key={it.key}>
+                                    {idx > 0 && (
+                                      <div
+                                        className="h-px ml-[56px] mr-3"
+                                        style={{
+                                          backgroundColor: isDarkPreview
+                                            ? 'rgba(255, 255, 255, 0.065)'
+                                            : 'var(--yt-border)',
+                                        }}
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <SettingsNavRow
+                                      icon={it.icon}
+                                      title={it.title}
+                                      subtitle={it.subtitle}
+                                      value={it.badge}
+                                      pillTone={it.tone}
+                                      isDark={isDarkPreview}
+                                      onClick={it.onClick}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))
+                        )}
 
-                        {/* Group 3: Account & Tracking */}
-                        <SettingsSectionHeader title="Account & Tracking" />
-                        <SettingsCard className="px-3 py-1">
-                          <SettingsNavRow
-                            icon={User}
-                            title="Account & Backup"
-                            subtitle="Google Drive app folder auto-restore"
-                            value={previewGoogleConnected ? 'Connected' : 'Not signed in'}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('account')}
-                          />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={RefreshCw}
-                            title="Tracking"
-                            subtitle="Trakt & SIMKL two-way sync, scrobbling and ratings"
-                            value={
-                              previewTraktConnected || previewSimklConnected
-                                ? [previewTraktConnected && 'Trakt', previewSimklConnected && 'SIMKL']
-                                    .filter(Boolean)
-                                    .join(' · ')
-                                : 'Not connected'
-                            }
-                            valueClassName={
-                              previewTraktConnected || previewSimklConnected
-                                ? 'text-emerald-500 font-semibold'
-                                : undefined
-                            }
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('tracking')}
-                          />
-                        </SettingsCard>
-
-                        {/* Group 4: Storage & Updates */}
-                        <SettingsSectionHeader title="Storage & Updates" />
-                        <SettingsCard className="px-3 py-1">
-                          <SettingsNavRow
-                            icon={HardDrive}
-                            title="Data & Storage"
-                            subtitle="Backup, restore, cache cleanup and reset"
-                            value={cacheStats.summary}
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('data')}
-                          />
-                          <div className="h-px ml-[47px] bg-[var(--yt-border)]" />
-                          <SettingsNavRow
-                            icon={ArrowUpCircle}
-                            title="About & Updates"
-                            subtitle="GitHub Releases check and SHA-256 verified install"
-                            value={previewUpdateAvailable ? 'Update ready' : 'v1.0.0'}
-                            valueClassName={
-                              previewUpdateAvailable ? 'text-[var(--yt-accent)] font-semibold' : undefined
-                            }
-                            isDark={isDarkPreview}
-                            onClick={() => openSettingsPage('updates')}
-                          />
-                        </SettingsCard>
-
-                        <p className="text-center text-[11px] text-[var(--yt-muted)] pt-3 pb-1">
+                        <p className="text-center font-mono text-[10.5px] text-[var(--yt-muted)]/75 pt-[18px] pb-1">
                           TubeStream · v1.0.0
                         </p>
                       </>

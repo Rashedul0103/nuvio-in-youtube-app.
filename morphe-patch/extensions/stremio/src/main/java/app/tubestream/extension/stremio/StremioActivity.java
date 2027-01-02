@@ -195,6 +195,7 @@ public final class StremioActivity extends Activity {
     private boolean showLiveHeroPreview = true;
     private boolean showLiveCardPreview = true;
     private String rowSearchQuery = "";
+    private String settingsSearchQuery = "";
     private String discoverType = "all";
     private String discoverGenre = "All";
     private String discoverSort = "featured";
@@ -5567,6 +5568,175 @@ public final class StremioActivity extends Activity {
         if (mainScroll != null) mainScroll.scrollTo(0, 0);
     }
 
+    private static final class SettingsHubRow {
+        final String icon;
+        final String title;
+        final String subtitle;
+        final String pillText;
+        final String pillTone; // "", "ok", "warn", "accent"
+        final boolean isStorageRow;
+        final Runnable onClick;
+
+        SettingsHubRow(
+            String icon, String title, String subtitle,
+            String pillText, String pillTone, boolean isStorageRow, Runnable onClick
+        ) {
+            this.icon = icon;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.pillText = pillText;
+            this.pillTone = pillTone == null ? "" : pillTone;
+            this.isStorageRow = isStorageRow;
+            this.onClick = onClick;
+        }
+    }
+
+    private static final class SettingsHubSection {
+        final String label;
+        final List<SettingsHubRow> items;
+
+        SettingsHubSection(String label, List<SettingsHubRow> items) {
+            this.label = label;
+            this.items = items;
+        }
+    }
+
+    private TextView settingsSectionLabel(String text, boolean isFirst) {
+        TextView tv = label(text.toUpperCase(java.util.Locale.US), 11, true, textSecondary);
+        tv.setLetterSpacing(0.06f);
+        tv.setPadding(dp(6), dp(isFirst ? 8 : 16), dp(6), dp(7));
+        return tv;
+    }
+
+    private LinearLayout settingsHubCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            darkMode
+                ? new int[]{withAlpha(surface2Color, 200), withAlpha(surfaceColor, 232)}
+                : new int[]{surfaceColor, surfaceColor}
+        );
+        bg.setCornerRadius(dp(22));
+        bg.setStroke(dp(1), darkMode ? Color.argb(26, 255, 255, 255) : dividerColor);
+        card.setBackground(bg);
+        card.setPadding(dp(5), dp(5), dp(5), dp(5));
+        return card;
+    }
+
+    private TextView settingsStatusPill(String text, String tone) {
+        int bgColor;
+        int borderColor;
+        int fgColor;
+        if ("ok".equals(tone)) {
+            bgColor = darkMode ? Color.argb(36, 52, 211, 153) : Color.argb(30, 16, 185, 129);
+            borderColor = darkMode ? Color.argb(72, 52, 211, 153) : Color.argb(72, 16, 185, 129);
+            fgColor = Color.parseColor(darkMode ? "#6EE7B7" : "#047857");
+        } else if ("warn".equals(tone)) {
+            bgColor = darkMode ? Color.argb(38, 251, 191, 36) : Color.argb(36, 245, 158, 11);
+            borderColor = darkMode ? Color.argb(86, 251, 191, 36) : Color.argb(86, 245, 158, 11);
+            fgColor = Color.parseColor(darkMode ? "#FDE68A" : "#B45309");
+        } else if ("accent".equals(tone)) {
+            bgColor = withAlpha(accentColor, darkMode ? 46 : 26);
+            borderColor = withAlpha(accentColor, darkMode ? 88 : 68);
+            if (darkMode) {
+                int r = (int) (Color.red(accentColor) * 0.48f + 255 * 0.52f);
+                int g = (int) (Color.green(accentColor) * 0.48f + 255 * 0.52f);
+                int b = (int) (Color.blue(accentColor) * 0.48f + 255 * 0.52f);
+                fgColor = Color.rgb(r, g, b);
+            } else {
+                fgColor = accentColor;
+            }
+        } else {
+            bgColor = darkMode ? Color.argb(128, 24, 24, 34) : Color.argb(14, 0, 0, 0);
+            borderColor = darkMode ? Color.argb(26, 255, 255, 255) : Color.argb(26, 0, 0, 0);
+            fgColor = darkMode ? Color.parseColor("#D4D6E4") : Color.parseColor("#3F3F46");
+        }
+
+        TextView pill = label(text, 10, true, fgColor);
+        pill.setFontFeatureSettings("tnum");
+        pill.setIncludeFontPadding(false);
+        pill.setSingleLine(true);
+        pill.setEllipsize(TextUtils.TruncateAt.END);
+        pill.setMaxWidth(dp(116));
+        pill.setPadding(dp(8), dp(3), dp(8), dp(3));
+        pill.setBackground(roundedBg(bgColor, 99, borderColor, 1));
+        return pill;
+    }
+
+    private View settingsHubRowView(SettingsHubRow item, TextView[] storagePillRef) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(56));
+        row.setPadding(dp(9), dp(10), dp(9), dp(10));
+        row.setBackground(roundedBg(Color.TRANSPARENT, 16, 0, 0));
+        HostUiBridge.applyBoundedRipple(row);
+
+        // Unified accent-derived 36dp rounded-11 icon badge
+        ImageView badge = new ImageView(this);
+        int iconFg = darkMode
+            ? Color.rgb(
+                (int) (Color.red(accentColor) * 0.72f + 255 * 0.28f),
+                (int) (Color.green(accentColor) * 0.72f + 255 * 0.28f),
+                (int) (Color.blue(accentColor) * 0.72f + 255 * 0.28f)
+            )
+            : accentColor;
+        badge.setImageDrawable(UiIcons.get(item.icon, iconFg));
+        badge.setPadding(dp(9), dp(9), dp(9), dp(9));
+        badge.setBackground(roundedBg(
+            withAlpha(accentColor, darkMode ? 41 : 26),
+            11,
+            withAlpha(accentColor, darkMode ? 87 : 62),
+            1
+        ));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        bLp.setMargins(0, 0, dp(11), 0);
+        row.addView(badge, bLp);
+
+        // Flexible body column — never squeezes titles into multi-line wraps
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView titleTv = label(item.title, 14, true, textPrimary);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleTv.setIncludeFontPadding(false);
+        texts.addView(titleTv);
+        TextView subTv = label(item.subtitle, 11, false, textSecondary);
+        subTv.setSingleLine(true);
+        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        subTv.setPadding(0, dp(2), 0, 0);
+        texts.addView(subTv);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textLp.setMargins(0, 0, dp(8), 0);
+        row.addView(texts, textLp);
+
+        // Right cluster: optional short status pill + chevron
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.HORIZONTAL);
+        right.setGravity(Gravity.CENTER_VERTICAL);
+        if (item.pillText != null && !item.pillText.isEmpty()) {
+            TextView pill = settingsStatusPill(item.pillText, item.pillTone);
+            if (item.isStorageRow && storagePillRef != null) {
+                storagePillRef[0] = pill;
+            }
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            pLp.setMargins(0, 0, dp(5), 0);
+            right.addView(pill, pLp);
+        }
+        ImageView chev = new ImageView(this);
+        chev.setImageDrawable(UiIcons.get("chevron", withAlpha(textSecondary, 150)));
+        right.addView(chev, new LinearLayout.LayoutParams(dp(15), dp(15)));
+        row.addView(right, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        row.setOnClickListener(v -> item.onClick.run());
+        return row;
+    }
+
     private void renderSettingsRoot() {
         int enabledAddons = 0;
         for (LoadedAddon a : addons) {
@@ -5580,42 +5750,7 @@ public final class StremioActivity extends Activity {
             if (shownOnHome(r)) visibleCatalogs++;
         }
 
-        final TextView storageRowValue = label(cachedStorageSummary, 12, false, textSecondary);
-        refreshCacheStatsAsync(() -> {
-            if ("settings".equals(activeTab) && settingsPage == null) {
-                storageRowValue.setText(cachedStorageSummary);
-            }
-        });
-
-        // Group 1: General
-        bodyContainer.addView(groupHeader("General"));
-        LinearLayout generalCard = settingsCard();
-        generalCard.setPadding(dp(12), dp(4), dp(12), dp(4));
-        generalCard.addView(settingsNavRow(
-            "palette", "Appearance", "Theme, typography and poster density",
-            themeDisplayName(libraryStore.getThemeMode()) + " · " + libraryStore.getPosterWidthLabel(),
-            null, () -> openSettingsPage("appearance")
-        ));
-        generalCard.addView(insetDivider(52));
-        generalCard.addView(settingsNavRow(
-            "home", "Home & Layout", "Shelf rows, hero and catalog visibility",
-            libraryStore.getShelfRows() + (libraryStore.getShelfRows() == 1 ? " row" : " rows")
-                + (totalCatalogs > 0 ? " · " + visibleCatalogs + "/" + totalCatalogs : ""),
-            null, () -> openSettingsPage("home")
-        ));
-        generalCard.addView(insetDivider(52));
-        generalCard.addView(settingsNavRow(
-            "puzzle", "Addons & Sources", "Install, reorder and test manifest links",
-            enabledAddons + " active",
-            null, () -> openSettingsPage("addons")
-        ));
-        generalCard.addView(insetDivider(52));
-        generalCard.addView(settingsNavRow(
-            "cloud", "CloudStream", "Repositories and extensions",
-            app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions().size() + " installed",
-            null, () -> openSettingsPage("cloudstream")
-        ));
-        generalCard.addView(insetDivider(52));
+        // Dynamic Plugins badge & tone
         NuvioPluginStore nuvioStore = NuvioPluginStore.getInstance(this);
         int nuvioRepoCount = nuvioStore.getRepos().size();
         int nuvioEnabledCount = 0;
@@ -5623,66 +5758,51 @@ public final class StremioActivity extends Activity {
             if (s.getHasCachedScript()) nuvioEnabledCount++;
         }
         String nuvioBadge;
+        String nuvioTone = "";
         if (!nuvioStore.hasUserConsent() && nuvioRepoCount > 0) {
             nuvioBadge = "Consent needed";
+            nuvioTone = "warn";
         } else if (nuvioEnabledCount > 0) {
             nuvioBadge = nuvioEnabledCount + " active";
+            nuvioTone = "ok";
         } else if (nuvioRepoCount > 0) {
             nuvioBadge = nuvioRepoCount + " repo" + (nuvioRepoCount == 1 ? "" : "s");
         } else {
             nuvioBadge = "Add plugin";
         }
-        generalCard.addView(settingsNavRow(
-            "puzzle", "Plugins", "Find streams with plugin repositories",
-            nuvioBadge,
-            null, () -> openSettingsPage("nuvio_plugins")
-        ));
-        if (isPencariMovieAvailable()) {
-            generalCard.addView(insetDivider(52));
-            generalCard.addView(settingsNavRow(
-                "cloud", "Built-in PencariMovie", "Embedded local server (auto-stops when idle)",
-                pencariMovieBadge(),
-                null, () -> openSettingsPage("pencarimovie")
-            ));
+
+        // Dynamic PencariMovie pill
+        String pencariRaw = pencariMovieBadge();
+        String pencariPill = "Ready (auto)".equals(pencariRaw) ? "Ready" : pencariRaw;
+        String pencariTone = ("Ready".equals(pencariPill) || "Running".equals(pencariPill)) ? "ok" : "";
+
+        // Dynamic Telegram subtitle + short pill (keeps long mode/video text in subtitle)
+        String tgRaw = telegramBadge();
+        String tgSubtitle;
+        String tgPill;
+        String tgTone = "";
+        if (tgRaw != null && tgRaw.contains("videos")) {
+            tgSubtitle = tgRaw;
+            tgPill = "Connected";
+            tgTone = "ok";
+        } else if (tgRaw != null && tgRaw.contains("Saved")) {
+            tgSubtitle = tgRaw;
+            tgPill = "Saved";
+        } else {
+            tgSubtitle = "Zero-host MTProto streaming";
+            tgPill = (tgRaw == null || tgRaw.isEmpty()) ? "Not set up" : tgRaw;
         }
-        generalCard.addView(insetDivider(52));
-        generalCard.addView(settingsNavRow(
-            "cloud", "Telegram", "Zero-host in-app MTProto streaming (Account or Bot)",
-            telegramBadge(),
-            null, () -> openSettingsPage("telegram")
-        ));
-        bodyContainer.addView(generalCard);
 
-        // Group 2: Playback
-        bodyContainer.addView(groupHeader("Playback"));
-        LinearLayout playbackCard = settingsCard();
-        playbackCard.setPadding(dp(12), dp(4), dp(12), dp(4));
-        playbackCard.addView(settingsNavRow(
-            "play_circle", "Playback & Player", "Instant play, stream sorting, seek step and buffering",
-            (libraryStore.getInstantPlayEnabled() ? "Instant Play · " : "")
-                + streamSortDisplay(libraryStore.getStreamSort()) + " · " + libraryStore.getDoubleTapSeekSec() + "s",
-            null, () -> openSettingsPage("playback")
-        ));
-        playbackCard.addView(insetDivider(52));
-        playbackCard.addView(settingsNavRow(
-            "captions", "Audio & Subtitles", "Languages, text size, color and preview",
-            languageLabel(libraryStore.getSubLang()),
-            null, () -> openSettingsPage("languages")
-        ));
-        bodyContainer.addView(playbackCard);
-
-        // Group 3: Account & Tracking
-        bodyContainer.addView(groupHeader("Account & Tracking"));
-        LinearLayout accountCard = settingsCard();
-        accountCard.setPadding(dp(12), dp(4), dp(12), dp(4));
+        // Dynamic Account & Backup subtitle + short pill (moves email to subtitle)
+        boolean gConnected = app.tubestream.extension.account.SecureTokenStore.isGoogleConnected(this);
         String gEmail = app.tubestream.extension.account.SecureTokenStore.getGoogleEmail(this);
-        String gValue = app.tubestream.extension.account.SecureTokenStore.isGoogleConnected(this)
-            ? (gEmail.isEmpty() ? "Connected" : gEmail) : "Not signed in";
-        accountCard.addView(settingsNavRow(
-            "user", "Account & Backup", "Google Drive app folder auto-restore",
-            gValue, null, () -> openSettingsPage("account")
-        ));
-        accountCard.addView(insetDivider(52));
+        String gSubtitle = gConnected && gEmail != null && !gEmail.isEmpty()
+            ? gEmail
+            : "Google Drive app folder auto-restore";
+        String gPill = gConnected ? "Synced" : "Not signed in";
+        String gTone = gConnected ? "ok" : "";
+
+        // Dynamic Tracking pill & tone
         app.tubestream.extension.tracking.TrackerStatus traktSt =
             app.tubestream.extension.tracking.TrackerSyncManager.getStatus(app.tubestream.extension.tracking.TrackerId.TRAKT);
         app.tubestream.extension.tracking.TrackerStatus simklSt =
@@ -5692,43 +5812,242 @@ public final class StremioActivity extends Activity {
         boolean simklIssue = simklSt.getConnected() && (simklSt.getLastErrorCode() != 0 || !simklSt.getLastError().isEmpty());
         boolean trackerNeedsAttention = traktIssue || simklIssue;
         int trackerIssueCode = traktIssue ? traktSt.getLastErrorCode() : (simklIssue ? simklSt.getLastErrorCode() : 0);
-        String trackerVal = trackerNeedsAttention
+        String trackerPill = trackerNeedsAttention
             ? ((trackerIssueCode > 0 && trackerIssueCode != 401) ? ("HTTP " + trackerIssueCode) : "Check sign-in")
             : app.tubestream.extension.tracking.TrackerSyncManager.connectedSummary();
-        TextView trackerValTv = label(trackerVal, 11, trackerNeedsAttention,
-            trackerNeedsAttention ? Color.parseColor(darkMode ? "#FCA5A5" : "#DC2626")
-                : (trackerConnected ? Color.parseColor("#22C55E") : textSecondary));
-        accountCard.addView(settingsNavRow(
-            "sync", "Tracking", "Trakt & SIMKL two-way sync, scrobbling and ratings",
-            null, trackerValTv, () -> openSettingsPage("tracking")
-        ));
-        bodyContainer.addView(accountCard);
+        String trackerTone = trackerNeedsAttention ? "warn" : (trackerConnected ? "ok" : "");
 
-        // Group 4: Storage & Updates
-        bodyContainer.addView(groupHeader("Storage & Updates"));
-        LinearLayout storageCard = settingsCard();
-        storageCard.setPadding(dp(12), dp(4), dp(12), dp(4));
-        storageCard.addView(settingsNavRow(
-            "storage", "Data & Storage", "Backup, restore, cache cleanup and reset",
-            null, storageRowValue, () -> openSettingsPage("data")
-        ));
-        storageCard.addView(insetDivider(52));
-        String updateBadgeVal = pendingUpdateInfo != null
-            ? ("Update ready · " + pendingUpdateInfo.getTagName())
-            : app.tubestream.extension.update.AppUpdateChecker.currentBuildLabel();
-        TextView updateValTv = label(updateBadgeVal, 11, pendingUpdateInfo != null,
-            pendingUpdateInfo != null ? accentColor : textSecondary);
-        storageCard.addView(settingsNavRow(
-            "update", "About & Updates", "GitHub Releases check and SHA-256 verified install",
-            null, updateValTv, () -> openSettingsPage("updates")
-        ));
-        bodyContainer.addView(storageCard);
+        // Dynamic Updates subtitle + short version pill (moves build # & SHA to subtitle)
+        String buildSub = "Build " + app.tubestream.extension.update.AppUpdateChecker.buildNumberLabel()
+            + " · " + app.tubestream.extension.update.AppUpdateChecker.shortShaLabel();
+        String updatePill = pendingUpdateInfo != null
+            ? "Update ready"
+            : app.tubestream.extension.update.AppUpdateChecker.versionDisplay();
 
-        TextView footer = label("TubeStream · " + app.tubestream.extension.update.AppUpdateChecker.currentBuildLabel(),
-            11, false, textSecondary);
-        footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, dp(16), 0, dp(6));
-        bodyContainer.addView(footer);
+        // Build the 5 categorized sections (General, Sources, Playback, Account & Tracking, Storage & Updates)
+        final List<SettingsHubSection> sections = new ArrayList<>();
+
+        List<SettingsHubRow> generalItems = new ArrayList<>();
+        generalItems.add(new SettingsHubRow(
+            "palette", "Appearance",
+            "Theme, typography · " + themeDisplayName(libraryStore.getThemeMode()) + " · " + libraryStore.getPosterWidthLabel(),
+            "", "", false, () -> openSettingsPage("appearance")
+        ));
+        generalItems.add(new SettingsHubRow(
+            "home", "Home & Layout",
+            "Shelf rows, hero and catalog",
+            totalCatalogs > 0
+                ? (visibleCatalogs + "/" + totalCatalogs)
+                : (libraryStore.getShelfRows() + (libraryStore.getShelfRows() == 1 ? " row" : " rows")),
+            "accent", false, () -> openSettingsPage("home")
+        ));
+        sections.add(new SettingsHubSection("General", generalItems));
+
+        List<SettingsHubRow> sourceItems = new ArrayList<>();
+        sourceItems.add(new SettingsHubRow(
+            "puzzle", "Addons & Sources",
+            "Install, reorder and test manifests",
+            enabledAddons + " active",
+            enabledAddons > 0 ? "ok" : "", false, () -> openSettingsPage("addons")
+        ));
+        sourceItems.add(new SettingsHubRow(
+            "cloud", "CloudStream",
+            "Repositories and extensions",
+            app.tubestream.extension.cloudstream.CloudStreamBridge.installedExtensions().size() + " installed",
+            "", false, () -> openSettingsPage("cloudstream")
+        ));
+        sourceItems.add(new SettingsHubRow(
+            "puzzle", "Plugins",
+            "Find streams with plugin repos",
+            nuvioBadge, nuvioTone, false, () -> openSettingsPage("nuvio_plugins")
+        ));
+        if (isPencariMovieAvailable()) {
+            sourceItems.add(new SettingsHubRow(
+                "server", "Built-in PencariMovie",
+                "Embedded local server",
+                pencariPill, pencariTone, false, () -> openSettingsPage("pencarimovie")
+            ));
+        }
+        sourceItems.add(new SettingsHubRow(
+            "send", "Telegram",
+            tgSubtitle, tgPill, tgTone, false, () -> openSettingsPage("telegram")
+        ));
+        sections.add(new SettingsHubSection("Sources", sourceItems));
+
+        List<SettingsHubRow> playbackItems = new ArrayList<>();
+        playbackItems.add(new SettingsHubRow(
+            "play_circle", "Playback & Player",
+            (libraryStore.getInstantPlayEnabled() ? "Instant Play · " : "")
+                + streamSortDisplay(libraryStore.getStreamSort()) + " · " + libraryStore.getDoubleTapSeekSec() + "s",
+            "", "", false, () -> openSettingsPage("playback")
+        ));
+        playbackItems.add(new SettingsHubRow(
+            "captions", "Audio & Subtitles",
+            "Languages, text size, color & position",
+            languageLabel(libraryStore.getSubLang()), "", false, () -> openSettingsPage("languages")
+        ));
+        sections.add(new SettingsHubSection("Playback", playbackItems));
+
+        List<SettingsHubRow> accountItems = new ArrayList<>();
+        accountItems.add(new SettingsHubRow(
+            "user", "Account & Backup",
+            gSubtitle, gPill, gTone, false, () -> openSettingsPage("account")
+        ));
+        accountItems.add(new SettingsHubRow(
+            "sync", "Tracking",
+            "Trakt & SIMKL two-way sync",
+            trackerPill, trackerTone, false, () -> openSettingsPage("tracking")
+        ));
+        sections.add(new SettingsHubSection("Account & Tracking", accountItems));
+
+        List<SettingsHubRow> storageItems = new ArrayList<>();
+        storageItems.add(new SettingsHubRow(
+            "storage", "Data & Storage",
+            "Backup, restore & cache cleanup",
+            cachedStorageSummary, "", true, () -> openSettingsPage("data")
+        ));
+        storageItems.add(new SettingsHubRow(
+            "update", "About & Updates",
+            buildSub, updatePill, "accent", false, () -> openSettingsPage("updates")
+        ));
+        sections.add(new SettingsHubSection("Storage & Updates", storageItems));
+
+        // Quick Search Bar (filters in-place so typing never dismisses the keyboard)
+        final LinearLayout searchWrap = new LinearLayout(this);
+        searchWrap.setOrientation(LinearLayout.HORIZONTAL);
+        searchWrap.setGravity(Gravity.CENTER_VERTICAL);
+        searchWrap.setMinimumHeight(dp(40));
+        searchWrap.setPadding(dp(12), 0, dp(8), 0);
+        final int searchBg = darkMode ? Color.argb(143, 24, 24, 34) : Color.argb(12, 0, 0, 0);
+        final int searchBorderIdle = darkMode ? Color.argb(26, 255, 255, 255) : dividerColor;
+        final int searchBorderFocus = withAlpha(accentColor, 166);
+        searchWrap.setBackground(roundedBg(searchBg, 14, searchBorderIdle, 1));
+
+        ImageView searchIcon = new ImageView(this);
+        searchIcon.setImageDrawable(UiIcons.get("search", textSecondary));
+        LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+        siLp.setMargins(0, 0, dp(10), 0);
+        searchWrap.addView(searchIcon, siLp);
+
+        final EditText searchInput = new EditText(this);
+        searchInput.setHint("Search settings");
+        searchInput.setHintTextColor(withAlpha(textSecondary, 185));
+        searchInput.setTextColor(textPrimary);
+        searchInput.setTextSize(13f);
+        searchInput.setSingleLine(true);
+        searchInput.setBackground(null);
+        searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        searchInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        searchInput.setPadding(0, dp(9), 0, dp(9));
+        searchInput.setText(settingsSearchQuery);
+        searchInput.setSelection(searchInput.getText().length());
+        searchInput.setOnFocusChangeListener((v, hasFocus) ->
+            searchWrap.setBackground(roundedBg(searchBg, 14, hasFocus ? searchBorderFocus : searchBorderIdle, 1))
+        );
+        searchWrap.addView(searchInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final ImageView clearBtn = new ImageView(this);
+        clearBtn.setImageDrawable(UiIcons.get("close", textSecondary));
+        clearBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
+        clearBtn.setVisibility(settingsSearchQuery.trim().isEmpty() ? View.GONE : View.VISIBLE);
+        clearBtn.setContentDescription("Clear search");
+        HostUiBridge.applyBoundedRipple(clearBtn);
+        clearBtn.setOnClickListener(v -> searchInput.setText(""));
+        searchWrap.addView(clearBtn, new LinearLayout.LayoutParams(dp(26), dp(26)));
+
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        swLp.setMargins(0, dp(2), 0, dp(6));
+        bodyContainer.addView(searchWrap, swLp);
+
+        final LinearLayout sectionsContainer = new LinearLayout(this);
+        sectionsContainer.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.addView(sectionsContainer, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        final TextView[] storagePillRef = new TextView[1];
+        final Runnable rebuildSections = () -> {
+            sectionsContainer.removeAllViews();
+            storagePillRef[0] = null;
+            String q = settingsSearchQuery == null ? "" : settingsSearchQuery.trim().toLowerCase(java.util.Locale.US);
+            int totalShown = 0;
+            int renderedSecCount = 0;
+
+            for (SettingsHubSection sec : sections) {
+                List<SettingsHubRow> matched = new ArrayList<>();
+                for (SettingsHubRow it : sec.items) {
+                    if (q.isEmpty()
+                        || it.title.toLowerCase(java.util.Locale.US).contains(q)
+                        || it.subtitle.toLowerCase(java.util.Locale.US).contains(q)
+                        || (it.pillText != null && it.pillText.toLowerCase(java.util.Locale.US).contains(q))) {
+                        matched.add(it);
+                    }
+                }
+                if (matched.isEmpty()) continue;
+                totalShown += matched.size();
+
+                sectionsContainer.addView(settingsSectionLabel(sec.label, renderedSecCount == 0));
+                renderedSecCount++;
+
+                LinearLayout card = settingsHubCard();
+                for (int i = 0; i < matched.size(); i++) {
+                    if (i > 0) {
+                        View div = new View(this);
+                        div.setBackgroundColor(darkMode ? Color.argb(17, 255, 255, 255) : dividerColor);
+                        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))
+                        );
+                        dLp.setMargins(dp(56), 0, dp(12), 0);
+                        card.addView(div, dLp);
+                    }
+                    card.addView(settingsHubRowView(matched.get(i), storagePillRef));
+                }
+                sectionsContainer.addView(card);
+            }
+
+            if (totalShown == 0) {
+                LinearLayout emptyCard = settingsHubCard();
+                emptyCard.setPadding(dp(16), dp(22), dp(16), dp(22));
+                TextView emptyTv = label("No settings match \"" + settingsSearchQuery.trim() + "\".", 12, false, textSecondary);
+                emptyTv.setGravity(Gravity.CENTER);
+                emptyCard.addView(emptyTv);
+                LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                eLp.setMargins(0, dp(10), 0, 0);
+                sectionsContainer.addView(emptyCard, eLp);
+            }
+
+            TextView footer = label(
+                "TubeStream · " + app.tubestream.extension.update.AppUpdateChecker.currentBuildLabel(),
+                10, false, withAlpha(textSecondary, 184)
+            );
+            footer.setTypeface(Typeface.MONOSPACE);
+            footer.setGravity(Gravity.CENTER);
+            footer.setPadding(dp(8), dp(18), dp(8), dp(8));
+            sectionsContainer.addView(footer);
+            applyTypographyToTree(sectionsContainer);
+        };
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                settingsSearchQuery = s == null ? "" : s.toString();
+                clearBtn.setVisibility(settingsSearchQuery.trim().isEmpty() ? View.GONE : View.VISIBLE);
+                rebuildSections.run();
+            }
+        });
+
+        rebuildSections.run();
+
+        refreshCacheStatsAsync(() -> {
+            if ("settings".equals(activeTab) && settingsPage == null && storagePillRef[0] != null) {
+                storagePillRef[0].setText(cachedStorageSummary);
+            }
+        });
     }
 
     private void maybeRunSilentUpdateCheck() {
@@ -6293,40 +6612,59 @@ public final class StremioActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(64));
-        row.setPadding(dp(4), dp(11), dp(4), dp(11));
+        row.setMinimumHeight(dp(58));
+        row.setPadding(dp(6), dp(10), dp(6), dp(10));
         HostUiBridge.applyBoundedRipple(row);
 
         ImageView badge = new ImageView(this);
-        badge.setImageDrawable(UiIcons.get(iconName, onAccentContainerColor));
+        int iconFg = darkMode
+            ? Color.rgb(
+                (int) (Color.red(accentColor) * 0.72f + 255 * 0.28f),
+                (int) (Color.green(accentColor) * 0.72f + 255 * 0.28f),
+                (int) (Color.blue(accentColor) * 0.72f + 255 * 0.28f)
+            )
+            : accentColor;
+        badge.setImageDrawable(UiIcons.get(iconName, iconFg));
         badge.setPadding(dp(9), dp(9), dp(9), dp(9));
-        badge.setBackground(roundedBg(accentContainerColor, 12, 0, 0));
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(38), dp(38));
-        bLp.setMargins(0, 0, dp(14), 0);
+        badge.setBackground(roundedBg(
+            withAlpha(accentColor, darkMode ? 41 : 26),
+            11,
+            withAlpha(accentColor, darkMode ? 87 : 62),
+            1
+        ));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        bLp.setMargins(0, 0, dp(12), 0);
         row.addView(badge, bLp);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(label(title, 14, true, textPrimary));
-        TextView subTv = label(sub, 12, false, textSecondary);
+        TextView titleTv = label(title, 14, true, textPrimary);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(titleTv);
+        TextView subTv = label(sub, 11, false, textSecondary);
         subTv.setSingleLine(true);
         subTv.setEllipsize(TextUtils.TruncateAt.END);
         subTv.setPadding(0, dp(1), 0, 0);
         texts.addView(subTv);
-        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textLp.setMargins(0, 0, dp(8), 0);
+        row.addView(texts, textLp);
 
         TextView valTv = customValue != null ? customValue : (valueText != null ? label(valueText, 11, false, textSecondary) : null);
         if (valTv != null) {
             valTv.setFontFeatureSettings("tnum");
             valTv.setIncludeFontPadding(false);
             valTv.setSingleLine(true);
-            valTv.setPadding(dp(8), 0, dp(6), 0);
+            valTv.setEllipsize(TextUtils.TruncateAt.END);
+            valTv.setMaxWidth(dp(116));
+            valTv.setPadding(dp(6), 0, dp(6), 0);
             row.addView(valTv);
         }
 
         ImageView chev = new ImageView(this);
-        chev.setImageDrawable(UiIcons.get("chevron", textSecondary));
-        row.addView(chev, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        chev.setImageDrawable(UiIcons.get("chevron", withAlpha(textSecondary, 150)));
+        row.addView(chev, new LinearLayout.LayoutParams(dp(15), dp(15)));
 
         row.setOnClickListener(v -> onClick.run());
         return row;
