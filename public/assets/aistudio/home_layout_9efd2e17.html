@@ -1,0 +1,2711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Home &amp; Layout</title>
+<style>
+  :root {
+    --font-sans: "Google Sans", "Plus Jakarta Sans", "Segoe UI Variable Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+    /* Crimson Dark Theme (matching attached screenshots) */
+    --studio-bg: #08090b;
+    --background: #0d0e11;
+    --foreground: #f4f5f7;
+    --card: #16181d;
+    --card-elevated: #1e2128;
+    --primary: #f50a3f;
+    --primary-bright: #ff2d5c;
+    --primary-foreground: #ffffff;
+    --primary-rgb: 245, 10, 63;
+    --secondary: #262932;
+    --secondary-foreground: #d8dce4;
+    --muted: #1b1e24;
+    --muted-foreground: #9298a5;
+    --accent: #2a2e38;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--studio-bg);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 65% 45% at 22% 0%, rgba(245, 10, 63, 0.11), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 88% 100%, rgba(120, 20, 50, 0.09), transparent 65%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  button, input { font-family: inherit; }
+
+  .phone-shell {
+    width: 100%;
+    max-width: 400px;
+    border-radius: 44px;
+    padding: 10px;
+    background: linear-gradient(155deg, #2a2c32 0%, #141518 55%, #202227 100%);
+    box-shadow:
+      0 30px 70px -20px rgba(0, 0, 0, 0.85),
+      0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+  }
+
+  .phone-frame {
+    position: relative;
+    width: 100%;
+    height: 820px;
+    border-radius: 35px;
+    overflow: hidden;
+    background: var(--background);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-camera {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 10px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #050507;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    z-index: 10;
+  }
+
+  .android-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 22px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    opacity: 0.9;
+    flex-shrink: 0;
+  }
+
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* App Bar */
+  .app-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px 10px;
+    flex-shrink: 0;
+  }
+
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 0;
+    background: transparent;
+    color: var(--foreground);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .icon-btn:hover { background: var(--accent); }
+  .icon-btn:active { transform: scale(0.92); }
+
+  .app-title {
+    font-size: 18.5px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    margin: 0;
+  }
+
+  .topbar-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--font-mono);
+  }
+
+  /* 3 Focused Tabs */
+  .phone-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    margin: 0 14px 12px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .phone-tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 8px 6px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.2s var(--motion-ease);
+    white-space: nowrap;
+  }
+  .phone-tab:hover { color: var(--foreground); }
+  .phone-tab.active {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: 0 2px 10px rgba(var(--primary-rgb), 0.36);
+  }
+
+  /* Scroll Area */
+  .phone-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 14px 20px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent) transparent;
+  }
+  .phone-scroll::-webkit-scrollbar { width: 4px; }
+  .phone-scroll::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 99px; }
+
+  .tab-panel {
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    animation: panelIn 0.22s var(--motion-ease);
+  }
+  .tab-panel.active { display: flex; }
+
+  @keyframes panelIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Control Cards */
+  .ctrl-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .ctrl-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .ctrl-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  .ctrl-helper-pill {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--primary-bright);
+    background: rgba(var(--primary-rgb), 0.14);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .ctrl-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .ctrl-sub {
+    font-size: 11px;
+    line-height: 1.38;
+    color: var(--muted-foreground);
+    margin: 2px 0 0;
+  }
+
+  .divider {
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* Unified Live Hero Preview (Faithful to actual app layouts) */
+  .hero-stage {
+    position: relative;
+    min-height: 222px;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: #0c0e11;
+    transition: all 0.25s var(--motion-ease);
+  }
+
+  /* Shared action buttons matching real app */
+  .hp-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+  }
+  .hp-btn-watch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #0d0e11;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .hp-btn-save {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 600;
+    backdrop-filter: blur(6px);
+  }
+  .hp-btn-info {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .hp-dots {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .hp-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.35);
+    transition: all 0.2s ease;
+  }
+  .hp-dot.pill-active {
+    width: 13px;
+    background: #ffffff;
+  }
+  .hp-dot.ring-active {
+    width: 11px;
+    height: 11px;
+    background: transparent;
+    border: 1.8px solid rgba(255, 255, 255, 0.32);
+    border-top-color: #ffffff;
+    border-right-color: #ffffff;
+    display: grid;
+    place-items: center;
+  }
+  .hp-dot.ring-active::after {
+    content: "";
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .hp-meta-pill {
+    font-size: 8.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 2px 7px;
+    border-radius: 999px;
+    backdrop-filter: blur(4px);
+  }
+
+  .hp-badge-feat {
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #fff;
+  }
+  .hp-badge-feat.pill {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(6px);
+  }
+
+  /* LAYOUT 1: Centered Peek */
+  .layout-peek {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0 12px;
+    background: radial-gradient(ellipse 90% 55% at 50% 22%, var(--hero-glow, rgba(160, 100, 110, 0.25)), #0d0f13 78%);
+    min-height: 222px;
+  }
+  .peek-track {
+    position: relative;
+    width: 100%;
+    height: 112px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .peek-side {
+    width: 34px;
+    height: 92px;
+    border-radius: 10px;
+    flex-shrink: 0;
+    background: linear-gradient(160deg, #324a5e, #1a2128);
+    opacity: 0.55;
+  }
+  .peek-side.left { transform: translateX(-14px); }
+  .peek-side.right { transform: translateX(14px); }
+  .peek-center {
+    position: relative;
+    width: 214px;
+    height: 112px;
+    border-radius: 14px;
+    flex-shrink: 0;
+    background:
+      linear-gradient(180deg, rgba(0,0,0,0.34) 0%, transparent 45%, rgba(0,0,0,0.28) 100%),
+      radial-gradient(circle at 68% 36%, var(--hero-c1, #d61543), var(--hero-c2, #26141a) 72%);
+    box-shadow: 0 10px 24px rgba(0,0,0,0.45);
+    padding: 8px 10px;
+    display: flex;
+    align-items: flex-start;
+  }
+  .peek-info {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 5px;
+    padding: 10px 16px 0;
+    width: 100%;
+  }
+  .hp-title-logo {
+    font-size: 13.5px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #fff;
+    line-height: 1.08;
+  }
+  .hp-meta-text {
+    font-size: 9px;
+    color: rgba(255, 255, 255, 0.72);
+    font-weight: 500;
+  }
+  .hp-desc-line {
+    font-size: 9px;
+    line-height: 1.3;
+    color: rgba(255, 255, 255, 0.72);
+    max-width: 96%;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* LAYOUT 2 & 3: Portrait Fade & Portrait Rounded */
+  .layout-portrait {
+    position: relative;
+    min-height: 222px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 12px 13px 13px;
+    background:
+      linear-gradient(180deg, rgba(12,13,16,0.08) 0%, rgba(12,13,16,0.68) 60%, rgba(12,13,16,0.96) 100%),
+      radial-gradient(circle at 52% 28%, var(--hero-c1, #d61543), var(--hero-c2, #22141a) 72%);
+  }
+  .layout-portrait.rounded {
+    margin: 0 0 12px;
+    min-height: 210px;
+    border-radius: 0 0 22px 22px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  }
+  .portrait-feat-top {
+    position: absolute;
+    top: 10px;
+    right: 11px;
+  }
+  .portrait-body {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .portrait-pills {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .portrait-bottom-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    margin-top: 1px;
+  }
+  .portrait-bottom-row .hp-desc-line {
+    text-align: left;
+    -webkit-line-clamp: 2;
+    flex: 1;
+  }
+
+  /* LAYOUT 4: Fanned Deck (5-card fan + centered metadata) */
+  .layout-fan {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 12px 12px;
+    background: radial-gradient(ellipse 85% 55% at 50% 24%, var(--hero-glow, rgba(180, 90, 80, 0.24)), #0c0e11 78%);
+    min-height: 222px;
+  }
+  .fan-stack {
+    position: relative;
+    width: 240px;
+    height: 112px;
+    margin-bottom: 6px;
+  }
+  .fan-card {
+    position: absolute;
+    left: 50%;
+    top: 8px;
+    width: 68px;
+    height: 98px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    transform-origin: center bottom;
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+  }
+  .fan-l2 { background: linear-gradient(155deg, #5d4638, #1f1713); transform: translateX(-114px) translateY(10px) rotate(-18deg) scale(0.84); opacity: 0.55; z-index: 1; }
+  .fan-l1 { background: linear-gradient(155deg, #2b4a42, #121c19); transform: translateX(-78px) translateY(4px) rotate(-10deg) scale(0.92); opacity: 0.8; z-index: 2; }
+  .fan-c  {
+    background: linear-gradient(160deg, var(--hero-c1, #d61543), var(--hero-c2, #26141a));
+    width: 78px; height: 108px; top: 0;
+    transform: translateX(-50%);
+    z-index: 5;
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+  .fan-r1 { background: linear-gradient(155deg, #3b4448, #14181a); transform: translateX(10px) translateY(4px) rotate(10deg) scale(0.92); opacity: 0.8; z-index: 2; }
+  .fan-r2 { background: linear-gradient(155deg, #6e593e, #1f1912); transform: translateX(46px) translateY(10px) rotate(18deg) scale(0.84); opacity: 0.55; z-index: 1; }
+
+  .style-pills {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+
+  .style-pill {
+    border: 1px solid var(--border);
+    background: var(--muted);
+    color: var(--secondary-foreground);
+    border-radius: 11px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.16s var(--motion-ease);
+  }
+  .style-pill:hover { border-color: var(--border-strong); color: var(--foreground); }
+  .style-pill.active {
+    background: var(--primary);
+    border-color: var(--primary-bright);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(var(--primary-rgb), 0.34);
+  }
+
+  /* Segmented Control */
+  .seg-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .seg-group {
+    display: grid;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .seg-group.cols-2 { grid-template-columns: repeat(2, 1fr); }
+  .seg-group.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .seg-group.cols-4 { grid-template-columns: repeat(4, 1fr); }
+
+  .seg-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 6px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.18s var(--motion-ease);
+  }
+  .seg-btn:hover { color: var(--foreground); }
+  .seg-btn.active {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: 0 2px 8px rgba(var(--primary-rgb), 0.35);
+  }
+
+  /* Switch */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .toggle-copy { flex: 1; min-width: 0; }
+
+  .switch {
+    position: relative;
+    width: 44px;
+    height: 25px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background 0.2s var(--motion-ease), border-color 0.2s ease;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: #c7ccd6;
+    transition: transform 0.22s var(--motion-ease), background 0.2s ease;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  .switch[aria-checked="true"] {
+    background: var(--primary);
+    border-color: var(--primary-bright);
+  }
+  .switch[aria-checked="true"]::after {
+    transform: translateX(19px);
+    background: #fff;
+  }
+
+  /* Poster Card Style & Depth Effect (Planned Feature Tab) */
+  .planned-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 11px;
+    border-radius: 11px;
+    background: rgba(var(--primary-rgb), 0.1);
+    border: 1px dashed rgba(var(--primary-rgb), 0.42);
+    font-size: 10.5px;
+    color: var(--secondary-foreground);
+  }
+  .planned-tag {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--primary-bright);
+    background: rgba(var(--primary-rgb), 0.2);
+    padding: 2px 6px;
+    border-radius: 5px;
+    flex-shrink: 0;
+  }
+
+  /* Sticky pinned preview on Cards tab so it stays visible while scrolling */
+  .sticky-card-preview-wrap {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    background: rgba(13, 14, 17, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    margin: 0 -14px 4px;
+    padding: 4px 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sticky-preview-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .preview-pin-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--primary-bright);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .preview-pin-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--primary-bright);
+  }
+  .sticky-card-preview-wrap.collapsed .card-preview-row,
+  .sticky-card-preview-wrap.collapsed .hero-stage {
+    display: none;
+  }
+
+  .card-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px;
+  }
+
+  .card-preview-stage {
+    width: 118px;
+    height: 120px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    gap: 5px;
+  }
+
+  .preview-poster-box {
+    position: relative;
+    background: linear-gradient(155deg, #2b2e38 0%, #14161b 100%);
+    overflow: hidden;
+    transition: all 0.24s var(--motion-ease);
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-start;
+    padding: 6px;
+  }
+
+  .preview-poster-box.has-depth::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255,255,255, var(--sheen-alpha, 0.18)) 0%, transparent 45%);
+  }
+
+  .preview-poster-box.backdrop-mode {
+    background:
+      linear-gradient(180deg, transparent 35%, rgba(0,0,0,0.75) 100%),
+      radial-gradient(circle at 65% 32%, rgba(245,10,63,0.55), #1c131a 70%);
+  }
+
+  .preview-poster-logo {
+    position: relative;
+    z-index: 2;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: #fff;
+    text-transform: uppercase;
+  }
+
+  .in-lib-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 3;
+    font-size: 7.5px;
+    font-weight: 700;
+    padding: 2px 5px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  }
+
+  .preview-poster-label {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--foreground);
+    max-width: 112px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .preview-metrics {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .metric-line {
+    color: var(--foreground);
+    font-weight: 600;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .metric-line.muted { color: var(--muted-foreground); font-weight: 500; }
+
+  .pill-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .opt-chip {
+    border: 1px solid var(--border);
+    background: var(--muted);
+    color: var(--secondary-foreground);
+    border-radius: 10px;
+    padding: 7px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.16s var(--motion-ease);
+  }
+  .opt-chip:hover { border-color: var(--border-strong); color: var(--foreground); }
+  .opt-chip.active {
+    background: rgba(var(--primary-rgb), 0.16);
+    border-color: var(--primary);
+    color: var(--primary-bright);
+  }
+
+  .nested-dep {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: opacity 0.2s ease;
+  }
+  .nested-dep.disabled {
+    opacity: 0.38;
+    pointer-events: none;
+  }
+
+  .url-input {
+    width: 100%;
+    border: 1px solid var(--border-strong);
+    background: var(--muted);
+    color: var(--foreground);
+    border-radius: 11px;
+    padding: 9px 11px;
+    font-size: 11.5px;
+    font-family: var(--font-mono);
+    outline: none;
+    line-height: 1.4;
+    resize: none;
+  }
+  .url-input:focus { border-color: var(--primary); }
+
+  .inline-reset-btn {
+    border: 0;
+    background: transparent;
+    color: var(--primary-bright);
+    font-size: 11px;
+    font-weight: 650;
+    cursor: pointer;
+    padding: 0;
+  }
+  .inline-reset-btn:hover { text-decoration: underline; }
+
+  /* Rows Manager */
+  .search-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .search-input-wrap svg {
+    position: absolute;
+    left: 11px;
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--foreground);
+    border-radius: 12px;
+    padding: 9px 12px 9px 34px;
+    font-size: 12.5px;
+    outline: none;
+    transition: border-color 0.16s ease;
+  }
+  .search-input:focus { border-color: var(--primary); }
+
+  .rows-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 2px 0;
+  }
+
+  .rows-count {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--foreground);
+  }
+  .rows-count span {
+    color: var(--muted-foreground);
+    font-weight: 500;
+  }
+
+  .bulk-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .text-act-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 0;
+  }
+  .text-act-btn:hover { color: var(--foreground); }
+  .text-act-btn.accent { color: var(--primary-bright); }
+
+  /* By Add-on Accordion Cards (matching Screenshot_20270101_221418.jpg) */
+  .addon-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    transition: border-color 0.16s ease;
+  }
+  .addon-card.expanded { border-color: var(--border-strong); }
+
+  .addon-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 13px;
+  }
+
+  .addon-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .addon-chevron {
+    color: var(--muted-foreground);
+    font-size: 14px;
+    width: 14px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    transition: transform 0.2s var(--motion-ease);
+  }
+  .addon-card.expanded .addon-chevron { transform: rotate(90deg); color: var(--foreground); }
+
+  .addon-meta { flex: 1; min-width: 0; }
+  .addon-title {
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .addon-counts {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin-top: 2px;
+  }
+
+  .dual-switches {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .labeled-switch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .labeled-switch span {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    letter-spacing: 0.01em;
+  }
+
+  .addon-children {
+    display: none;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.18);
+  }
+  .addon-card.expanded .addon-children { display: flex; }
+
+  .addon-child-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 13px 9px 32px;
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+  }
+  .addon-child-row:first-child { border-top: 0; }
+  .addon-child-title {
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--secondary-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+    min-width: 0;
+  }
+  .switch.sm {
+    width: 36px;
+    height: 21px;
+  }
+  .switch.sm::after {
+    width: 15px;
+    height: 15px;
+  }
+  .switch.sm[aria-checked="true"]::after {
+    transform: translateX(15px);
+  }
+
+  .addon-group-header {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    padding: 8px 4px 2px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .rows-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .row-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    padding: 9px 10px;
+    transition: border-color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+  }
+  .row-item.dragging {
+    opacity: 0.5;
+    border-color: var(--primary);
+    transform: scale(0.985);
+  }
+  .row-item.drag-over {
+    border-color: var(--primary-bright);
+    box-shadow: 0 -2px 0 0 var(--primary);
+  }
+  .row-item.selected {
+    border-color: var(--primary);
+    background: rgba(var(--primary-rgb), 0.1);
+  }
+  .row-item.row-off .row-title { opacity: 0.58; }
+
+  .drag-handle {
+    color: var(--muted-foreground);
+    cursor: grab;
+    display: grid;
+    place-items: center;
+    padding: 2px;
+    flex-shrink: 0;
+  }
+  .drag-handle:active { cursor: grabbing; }
+
+  .pos-badge {
+    min-width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    background: var(--muted);
+    color: var(--foreground);
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0 5px;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .pos-badge:hover {
+    border-color: var(--primary);
+    background: rgba(var(--primary-rgb), 0.16);
+  }
+
+  .select-check {
+    width: 19px;
+    height: 19px;
+    border-radius: 6px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--muted);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    font-size: 11px;
+  }
+  .select-check.checked {
+    background: var(--primary);
+    border-color: var(--primary-bright);
+  }
+
+  .row-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .row-title {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-sub {
+    font-size: 10.5px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+
+  .row-del {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .row-del:hover {
+    background: rgba(245, 10, 63, 0.18);
+    color: var(--primary-bright);
+  }
+
+  /* Sticky Footer inside Rows tab */
+  .rows-footer-bar {
+    display: none;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 14px 12px;
+    background: rgba(13, 14, 17, 0.94);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .rows-footer-bar.show { display: flex; }
+
+  .btn-primary {
+    flex: 1;
+    border: 0;
+    background: var(--primary);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 650;
+    padding: 9px 12px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .btn-primary:hover { background: var(--primary-bright); }
+
+  .btn-secondary {
+    border: 1px solid var(--border-strong);
+    background: var(--card);
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 9px 11px;
+    border-radius: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease;
+  }
+  .btn-secondary:hover { background: var(--card-elevated); }
+
+  /* Select Mode Bar */
+  .select-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: rgba(var(--primary-rgb), 0.14);
+    border: 1px solid rgba(var(--primary-rgb), 0.35);
+    border-radius: 12px;
+    padding: 8px 11px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .select-bar.show { display: flex; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(0, 0, 0, 0.66);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .modal-backdrop.show { display: flex; }
+
+  .modal-box {
+    width: 100%;
+    background: var(--card-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 22px;
+    padding: 18px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .modal-box h4 { margin: 0; font-size: 15.5px; font-weight: 650; }
+  .modal-box p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted-foreground); }
+
+  .num-input {
+    width: 100%;
+    border: 1px solid var(--border-strong);
+    background: var(--muted);
+    color: var(--foreground);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 14px;
+    font-family: var(--font-mono);
+    outline: none;
+  }
+  .num-input:focus { border-color: var(--primary); }
+
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .btn-ghost {
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .btn-danger {
+    border: 0;
+    background: var(--primary);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 650;
+    padding: 7px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  /* Toast */
+  .phone-toast {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 66px;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #1d2027;
+    color: #f4f5f7;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    padding: 10px 14px;
+    border-radius: 14px;
+    font-size: 12px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    transform: translateY(130px);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.24s var(--motion-ease);
+  }
+  .phone-toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+
+  .toast-undo {
+    border: 0;
+    background: rgba(var(--primary-rgb), 0.22);
+    color: #ff6b8d;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  @media (max-width: 460px) {
+    body { padding: 0; align-items: stretch; }
+    .phone-shell {
+      max-width: 100%;
+      border-radius: 0;
+      padding: 0;
+      background: none;
+      box-shadow: none;
+    }
+    .phone-frame { height: 100dvh; border-radius: 0; }
+    .status-camera { display: none; }
+  }
+</style>
+</head>
+<body>
+<!--
+=============================================================================
+DEVELOPER IMPLEMENTATION GUIDE — "Home & Layout" Settings Screen
+=============================================================================
+Design Goals:
+  - Replace the single long scrolling screen with 4 focused tabs:
+      1. Hero     (Sticky unified Hero Preview + 4 layout styles + toggles)
+      2. Catalog  (Shelf density, Hide watched, Collections view, Library sort)
+      3. Cards    (PLANNED NEW FEATURE — Sticky Card Preview, Poster Card Style,
+                   Custom Poster Source URL template, Card Depth Effect)
+      4. Rows     ("All rows" drag/search manager & "By add-on" dual Home/Catalog
+                   accordion controls + sticky action footer)
+  - Keep previews PINNED (sticky) only for the preview stage itself — NEVER pin
+    selector buttons or option rows underneath so users keep maximum scroll room.
+  - Theme: Dark AMOLED-friendly charcoal (#0d0e11 / #16181d) with app accent
+    crimson (#f50a3f). All colors should bind dynamically to the user's selected
+    theme tokens from the Appearance screen.
+  - State & Persistence: Persist every toggle/choice via DataStore /
+    SharedPreferences. Support Undo snackbar on destructive actions (row delete,
+    Hide all, Reset row order).
+=============================================================================
+-->
+
+<div class="phone-shell">
+  <div class="phone-frame">
+    <div class="status-camera"></div>
+
+    <div class="android-status">
+      <span>10:03</span>
+      <div class="status-icons"><span>5G</span><span>16%</span></div>
+    </div>
+
+    <div class="app-topbar">
+      <div class="topbar-left">
+        <button class="icon-btn" aria-label="Back">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h1 class="app-title">Home &amp; Layout</h1>
+      </div>
+      <span class="topbar-pill" id="activeCountPill">14/15 ON</span>
+    </div>
+
+    <!-- 3 Focused Tabs -->
+    <div class="phone-tabs" role="tablist" aria-label="Home & Layout sections">
+      <button class="phone-tab active" data-tab="hero" role="tab" aria-selected="true">Hero</button>
+      <button class="phone-tab" data-tab="catalog" role="tab" aria-selected="false">Catalog</button>
+      <button class="phone-tab" data-tab="cards" role="tab" aria-selected="false">Cards</button>
+      <button class="phone-tab" data-tab="rows" role="tab" aria-selected="false">Rows</button>
+    </div>
+
+    <div class="phone-scroll" id="phoneScroll">
+
+      <!--
+      =========================================================================
+      DEV NOTE: TAB 1 — HERO
+      - ONLY the unified preview stage below is sticky-pinned so users can see
+        every button/dot/description toggle update live while scrolling.
+      - The 4 style selector pills MUST scroll normally below the preview.
+      - Real layout specs matching app screenshots:
+          * Centered Peek: landscape center card + top-left "FEATURED" label +
+            left/right peeking edge cards; centered logo/meta/desc/buttons/dots.
+          * Portrait Fade: edge-to-edge portrait fading into background +
+            top-right "Featured" pill; left-aligned logo, 3 pills (year/type/genre),
+            buttons, bottom-left 2-line desc + bottom-right pill dots.
+          * Portrait Rounded: same as Portrait Fade, PLUS rounded bottom corners
+            (22dp) and circular countdown-ring indicator dot on the right.
+          * Fanned Deck: 5-card tilted poster stack (2 left, 1 center, 2 right);
+            centered year above title, 2 pills (genre/duration), buttons, dots.
+      - Auto-rotate cycles slides every ~2.8s when enabled (pause on user touch).
+      =========================================================================
+      -->
+      <div class="tab-panel active" id="panel-hero" role="tabpanel">
+        <!-- Sticky pinned Hero Preview ONLY (4 style pills live in the scrolling card below) -->
+        <div class="sticky-card-preview-wrap" id="stickyHeroPreviewWrap">
+          <div class="sticky-preview-bar">
+            <span class="preview-pin-label"><span class="preview-pin-dot"></span>Live Hero Preview</span>
+            <button class="inline-reset-btn" id="toggleStickyHeroBtn" type="button">Hide</button>
+          </div>
+          <div class="hero-stage" id="heroStage"></div>
+        </div>
+        <div class="ctrl-card">
+          <div class="ctrl-card-head">
+            <span class="ctrl-section-label">Hero Style</span>
+            <span class="ctrl-helper-pill" id="heroStylePill">Centered Peek</span>
+          </div>
+
+          <div class="style-pills" id="heroStyleGrid">
+            <button class="style-pill active" data-style="Centered Peek" type="button">Centered Peek</button>
+            <button class="style-pill" data-style="Portrait Fade" type="button">Portrait Fade</button>
+            <button class="style-pill" data-style="Portrait Rounded" type="button">Portrait Rounded</button>
+            <button class="style-pill" data-style="Fanned Deck" type="button">Fanned Deck</button>
+          </div>
+          <p class="ctrl-sub" id="heroStyleDesc" style="margin:0;">Horizontal peek cards with ambient wash and center focus.</p>
+        </div>
+
+        <!--
+        DEV NOTE: Hero Action Buttons
+          - watchBtn (Boolean, default true): Primary white pill button ("Watch").
+          - saveBtn (Boolean, default true): Toggle Add/Remove from library ("+ Save").
+          - infoBtn (Boolean, default true): Outlined circular "i" button opening details.
+          Hiding all three collapses the action row cleanly without leaving blank height.
+        -->
+        <div class="ctrl-card">
+          <div class="ctrl-card-head">
+            <span class="ctrl-section-label">Hero Action Buttons</span>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Watch button</div>
+              <p class="ctrl-sub">Primary play action in hero</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="watchBtn"></button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Save button</div>
+              <p class="ctrl-sub">Add or remove from library in hero</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="saveBtn"></button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Info button</div>
+              <p class="ctrl-sub">Open full title details from hero</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="infoBtn"></button>
+          </div>
+        </div>
+
+        <!--
+        DEV NOTE: Hero Display & Carousel
+          - heroDesc (Boolean, default false): Short synopsis text (1 line centered,
+            2 lines left-aligned in Portrait layouts).
+          - slideDots (Boolean, default true): Carousel pagination indicators (active
+            dot becomes a pill, or a circular countdown ring in Portrait Rounded).
+          - autoRotate (Boolean, default true): Automatically advances carousel slides.
+        -->
+        <div class="ctrl-card">
+          <div class="ctrl-card-head">
+            <span class="ctrl-section-label">Hero Display &amp; Carousel</span>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Description</div>
+              <p class="ctrl-sub">Short synopsis text inside hero</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" data-toggle="heroDesc"></button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Slide dots</div>
+              <p class="ctrl-sub">Carousel slide indicators in hero</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="slideDots"></button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Auto-rotate hero</div>
+              <p class="ctrl-sub">Cycle featured titles automatically on Home</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="autoRotate"></button>
+          </div>
+        </div>
+      </div>
+
+      <!--
+      =========================================================================
+      DEV NOTE: TAB 2 — CATALOG
+      Persist keys:
+        - shelfRowsPerCatalog: Int 1..4 (default: 1) — horizontal rows per catalog.
+        - hideWatchedTitles: Boolean (default: false) — filters completed items on Home.
+        - insideCollectionsView: "Auto"|"Tabs"|"Rows" (default: "Auto").
+          "Auto" respects the saved layout preference inside each collection.
+        - defaultLibrarySort: "Recent"|"A–Z"|"Year" (default: "Recent").
+      =========================================================================
+      -->
+      <div class="tab-panel" id="panel-catalog" role="tabpanel">
+        <div class="ctrl-card">
+          <div class="ctrl-card-head">
+            <span class="ctrl-section-label">Home Shelf Grid</span>
+          </div>
+
+          <div class="seg-block">
+            <span class="ctrl-title">Shelf rows per catalog</span>
+            <p class="ctrl-sub" style="margin-top:0;">Choose how many horizontal rows each catalog shows.</p>
+            <div class="seg-group cols-4" data-group="shelfRows">
+              <button class="seg-btn active" data-val="1">1</button>
+              <button class="seg-btn" data-val="2">2</button>
+              <button class="seg-btn" data-val="3">3</button>
+              <button class="seg-btn" data-val="4">4</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Hide watched titles</div>
+              <p class="ctrl-sub">Skip completed items on Home</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" data-toggle="hideWatched"></button>
+          </div>
+        </div>
+
+        <div class="ctrl-card">
+          <div class="ctrl-card-head">
+            <span class="ctrl-section-label">Collections &amp; Library</span>
+          </div>
+
+          <div class="seg-block">
+            <span class="ctrl-title">Inside collections</span>
+            <div class="seg-group cols-3" data-group="insideCollections">
+              <button class="seg-btn active" data-val="Auto">Auto</button>
+              <button class="seg-btn" data-val="Tabs">Tabs</button>
+              <button class="seg-btn" data-val="Rows">Rows</button>
+            </div>
+            <p class="ctrl-sub">Auto uses the view saved in each collection.</p>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="seg-block">
+            <span class="ctrl-title">Default library sort</span>
+            <div class="seg-group cols-3" data-group="librarySort">
+              <button class="seg-btn active" data-val="Recent">Recent</button>
+              <button class="seg-btn" data-val="A–Z">A–Z</button>
+              <button class="seg-btn" data-val="Year">Year</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!--
+      =========================================================================
+      DEV NOTE [PLANNED FEATURE — NOT YET IMPLEMENTED IN APP]: "Cards" Tab
+      Source design: Poster Card Style settings screen (1000050329.jpg)
+      Includes 3 feature groups:
+        1. Poster Card Style (width presets, corner radius, orientation, labels, badge)
+        2. Custom Poster Source (external URL template with placeholders)
+        3. Card Depth Effect (lit top edge glow, sheen, coverage, per-surface targets)
+      All controls below are wired for live UI preview in this prototype.
+      =========================================================================
+      -->
+      <div class="tab-panel" id="panel-cards" role="tabpanel">
+        <!-- Sticky Live Preview: stays pinned while scrolling Width, Radius, URL Source & Depth Effect -->
+        <div class="sticky-card-preview-wrap" id="stickyCardPreviewWrap">
+          <div class="sticky-preview-bar">
+            <span class="preview-pin-label"><span class="preview-pin-dot"></span>Live Card Preview</span>
+            <button class="inline-reset-btn" id="toggleStickyPreviewBtn" type="button">Hide</button>
+          </div>
+          <div class="card-preview-row">
+            <div class="card-preview-stage">
+              <div class="preview-poster-box has-depth" id="previewPosterBox">
+                <span class="in-lib-badge" id="previewInLibBadge">In library</span>
+                <span class="preview-poster-logo" id="previewPosterLogo" style="display:none;">SOLSTICE</span>
+              </div>
+              <span class="preview-poster-label" id="previewPosterLabel" style="display:none;">Solstice Drift</span>
+            </div>
+            <div class="preview-metrics">
+              <div class="metric-line" id="metricWidth">Width: 104dp</div>
+              <div class="metric-line" id="metricRadius">Corner radius: 16dp</div>
+              <div class="metric-line muted" id="metricHeight">Height: 156dp</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="planned-banner">
+          <span>New settings spec with inline dev notes</span>
+          <span class="planned-tag">Planned</span>
+        </div>
+
+        <!--
+        DEV SECTION 1: POSTER CARD STYLE
+        Persist keys (DataStore / SharedPreferences):
+          - posterWidthPreset: "Compact"|"Dense"|"Standard"|"Balanced"|"Comfort"|"Large" (default: "Compact")
+          - posterCornerPreset: "Sharp"|"Subtle"|"Classic"|"Rounded"|"Pill" (default: "Pill")
+          - landscapePosters: Boolean (default: false) -> switches aspect ratio from 2:3 to 16:9
+          - hidePosterLabels: Boolean (default: true)
+          - alwaysBackdropForLandscape: Boolean (default: false; only active when landscapePosters == true)
+          - showInLibraryBadge: Boolean (default: true)
+        Width -> Height mapping (2:3 portrait):
+          Compact 104x156dp, Dense 114x171dp, Standard 124x186dp,
+          Balanced 136x204dp, Comfort 148x222dp, Large 162x243dp.
+        Corner Radius mapping:
+          Sharp 0dp, Subtle 6dp, Classic 10dp, Rounded 14dp, Pill 16dp.
+        -->
+        <div class="ctrl-card">
+          <div class="ctrl-card-head">
+            <span class="ctrl-section-label">Poster Card Style</span>
+            <button class="inline-reset-btn" id="resetCardStyleBtn" type="button">Reset to Default</button>
+          </div>
+          <p class="ctrl-sub" style="margin:-6px 0 0;">Tune card width and corner radius.</p>
+
+
+
+          <div class="seg-block">
+            <span class="ctrl-title" id="widthHeading">Width (Compact)</span>
+            <div class="pill-grid-3" id="cardWidthGrid">
+              <button class="opt-chip active" data-width="Compact" type="button">Compact</button>
+              <button class="opt-chip" data-width="Dense" type="button">Dense</button>
+              <button class="opt-chip" data-width="Standard" type="button">Standard</button>
+              <button class="opt-chip" data-width="Balanced" type="button">Balanced</button>
+              <button class="opt-chip" data-width="Comfort" type="button">Comfort</button>
+              <button class="opt-chip" data-width="Large" type="button">Large</button>
+            </div>
+          </div>
+
+          <div class="seg-block">
+            <span class="ctrl-title" id="radiusHeading">Corner Radius (Pill)</span>
+            <div class="pill-grid-3" id="cardRadiusGrid">
+              <button class="opt-chip" data-radius="Sharp" type="button">Sharp</button>
+              <button class="opt-chip" data-radius="Subtle" type="button">Subtle</button>
+              <button class="opt-chip" data-radius="Classic" type="button">Classic</button>
+              <button class="opt-chip" data-radius="Rounded" type="button">Rounded</button>
+              <button class="opt-chip active" data-radius="Pill" type="button">Pill</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Landscape Posters</div>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" data-toggle="landscapePosters"></button>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Hide labels</div>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="hidePosterLabels"></button>
+          </div>
+
+          <!-- DEV NOTE: Disable/dim this row when landscapePosters is false -->
+          <div class="toggle-row" id="backdropLogoRow">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Always backdrop with logo for landscape posters</div>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" data-toggle="alwaysBackdropLogo"></button>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Show &ldquo;In library&rdquo; badge</div>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="showInLibraryBadge"></button>
+          </div>
+        </div>
+
+        <!--
+        DEV SECTION 2: CUSTOM POSTER SOURCE
+        Persist key: customPosterUrlTemplate: String (default: "")
+        Implementation notes:
+          - Supported template placeholders: {id}, {id_type} (e.g. "imdb"|"tmdb"), {type} (e.g. "movie"|"series").
+          - Validate that input is empty (clears override) or starts with http:// / https://.
+          - Fallback rule: If any placeholder has no value for a title, or image load fails (4xx/5xx/timeout),
+            automatically fall back to the original catalog poster URL.
+        -->
+        <div class="ctrl-card">
+          <div class="ctrl-card-head">
+            <span class="ctrl-section-label">Custom Poster Source</span>
+          </div>
+          <p class="ctrl-sub" style="margin:-6px 0 0;">Provide a poster URL pattern from an external service. If a placeholder has no value for a given title, the original poster is used instead.</p>
+          <textarea id="customPosterUrlInput" class="url-input" rows="2" placeholder="https://example.com/poster?id={id}&amp;id_type={id_type}&amp;type={type}"></textarea>
+          <div style="display:flex;justify-content:flex-start;">
+            <button class="btn-primary" id="savePosterUrlBtn" type="button" style="flex:0 0 auto;padding:8px 20px;">Save</button>
+          </div>
+        </div>
+
+        <!--
+        DEV SECTION 3: CARD DEPTH EFFECT
+        Persist keys:
+          - depthEnabled: Boolean (default: true)
+          - depthEdgeGlow: "Subtle"|"Balanced"|"Bold" (default: "Subtle")
+          - depthTopSheen: "Off"|"Soft"|"Bright" (default: "Soft")
+          - depthEdgeCoverage: "Top only"|"Half"|"Full outline" (default: "Half")
+          - depthApplyPosters: Boolean (default: true)
+          - depthApplyContinueWatching: Boolean (default: true)
+          - depthApplyEpisodes: Boolean (default: true)
+          - depthApplyCast: Boolean (default: true)
+          - depthApplyTrailers: Boolean (default: true)
+        Implementation notes:
+          - Draw a subtle lit top border/outline (alpha scaled by Edge glow) and vertical linear gradient
+            sheen overlay (alpha scaled by Top sheen) on top of rounded card image containers.
+          - Disable all nested controls when depthEnabled == false.
+        -->
+        <div class="ctrl-card">
+          <div class="ctrl-card-head">
+            <span class="ctrl-section-label">Card Depth Effect</span>
+            <button class="inline-reset-btn" id="resetDepthBtn" type="button">Reset to Default</button>
+          </div>
+          <p class="ctrl-sub" style="margin:-6px 0 0;">Adds a lit top edge and a soft sheen to image cards for a subtle sense of depth.</p>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="ctrl-title">Enable depth effect</div>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="depthEnabled"></button>
+          </div>
+
+          <div class="nested-dep" id="depthNestedControls">
+            <div class="seg-block">
+              <span class="ctrl-title" id="edgeGlowHeading">Edge glow (Subtle)</span>
+              <div class="pill-grid-3" data-chip-group="depthEdgeGlow">
+                <button class="opt-chip active" data-val="Subtle" type="button">Subtle</button>
+                <button class="opt-chip" data-val="Balanced" type="button">Balanced</button>
+                <button class="opt-chip" data-val="Bold" type="button">Bold</button>
+              </div>
+            </div>
+
+            <div class="seg-block">
+              <span class="ctrl-title" id="topSheenHeading">Top sheen (Soft)</span>
+              <div class="pill-grid-3" data-chip-group="depthTopSheen">
+                <button class="opt-chip" data-val="Off" type="button">Off</button>
+                <button class="opt-chip active" data-val="Soft" type="button">Soft</button>
+                <button class="opt-chip" data-val="Bright" type="button">Bright</button>
+              </div>
+            </div>
+
+            <div class="seg-block">
+              <span class="ctrl-title" id="edgeCoverageHeading">Edge coverage (Half)</span>
+              <div class="pill-grid-3" data-chip-group="depthEdgeCoverage">
+                <button class="opt-chip" data-val="Top only" type="button">Top only</button>
+                <button class="opt-chip active" data-val="Half" type="button">Half</button>
+                <button class="opt-chip" data-val="Full outline" type="button">Full outline</button>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+            <span class="ctrl-section-label">Apply to</span>
+
+            <div class="toggle-row">
+              <div class="ctrl-title">Posters</div>
+              <button class="switch" role="switch" aria-checked="true" data-toggle="depthApplyPosters"></button>
+            </div>
+            <div class="toggle-row">
+              <div class="ctrl-title">Continue Watching</div>
+              <button class="switch" role="switch" aria-checked="true" data-toggle="depthApplyCW"></button>
+            </div>
+            <div class="toggle-row">
+              <div class="ctrl-title">Episode cards</div>
+              <button class="switch" role="switch" aria-checked="true" data-toggle="depthApplyEpisodes"></button>
+            </div>
+            <div class="toggle-row">
+              <div class="ctrl-title">Cast</div>
+              <button class="switch" role="switch" aria-checked="true" data-toggle="depthApplyCast"></button>
+            </div>
+            <div class="toggle-row">
+              <div class="ctrl-title">Trailers</div>
+              <button class="switch" role="switch" aria-checked="true" data-toggle="depthApplyTrailers"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!--
+      =========================================================================
+      DEV NOTE: TAB 4 — ROWS MANAGER
+      Two distinct views controlled by the top segmented toggle:
+        1. "All rows":
+           - Show live search input (filters by row title or add-on/source name).
+           - Show bulk toolbar: Select (multi-select checkboxes + Show/Hide bar),
+             Show all, Hide all (with Undo toast).
+           - Each row supports: Drag handle (≡) reordering, tap numeric rank badge
+             to open jump-to-position dialog, visibility Switch ("on"), and remove
+             button (×) with Undo toast. Core row "Continue watching" is locked
+             from deletion (no × button).
+           - Note: Disable drag-reordering while a search filter is active so indices
+             never shift unexpectedly.
+        2. "By add-on":
+           - Hide search box & bulk toolbar; show helper text explaining Home vs. Catalog.
+           - "Continue watching": standalone card with single labeled "Home" switch.
+           - Add-on cards (e.g. Cinemeta, Anikage): expandable accordion showing live
+             "X/Y Home · X/Y Catalog" counts + dual master switches. Expanding reveals
+             individual rows with synced per-row Home & Catalog switches.
+           - "Imported collections": expandable card showing "X/Y Home" count only
+             (collections do not have a Catalog view).
+      Sticky Footer Bar (Rows tab only):
+        - "+ Import collections", "Refresh", and "Reset" (resets order + visibility
+          with confirmation dialog and Undo toast).
+      =========================================================================
+      -->
+      <div class="tab-panel" id="panel-rows" role="tabpanel">
+        <div class="seg-group cols-2" data-group="rowViewMode">
+          <button class="seg-btn active" data-val="All rows">All rows</button>
+          <button class="seg-btn" data-val="By add-on">By add-on</button>
+        </div>
+
+        <div class="search-input-wrap" id="allRowsSearchWrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input type="text" id="rowSearchInput" class="search-input" placeholder="Search rows or add-ons..." />
+        </div>
+
+        <div class="rows-toolbar" id="allRowsToolbar">
+          <div class="rows-count" id="rowsCountText">15 rows <span>(14 shown)</span></div>
+          <div class="bulk-actions">
+            <button class="text-act-btn accent" id="selectModeBtn" type="button">Select</button>
+            <button class="text-act-btn" id="showAllBtn" type="button">Show all</button>
+            <button class="text-act-btn" id="hideAllBtn" type="button">Hide all</button>
+          </div>
+        </div>
+
+        <div class="select-bar" id="selectBar">
+          <span id="selectedCountText">0 selected</span>
+          <div style="display:flex;gap:8px;">
+            <button class="text-act-btn accent" id="bulkShowBtn" type="button">Show</button>
+            <button class="text-act-btn" id="bulkHideBtn" type="button">Hide</button>
+          </div>
+        </div>
+
+        <p class="ctrl-sub" id="rowsModeHint" style="margin:0 2px;">Drag &#8801; to reorder, or tap a row number to jump to a position.</p>
+
+        <div class="rows-list" id="rowsList"></div>
+      </div>
+    </div>
+
+    <!-- Sticky Action Footer (shown on Rows tab) -->
+    <div class="rows-footer-bar" id="rowsFooterBar">
+      <button class="btn-primary" id="importCollectionsBtn" type="button">+ Import collections</button>
+      <button class="btn-secondary" id="refreshRowsBtn" type="button">&#8635; Refresh</button>
+      <button class="btn-secondary" id="resetOrderBtn" type="button">Reset</button>
+    </div>
+
+    <!-- Jump Position Modal -->
+    <div class="modal-backdrop" id="posModal" role="dialog" aria-modal="true">
+      <div class="modal-box">
+        <h4 id="posModalTitle">Move row position</h4>
+        <p id="posModalDesc">Enter a new position number between 1 and 15.</p>
+        <input type="number" class="num-input" id="posInput" min="1" max="15" />
+        <div class="modal-actions">
+          <button class="btn-ghost" id="cancelPosBtn" type="button">Cancel</button>
+          <button class="btn-danger" id="applyPosBtn" type="button">Move</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Reset Row Order Modal -->
+    <div class="modal-backdrop" id="resetModal" role="dialog" aria-modal="true">
+      <div class="modal-box">
+        <h4>Reset row order?</h4>
+        <p>Restores all rows and visibility switches back to their original default order.</p>
+        <div class="modal-actions">
+          <button class="btn-ghost" id="cancelResetBtn" type="button">Cancel</button>
+          <button class="btn-danger" id="confirmResetBtn" type="button">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="phone-toast" id="phoneToast" role="status" aria-live="polite">
+      <span id="toastText">Saved</span>
+      <button class="toast-undo" id="toastUndoBtn" type="button">Undo</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const INITIAL_ROWS = [
+    { id: "r1", title: "Continue watching", source: "Core", meta: "Unfinished and next episodes", on: false, catalog: false, locked: true },
+    { id: "r2", title: "Streaming", source: "Imported collections", meta: "Collection • 28 covers", on: true, catalog: false },
+    { id: "r3", title: "New Movies", source: "Cinemeta", meta: "Cinemeta", on: true, catalog: true },
+    { id: "r4", title: "New & Latest", source: "Imported collections", meta: "Collection • 9 covers", on: true, catalog: false },
+    { id: "r5", title: "Genres", source: "Imported collections", meta: "Collection • 24 covers", on: true, catalog: false },
+    { id: "r6", title: "World", source: "Imported collections", meta: "Collection • 20 covers", on: true, catalog: false },
+    { id: "r7", title: "Themes", source: "Imported collections", meta: "Collection • 39 covers", on: true, catalog: false },
+    { id: "r8", title: "Studios", source: "Imported collections", meta: "Collection • 23 covers", on: true, catalog: false },
+    { id: "r20", title: "Last videos Series", source: "Cinemeta", meta: "Cinemeta", on: true, catalog: true },
+    { id: "r21", title: "Calendar videos Series", source: "Cinemeta", meta: "Cinemeta", on: true, catalog: true },
+    { id: "r22", title: "Trending Movies", source: "Anikage", meta: "Anikage", on: true, catalog: true },
+    { id: "r23", title: "Latest Updates Movies", source: "Anikage", meta: "Anikage", on: true, catalog: true },
+    { id: "r24", title: "Popular Movies", source: "Anikage", meta: "Anikage • Feed A", on: true, catalog: true },
+    { id: "r25", title: "Popular Movies", source: "Anikage", meta: "Anikage • Feed B", on: true, catalog: true },
+    { id: "r26", title: "Popular OVAs Movies", source: "Anikage", meta: "Anikage", on: true, catalog: true }
+  ];
+
+  const state = {
+    activeTab: "hero",
+    heroStyle: "Centered Peek",
+    watchBtn: true,
+    saveBtn: true,
+    infoBtn: true,
+    heroDesc: false,
+    slideDots: true,
+    autoRotate: true,
+    shelfRows: "1",
+    hideWatched: false,
+    insideCollections: "Auto",
+    librarySort: "Recent",
+    rowViewMode: "All rows",
+    searchQuery: "",
+    selectMode: false,
+    selectedIds: new Set(),
+    // Planned: Poster Card Style
+    posterWidthPreset: "Compact",
+    posterCornerPreset: "Pill",
+    landscapePosters: false,
+    hidePosterLabels: true,
+    alwaysBackdropLogo: false,
+    showInLibraryBadge: true,
+    customPosterUrl: "",
+    // Planned: Card Depth Effect
+    depthEnabled: true,
+    depthEdgeGlow: "Subtle",
+    depthTopSheen: "Soft",
+    depthEdgeCoverage: "Half",
+    depthApplyPosters: true,
+    depthApplyCW: true,
+    depthApplyEpisodes: true,
+    depthApplyCast: true,
+    depthApplyTrailers: true,
+    expandedGroups: new Set(),
+    rows: structuredClone(INITIAL_ROWS)
+  };
+
+  const CARD_WIDTH_DP = {
+    Compact: 104, Dense: 114, Standard: 124, Balanced: 136, Comfort: 148, Large: 162
+  };
+  const CARD_RADIUS_DP = {
+    Sharp: 0, Subtle: 6, Classic: 10, Rounded: 14, Pill: 16
+  };
+
+  const HERO_DESCS = {
+    "Centered Peek": "Horizontal peek cards with ambient wash and center focus.",
+    "Portrait Fade": "Full-bleed portrait hero fading seamlessly into catalog rows.",
+    "Portrait Rounded": "Rounded portrait card hero with circular countdown ring.",
+    "Fanned Deck": "3D fanned poster stack with blurred ambient backdrop glow."
+  };
+
+  const HERO_SLIDES = [
+    {
+      title: "The 12 Dates of Christmas",
+      year: "2026",
+      type: "Movie",
+      genre: "Comedy",
+      duration: "96 min",
+      desc: "Follows Christina Walker, a successful shop owner who has devoted her energy to her career...",
+      c1: "#d61543",
+      c2: "#261018",
+      glow: "rgba(214,21,67,0.34)"
+    },
+    {
+      title: "Glass Harbor",
+      year: "2025",
+      type: "Movie",
+      genre: "Mystery",
+      duration: "114 min",
+      desc: "Two rival archivists race to decode a sunken lighthouse ledger before the storm hits...",
+      c1: "#257a8a",
+      c2: "#0f2026",
+      glow: "rgba(37,122,138,0.34)"
+    },
+    {
+      title: "Amber Station",
+      year: "2026",
+      type: "Series",
+      genre: "Sci-Fi",
+      duration: "52 min",
+      desc: "The last night train across the desert carries an unscheduled passenger with a secret...",
+      c1: "#c77d28",
+      c2: "#24170a",
+      glow: "rgba(199,125,40,0.34)"
+    }
+  ];
+
+  let slideIdx = 0;
+  let rotateTimer = null;
+  let undoRows = null;
+  let toastTimer = null;
+  let dragSrcId = null;
+  let editingRowId = null;
+
+  function showToast(text, allowUndo = false) {
+    const toast = document.getElementById("phoneToast");
+    document.getElementById("toastText").textContent = text;
+    document.getElementById("toastUndoBtn").style.display = allowUndo ? "inline-flex" : "none";
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), allowUndo ? 4500 : 2200);
+  }
+
+  function buildActionsHtml() {
+    const parts = [];
+    if (state.watchBtn) parts.push('<span class="hp-btn-watch">&#9654; Watch</span>');
+    if (state.saveBtn) parts.push('<span class="hp-btn-save">+ Save</span>');
+    if (state.infoBtn) parts.push('<span class="hp-btn-info">i</span>');
+    return parts.length ? `<div class="hp-actions">${parts.join("")}</div>` : "";
+  }
+
+  function buildDotsHtml(useRing = false) {
+    if (!state.slideDots) return "";
+    const dots = [0, 1, 2, 3, 4].map(i => {
+      const isAct = i === slideIdx;
+      const cls = isAct ? (useRing ? "hp-dot ring-active" : "hp-dot pill-active") : "hp-dot";
+      return `<span class="${cls}"></span>`;
+    }).join("");
+    return `<div class="hp-dots">${dots}</div>`;
+  }
+
+  function paintHeroStage() {
+    const s = HERO_SLIDES[slideIdx];
+    const heroStage = document.getElementById("heroStage");
+    heroStage.style.setProperty("--hero-c1", s.c1);
+    heroStage.style.setProperty("--hero-c2", s.c2);
+    heroStage.style.setProperty("--hero-glow", s.glow);
+
+    if (state.heroStyle === "Centered Peek") {
+      heroStage.innerHTML = `
+        <div class="layout-peek">
+          <div class="peek-track">
+            <div class="peek-side left"></div>
+            <div class="peek-center"><span class="hp-badge-feat">FEATURED</span></div>
+            <div class="peek-side right"></div>
+          </div>
+          <div class="peek-info">
+            <div class="hp-title-logo">${s.title}</div>
+            <div class="hp-meta-text">${s.year} &middot; ${s.genre}</div>
+            ${state.heroDesc ? `<div class="hp-desc-line">${s.desc}</div>` : ""}
+            ${buildActionsHtml()}
+            ${buildDotsHtml(false)}
+          </div>
+        </div>
+      `;
+    } else if (state.heroStyle === "Portrait Fade" || state.heroStyle === "Portrait Rounded") {
+      const isRounded = state.heroStyle === "Portrait Rounded";
+      heroStage.innerHTML = `
+        <div class="layout-portrait ${isRounded ? "rounded" : ""}">
+          <span class="hp-badge-feat pill portrait-feat-top">Featured</span>
+          <div class="portrait-body">
+            <div class="hp-title-logo" style="font-size:15px;">${s.title}</div>
+            <div class="portrait-pills">
+              <span class="hp-meta-pill">${s.year}</span>
+              <span class="hp-meta-pill">${s.type}</span>
+              <span class="hp-meta-pill">${s.genre}</span>
+            </div>
+            ${buildActionsHtml()}
+            <div class="portrait-bottom-row">
+              ${state.heroDesc ? `<div class="hp-desc-line">${s.desc}</div>` : "<div></div>"}
+              ${buildDotsHtml(isRounded)}
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      heroStage.innerHTML = `
+        <div class="layout-fan">
+          <div class="fan-stack">
+            <div class="fan-card fan-l2"></div>
+            <div class="fan-card fan-l1"></div>
+            <div class="fan-card fan-c"></div>
+            <div class="fan-card fan-r1"></div>
+            <div class="fan-card fan-r2"></div>
+          </div>
+          <div class="peek-info" style="padding-top:2px;">
+            <div class="hp-meta-text">${s.year}</div>
+            <div class="hp-title-logo">${s.title}</div>
+            <div class="portrait-pills" style="justify-content:center;">
+              <span class="hp-meta-pill">${s.genre}</span>
+              <span class="hp-meta-pill">${s.duration}</span>
+            </div>
+            ${state.heroDesc ? `<div class="hp-desc-line">${s.desc}</div>` : ""}
+            ${buildActionsHtml()}
+            ${buildDotsHtml(false)}
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  function renderCardStyle() {
+    const wDp = CARD_WIDTH_DP[state.posterWidthPreset];
+    const hDp = state.landscapePosters ? Math.round(wDp * 9 / 16) : Math.round(wDp * 1.5);
+    const rDp = CARD_RADIUS_DP[state.posterCornerPreset];
+
+    document.getElementById("widthHeading").textContent = `Width (${state.posterWidthPreset})`;
+    document.getElementById("radiusHeading").textContent = `Corner Radius (${state.posterCornerPreset})`;
+    document.getElementById("metricWidth").textContent = `Width: ${wDp}dp`;
+    document.getElementById("metricRadius").textContent = `Corner radius: ${rDp}dp`;
+    document.getElementById("metricHeight").textContent = `Height: ${hDp}dp`;
+
+    document.querySelectorAll("#cardWidthGrid .opt-chip").forEach(b => {
+      b.classList.toggle("active", b.dataset.width === state.posterWidthPreset);
+    });
+    document.querySelectorAll("#cardRadiusGrid .opt-chip").forEach(b => {
+      b.classList.toggle("active", b.dataset.radius === state.posterCornerPreset);
+    });
+
+    // Live preview poster sizing (scaled to fit box cleanly)
+    const scale = 0.62;
+    const box = document.getElementById("previewPosterBox");
+    box.style.width = `${Math.round(wDp * scale)}px`;
+    box.style.height = `${Math.round(hDp * scale)}px`;
+    box.style.borderRadius = `${rDp}px`;
+
+    // Depth effect visual styling
+    const glowAlpha = { Subtle: 0.22, Balanced: 0.42, Bold: 0.68 }[state.depthEdgeGlow];
+    const sheenAlpha = { Off: 0, Soft: 0.16, Bright: 0.32 }[state.depthTopSheen];
+    box.classList.toggle("has-depth", state.depthEnabled);
+    box.style.setProperty("--sheen-alpha", state.depthEnabled ? sheenAlpha : 0);
+
+    if (!state.depthEnabled) {
+      box.style.border = "1px solid rgba(255,255,255,0.08)";
+    } else if (state.depthEdgeCoverage === "Top only") {
+      box.style.border = "1px solid rgba(255,255,255,0.06)";
+      box.style.borderTop = `1.5px solid rgba(255,255,255,${glowAlpha})`;
+    } else if (state.depthEdgeCoverage === "Half") {
+      box.style.border = `1px solid rgba(255,255,255,${(glowAlpha * 0.45).toFixed(2)})`;
+      box.style.borderTop = `1.5px solid rgba(255,255,255,${glowAlpha})`;
+      box.style.borderBottomColor = "rgba(255,255,255,0.06)";
+    } else {
+      box.style.border = `1.5px solid rgba(255,255,255,${glowAlpha})`;
+    }
+
+    // Landscape backdrop + logo mode
+    const showBackdrop = state.landscapePosters && state.alwaysBackdropLogo;
+    box.classList.toggle("backdrop-mode", showBackdrop);
+    document.getElementById("previewPosterLogo").style.display = showBackdrop ? "inline" : "none";
+    document.getElementById("backdropLogoRow").style.opacity = state.landscapePosters ? "1" : "0.4";
+    document.getElementById("backdropLogoRow").style.pointerEvents = state.landscapePosters ? "auto" : "none";
+
+    document.getElementById("previewInLibBadge").style.display = state.showInLibraryBadge ? "inline-flex" : "none";
+    document.getElementById("previewPosterLabel").style.display = state.hidePosterLabels ? "none" : "block";
+
+    // Depth nested controls & headings
+    document.getElementById("depthNestedControls").classList.toggle("disabled", !state.depthEnabled);
+    document.getElementById("edgeGlowHeading").textContent = `Edge glow (${state.depthEdgeGlow})`;
+    document.getElementById("topSheenHeading").textContent = `Top sheen (${state.depthTopSheen})`;
+    document.getElementById("edgeCoverageHeading").textContent = `Edge coverage (${state.depthEdgeCoverage})`;
+
+    document.querySelectorAll("[data-chip-group]").forEach(group => {
+      const key = group.dataset.chipGroup;
+      group.querySelectorAll(".opt-chip").forEach(b => {
+        b.classList.toggle("active", b.dataset.val === state[key]);
+      });
+    });
+  }
+
+  function render() {
+    // Unified Live Hero Preview (Faithful 4 Layouts)
+    document.getElementById("heroStylePill").textContent = state.heroStyle;
+    document.getElementById("heroStyleDesc").textContent = HERO_DESCS[state.heroStyle];
+    document.querySelectorAll("#heroStyleGrid .style-pill").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.style === state.heroStyle);
+    });
+
+    paintHeroStage();
+
+    clearInterval(rotateTimer);
+    if (state.autoRotate) {
+      rotateTimer = setInterval(() => {
+        slideIdx = (slideIdx + 1) % HERO_SLIDES.length;
+        paintHeroStage();
+      }, 2800);
+    }
+
+    // Segmented groups
+    document.querySelectorAll("[data-group]").forEach(group => {
+      const key = group.dataset.group;
+      group.querySelectorAll(".seg-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.val === state[key]);
+      });
+    });
+
+    // Toggles
+    document.querySelectorAll("[data-toggle]").forEach(sw => {
+      sw.setAttribute("aria-checked", String(Boolean(state[sw.dataset.toggle])));
+    });
+
+    // Topbar count pill
+    const visibleCount = state.rows.filter(r => r.on).length;
+    document.getElementById("activeCountPill").textContent = `${visibleCount}/${state.rows.length} ON`;
+    document.getElementById("rowsCountText").innerHTML = `${state.rows.length} rows <span>(${visibleCount} shown)</span>`;
+
+    // Footer bar visibility
+    document.getElementById("rowsFooterBar").classList.toggle("show", state.activeTab === "rows");
+
+    // Select mode controls
+    document.getElementById("selectModeBtn").textContent = state.selectMode ? "Done" : "Select";
+    document.getElementById("selectBar").classList.toggle("show", state.selectMode);
+    document.getElementById("selectedCountText").textContent = `${state.selectedIds.size} selected`;
+
+    renderCardStyle();
+    renderRows();
+  }
+
+  function makeRowElement(row, displayIdx) {
+    const el = document.createElement("div");
+    el.className = `row-item ${row.on ? "" : "row-off"} ${state.selectedIds.has(row.id) ? "selected" : ""}`;
+    el.draggable = !state.selectMode && state.rowViewMode === "All rows" && !state.searchQuery;
+    el.dataset.id = row.id;
+
+    const leftControl = state.selectMode
+      ? `<button class="select-check ${state.selectedIds.has(row.id) ? "checked" : ""}" type="button" aria-label="Select row">${state.selectedIds.has(row.id) ? "&#10003;" : ""}</button>`
+      : `<div class="drag-handle" title="Drag to reorder">
+           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+         </div>
+         <button class="pos-badge" type="button" title="Tap to change position">${displayIdx + 1}</button>`;
+
+    el.innerHTML = `
+      ${leftControl}
+      <div class="row-meta">
+        <div class="row-title">${row.title}</div>
+        <div class="row-sub">${row.meta}</div>
+      </div>
+      <button class="switch" role="switch" aria-checked="${row.on}" aria-label="Toggle ${row.title}"></button>
+      ${row.locked ? "" : '<button class="row-del" type="button" aria-label="Remove row">&times;</button>'}
+    `;
+
+    // Toggle switch
+    el.querySelector(".switch").addEventListener("click", () => {
+      row.on = !row.on;
+      render();
+    });
+
+    // Select checkbox
+    const chk = el.querySelector(".select-check");
+    if (chk) {
+      chk.addEventListener("click", () => {
+        if (state.selectedIds.has(row.id)) state.selectedIds.delete(row.id);
+        else state.selectedIds.add(row.id);
+        render();
+      });
+    }
+
+    // Position badge modal
+    const posBtn = el.querySelector(".pos-badge");
+    if (posBtn) {
+      posBtn.addEventListener("click", () => {
+        editingRowId = row.id;
+        document.getElementById("posModalTitle").textContent = `Move "${row.title}"`;
+        document.getElementById("posModalDesc").textContent = `Enter a new position between 1 and ${state.rows.length}.`;
+        const input = document.getElementById("posInput");
+        input.max = state.rows.length;
+        input.value = state.rows.findIndex(r => r.id === row.id) + 1;
+        document.getElementById("posModal").classList.add("show");
+        input.focus();
+        input.select();
+      });
+    }
+
+    // Remove button with Undo
+    const delBtn = el.querySelector(".row-del");
+    if (delBtn) {
+      delBtn.addEventListener("click", () => {
+        undoRows = structuredClone(state.rows);
+        state.rows = state.rows.filter(r => r.id !== row.id);
+        state.selectedIds.delete(row.id);
+        render();
+        showToast(`Removed "${row.title}"`, true);
+      });
+    }
+
+    // Drag & Drop handlers
+    el.addEventListener("dragstart", () => {
+      dragSrcId = row.id;
+      el.classList.add("dragging");
+    });
+    el.addEventListener("dragend", () => {
+      dragSrcId = null;
+      document.querySelectorAll(".row-item").forEach(n => n.classList.remove("dragging", "drag-over"));
+    });
+    el.addEventListener("dragover", e => {
+      if (!dragSrcId || dragSrcId === row.id) return;
+      e.preventDefault();
+      el.classList.add("drag-over");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+    el.addEventListener("drop", e => {
+      e.preventDefault();
+      el.classList.remove("drag-over");
+      if (!dragSrcId || dragSrcId === row.id) return;
+      const fromIdx = state.rows.findIndex(r => r.id === dragSrcId);
+      const toIdx = state.rows.findIndex(r => r.id === row.id);
+      if (fromIdx < 0 || toIdx < 0) return;
+      const [moved] = state.rows.splice(fromIdx, 1);
+      state.rows.splice(toIdx, 0, moved);
+      render();
+    });
+
+    return el;
+  }
+
+  function renderByAddon(list) {
+    // 1. Continue watching standalone card (single Home switch)
+    const cw = state.rows.find(r => r.source === "Core");
+    if (cw) {
+      const card = document.createElement("div");
+      card.className = "addon-card";
+      card.innerHTML = `
+        <div class="addon-head">
+          <div class="addon-meta" style="padding-left:2px;">
+            <div class="addon-title">${cw.title}</div>
+            <div class="addon-counts">${cw.meta}</div>
+          </div>
+          <div class="dual-switches">
+            <div class="labeled-switch">
+              <button class="switch" role="switch" aria-checked="${cw.on}" aria-label="Continue watching Home"></button>
+              <span>Home</span>
+            </div>
+          </div>
+        </div>
+      `;
+      card.querySelector(".switch").addEventListener("click", () => {
+        cw.on = !cw.on;
+        render();
+      });
+      list.appendChild(card);
+    }
+
+    // 2. Add-on groups (Cinemeta, Anikage) with dual Home + Catalog switches
+    ["Cinemeta", "Anikage"].forEach(groupName => {
+      const items = state.rows.filter(r => r.source === groupName);
+      if (!items.length) return;
+      const homeOn = items.filter(r => r.on).length;
+      const catOn = items.filter(r => r.catalog).length;
+      const allHome = homeOn === items.length;
+      const allCat = catOn === items.length;
+      const isExp = state.expandedGroups.has(groupName);
+
+      const card = document.createElement("div");
+      card.className = `addon-card ${isExp ? "expanded" : ""}`;
+      card.innerHTML = `
+        <div class="addon-head">
+          <div class="addon-left" role="button" aria-expanded="${isExp}">
+            <span class="addon-chevron">&#8250;</span>
+            <div class="addon-meta">
+              <div class="addon-title">${groupName}</div>
+              <div class="addon-counts">${homeOn}/${items.length} Home &middot; ${catOn}/${items.length} Catalog</div>
+            </div>
+          </div>
+          <div class="dual-switches">
+            <div class="labeled-switch">
+              <button class="switch" data-master="home" role="switch" aria-checked="${allHome}" aria-label="${groupName} Home"></button>
+              <span>Home</span>
+            </div>
+            <div class="labeled-switch">
+              <button class="switch" data-master="catalog" role="switch" aria-checked="${allCat}" aria-label="${groupName} Catalog"></button>
+              <span>Catalog</span>
+            </div>
+          </div>
+        </div>
+        <div class="addon-children"></div>
+      `;
+
+      card.querySelector(".addon-left").addEventListener("click", () => {
+        if (state.expandedGroups.has(groupName)) state.expandedGroups.delete(groupName);
+        else state.expandedGroups.add(groupName);
+        renderRows();
+      });
+      card.querySelector('[data-master="home"]').addEventListener("click", () => {
+        const next = !allHome;
+        items.forEach(r => { r.on = next; });
+        render();
+      });
+      card.querySelector('[data-master="catalog"]').addEventListener("click", () => {
+        const next = !allCat;
+        items.forEach(r => { r.catalog = next; });
+        render();
+      });
+
+      const childrenWrap = card.querySelector(".addon-children");
+      items.forEach(row => {
+        const cr = document.createElement("div");
+        cr.className = "addon-child-row";
+        cr.innerHTML = `
+          <span class="addon-child-title">${row.title}${row.meta.includes("Feed") ? ` <span style="opacity:0.55;font-size:10px;">(${row.meta.split("•")[1].trim()})</span>` : ""}</span>
+          <div class="dual-switches" style="gap:16px;">
+            <button class="switch sm" data-c="home" role="switch" aria-checked="${row.on}" aria-label="${row.title} Home"></button>
+            <button class="switch sm" data-c="catalog" role="switch" aria-checked="${row.catalog}" aria-label="${row.title} Catalog"></button>
+          </div>
+        `;
+        cr.querySelector('[data-c="home"]').addEventListener("click", () => { row.on = !row.on; render(); });
+        cr.querySelector('[data-c="catalog"]').addEventListener("click", () => { row.catalog = !row.catalog; render(); });
+        childrenWrap.appendChild(cr);
+      });
+
+      list.appendChild(card);
+    });
+
+    // 3. Imported collections card (Home count only, expandable)
+    const cols = state.rows.filter(r => r.source === "Imported collections");
+    if (cols.length) {
+      const homeOn = cols.filter(r => r.on).length;
+      const isExp = state.expandedGroups.has("Imported collections");
+      const card = document.createElement("div");
+      card.className = `addon-card ${isExp ? "expanded" : ""}`;
+      card.innerHTML = `
+        <div class="addon-head">
+          <div class="addon-left" role="button" aria-expanded="${isExp}">
+            <span class="addon-chevron">&#8250;</span>
+            <div class="addon-meta">
+              <div class="addon-title">Imported collections</div>
+              <div class="addon-counts">${homeOn}/${cols.length} Home</div>
+            </div>
+          </div>
+        </div>
+        <div class="addon-children"></div>
+      `;
+      card.querySelector(".addon-left").addEventListener("click", () => {
+        if (state.expandedGroups.has("Imported collections")) state.expandedGroups.delete("Imported collections");
+        else state.expandedGroups.add("Imported collections");
+        renderRows();
+      });
+      const childrenWrap = card.querySelector(".addon-children");
+      cols.forEach(row => {
+        const cr = document.createElement("div");
+        cr.className = "addon-child-row";
+        cr.innerHTML = `
+          <span class="addon-child-title">${row.title}</span>
+          <button class="switch sm" role="switch" aria-checked="${row.on}" aria-label="${row.title} Home"></button>
+        `;
+        cr.querySelector(".switch").addEventListener("click", () => { row.on = !row.on; render(); });
+        childrenWrap.appendChild(cr);
+      });
+      list.appendChild(card);
+    }
+  }
+
+  function renderRows() {
+    const list = document.getElementById("rowsList");
+    list.innerHTML = "";
+    const isByAddon = state.rowViewMode === "By add-on";
+
+    // Toggle All-rows-only controls vs By add-on helper copy
+    document.getElementById("allRowsSearchWrap").style.display = isByAddon ? "none" : "flex";
+    document.getElementById("allRowsToolbar").style.display = isByAddon ? "none" : "flex";
+    document.getElementById("selectBar").classList.toggle("show", !isByAddon && state.selectMode);
+    document.getElementById("rowsModeHint").innerHTML = isByAddon
+      ? "Home shows a row on the Home screen. Catalog shows it in the add-on's own catalog."
+      : "Drag &#8801; to reorder, or tap a row number to jump to a position.";
+
+    if (isByAddon) {
+      renderByAddon(list);
+      return;
+    }
+
+    const q = state.searchQuery.trim().toLowerCase();
+    const filtered = state.rows.filter(r =>
+      !q || r.title.toLowerCase().includes(q) || r.meta.toLowerCase().includes(q) || r.source.toLowerCase().includes(q)
+    );
+
+    if (!filtered.length) {
+      list.innerHTML = `<div class="ctrl-sub" style="text-align:center;padding:18px 0;">No rows match "${state.searchQuery}".</div>`;
+      return;
+    }
+
+    filtered.forEach(r => {
+      const idx = state.rows.findIndex(x => x.id === r.id);
+      list.appendChild(makeRowElement(r, idx));
+    });
+  }
+
+  // Tabs
+  document.querySelectorAll(".phone-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      state.activeTab = tab.dataset.tab;
+      document.querySelectorAll(".phone-tab").forEach(t => {
+        const active = t === tab;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-selected", String(active));
+      });
+      document.querySelectorAll(".tab-panel").forEach(p => {
+        p.classList.toggle("active", p.id === `panel-${state.activeTab}`);
+      });
+      document.getElementById("phoneScroll").scrollTop = 0;
+      render();
+    });
+  });
+
+  // Hero Style Grid
+  document.querySelectorAll("#heroStyleGrid .style-pill").forEach(card => {
+    card.addEventListener("click", () => {
+      state.heroStyle = card.dataset.style;
+      render();
+    });
+  });
+
+  // Segmented Groups
+  document.querySelectorAll("[data-group]").forEach(group => {
+    const key = group.dataset.group;
+    group.querySelectorAll(".seg-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state[key] = btn.dataset.val;
+        render();
+      });
+    });
+  });
+
+  // Static Toggles
+  document.querySelectorAll("[data-toggle]").forEach(sw => {
+    sw.addEventListener("click", () => {
+      const key = sw.dataset.toggle;
+      state[key] = !state[key];
+      render();
+    });
+  });
+
+  // Row Search & Bulk Controls
+  document.getElementById("rowSearchInput").addEventListener("input", e => {
+    state.searchQuery = e.target.value;
+    renderRows();
+  });
+
+  document.getElementById("selectModeBtn").addEventListener("click", () => {
+    state.selectMode = !state.selectMode;
+    if (!state.selectMode) state.selectedIds.clear();
+    render();
+  });
+
+  document.getElementById("showAllBtn").addEventListener("click", () => {
+    state.rows.forEach(r => r.on = true);
+    render();
+    showToast("All rows shown on Home", false);
+  });
+
+  document.getElementById("hideAllBtn").addEventListener("click", () => {
+    undoRows = structuredClone(state.rows);
+    state.rows.forEach(r => r.on = false);
+    render();
+    showToast("All rows hidden", true);
+  });
+
+  document.getElementById("bulkShowBtn").addEventListener("click", () => {
+    state.rows.forEach(r => { if (state.selectedIds.has(r.id)) r.on = true; });
+    state.selectMode = false;
+    state.selectedIds.clear();
+    render();
+  });
+
+  document.getElementById("bulkHideBtn").addEventListener("click", () => {
+    state.rows.forEach(r => { if (state.selectedIds.has(r.id)) r.on = false; });
+    state.selectMode = false;
+    state.selectedIds.clear();
+    render();
+  });
+
+  // Footer Actions
+  document.getElementById("importCollectionsBtn").addEventListener("click", () => {
+    showToast("Collection importer opened", false);
+  });
+  document.getElementById("refreshRowsBtn").addEventListener("click", () => {
+    showToast("Rows refreshed from add-ons", false);
+  });
+
+  // Jump Position Modal
+  const posModal = document.getElementById("posModal");
+  document.getElementById("cancelPosBtn").addEventListener("click", () => posModal.classList.remove("show"));
+  document.getElementById("applyPosBtn").addEventListener("click", () => {
+    const targetPos = Math.max(1, Math.min(state.rows.length, Number(document.getElementById("posInput").value) || 1)) - 1;
+    const fromIdx = state.rows.findIndex(r => r.id === editingRowId);
+    if (fromIdx >= 0) {
+      const [moved] = state.rows.splice(fromIdx, 1);
+      state.rows.splice(targetPos, 0, moved);
+    }
+    posModal.classList.remove("show");
+    render();
+    showToast(`Moved to position #${targetPos + 1}`, false);
+  });
+
+  // Reset Order Modal & Undo
+  const resetModal = document.getElementById("resetModal");
+  document.getElementById("resetOrderBtn").addEventListener("click", () => resetModal.classList.add("show"));
+  document.getElementById("cancelResetBtn").addEventListener("click", () => resetModal.classList.remove("show"));
+  document.getElementById("confirmResetBtn").addEventListener("click", () => {
+    undoRows = structuredClone(state.rows);
+    state.rows = structuredClone(INITIAL_ROWS);
+    state.selectMode = false;
+    state.selectedIds.clear();
+    resetModal.classList.remove("show");
+    render();
+    showToast("Row order reset to default", true);
+  });
+
+  document.getElementById("toastUndoBtn").addEventListener("click", () => {
+    if (!undoRows) return;
+    state.rows = undoRows;
+    undoRows = null;
+    document.getElementById("phoneToast").classList.remove("show");
+    render();
+  });
+
+  // Poster Card Style & Depth Effect bindings (Planned Features)
+  document.querySelectorAll("#cardWidthGrid .opt-chip").forEach(btn => {
+    btn.addEventListener("click", () => { state.posterWidthPreset = btn.dataset.width; render(); });
+  });
+  document.querySelectorAll("#cardRadiusGrid .opt-chip").forEach(btn => {
+    btn.addEventListener("click", () => { state.posterCornerPreset = btn.dataset.radius; render(); });
+  });
+  document.querySelectorAll("[data-chip-group]").forEach(group => {
+    const key = group.dataset.chipGroup;
+    group.querySelectorAll(".opt-chip").forEach(btn => {
+      btn.addEventListener("click", () => { state[key] = btn.dataset.val; render(); });
+    });
+  });
+
+  document.getElementById("toggleStickyHeroBtn").addEventListener("click", () => {
+    const wrap = document.getElementById("stickyHeroPreviewWrap");
+    const isHidden = wrap.classList.toggle("collapsed");
+    document.getElementById("toggleStickyHeroBtn").textContent = isHidden ? "Show" : "Hide";
+  });
+
+  document.getElementById("toggleStickyPreviewBtn").addEventListener("click", () => {
+    const wrap = document.getElementById("stickyCardPreviewWrap");
+    const isHidden = wrap.classList.toggle("collapsed");
+    document.getElementById("toggleStickyPreviewBtn").textContent = isHidden ? "Show" : "Hide";
+  });
+
+  document.getElementById("savePosterUrlBtn").addEventListener("click", () => {
+    const val = document.getElementById("customPosterUrlInput").value.trim();
+    if (val && !/^https?:\/\//i.test(val)) {
+      showToast("URL must start with http:// or https://", false);
+      return;
+    }
+    state.customPosterUrl = val;
+    showToast(val ? "Custom poster source saved" : "Cleared custom poster source", false);
+  });
+
+  document.getElementById("resetCardStyleBtn").addEventListener("click", () => {
+    state.posterWidthPreset = "Compact";
+    state.posterCornerPreset = "Pill";
+    state.landscapePosters = false;
+    state.hidePosterLabels = true;
+    state.alwaysBackdropLogo = false;
+    state.showInLibraryBadge = true;
+    render();
+    showToast("Poster Card Style reset", false);
+  });
+
+  document.getElementById("resetDepthBtn").addEventListener("click", () => {
+    state.depthEnabled = true;
+    state.depthEdgeGlow = "Subtle";
+    state.depthTopSheen = "Soft";
+    state.depthEdgeCoverage = "Half";
+    state.depthApplyPosters = true;
+    state.depthApplyCW = true;
+    state.depthApplyEpisodes = true;
+    state.depthApplyCast = true;
+    state.depthApplyTrailers = true;
+    render();
+    showToast("Card Depth Effect reset", false);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

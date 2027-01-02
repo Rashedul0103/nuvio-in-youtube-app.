@@ -69,13 +69,21 @@ import {
   testAddonConnection,
 } from '../lib/stremioClient';
 import {
+  CARD_EDGE_COVERAGE_OPTIONS,
+  CARD_EDGE_GLOW_OPTIONS,
+  CARD_TOP_SHEEN_OPTIONS,
   DEFAULT_NUVIO_LAYOUT,
+  getCardDepthParams,
   getInstantPlayQualityLabel,
+  getPosterCardMetrics,
   INSTANT_PLAY_QUALITY_OPTIONS,
   instantPlayQualityBucket,
   instantPlayQualityPriority,
   loadNuvioLayout,
   loadRecentSearches,
+  POSTER_RADIUS_OPTIONS,
+  POSTER_WIDTH_OPTIONS,
+  resolveCustomPosterUrl,
   sanitizeNuvioLayout,
   saveNuvioLayout,
   saveRecentSearches,
@@ -83,6 +91,9 @@ import {
 import type {
   AppFontScope,
   AppFontStyle,
+  CardEdgeCoverage,
+  CardEdgeGlow,
+  CardTopSheen,
   CollectionFolder,
   HeroStylePreset,
   InstalledAddon,
@@ -90,6 +101,8 @@ import type {
   LibraryEntry,
   NuvioLayoutPrefs,
   PatchConfig,
+  PosterRadiusPreset,
+  PosterWidthPreset,
   ResolvedHttpStream,
   StremioCatalogDef,
   StremioMetaDetail,
@@ -109,7 +122,10 @@ import {
 import type { CloudstreamIdMapping, CloudstreamRepo } from '../types/cloudstream';
 import {
   buildHeroItems,
+  computeCenteredPeekCardStyle,
+  computeFannedDeckCardStyle,
   HERO_STYLE_OPTIONS,
+  normalizeHeroSlides,
   type HeroElementVisibility,
 } from '../lib/heroCarousel';
 import { CloudstreamBridgePanel } from './CloudstreamBridgePanel';
@@ -810,10 +826,33 @@ export function MobilePreview({
 
   // Android-matched Settings navigation & subpage states
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
+  const [homeLayoutTab, setHomeLayoutTab] = useState<'hero' | 'catalog' | 'cards' | 'rows'>('hero');
+  const [showLiveHeroPreview, setShowLiveHeroPreview] = useState(true);
+  const [showLiveCardPreview, setShowLiveCardPreview] = useState(true);
   const [languagePicker, setLanguagePicker] = useState<null | 'audio' | 'sub'>(null);
   const [homeRowOrder, setHomeRowOrder] = useState<string[]>([]);
   const [hiddenHomeRows, setHiddenHomeRows] = useState<Record<string, boolean>>({});
   const [removedHomeRows, setRemovedHomeRows] = useState<Record<string, boolean>>({});
+  const [rowsOffSource, setRowsOffSource] = useState<Record<string, boolean>>({});
+  const [addonsOffHome, setAddonsOffHome] = useState<Record<string, boolean>>({});
+  const [addonsOffSource, setAddonsOffSource] = useState<Record<string, boolean>>({});
+  const [rowViewMode, setRowViewMode] = useState<'all' | 'source'>('all');
+  const [rowSearchQuery, setRowSearchQuery] = useState('');
+  const [rowSelectMode, setRowSelectMode] = useState(false);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Record<string, boolean>>({});
+  const [expandedAddonGroups, setExpandedAddonGroups] = useState<Record<string, boolean>>({});
+  const [dragRowKey, setDragRowKey] = useState<string | null>(null);
+  const [dragOverRowKey, setDragOverRowKey] = useState<string | null>(null);
+  const [showResetRowsModal, setShowResetRowsModal] = useState(false);
+  const [undoRowsSnapshot, setUndoRowsSnapshot] = useState<{
+    order: string[];
+    hidden: Record<string, boolean>;
+    removed: Record<string, boolean>;
+    rowsOffSource: Record<string, boolean>;
+    addonsOffHome: Record<string, boolean>;
+    addonsOffSource: Record<string, boolean>;
+  } | null>(null);
+  const [customPosterUrlDraft, setCustomPosterUrlDraft] = useState(layoutPrefs.customPosterUrl ?? '');
   const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
   const [rowPosDraft, setRowPosDraft] = useState('');
   const [cacheClearedAt, setCacheClearedAt] = useState(0);
@@ -1084,7 +1123,45 @@ export function MobilePreview({
         .filter((r) => r.items.length > 0 || Boolean(r.error)),
     [catalogRows, layoutPrefs.hideWatched, watchedIds]
   );
+  const posterMetrics = getPosterCardMetrics(layoutPrefs);
+  const posterDepth = getCardDepthParams(layoutPrefs);
+  const showPosterLabels = !(layoutPrefs.hidePosterLabels ?? !(layoutPrefs.showPosterTitles ?? false));
+  const showInLibBadge = layoutPrefs.showInLibraryBadge !== false;
+  const libraryIdSet = useMemo(() => new Set(library.map((e) => e.id)), [library]);
+  const getDepthBorderStyle = (applySurface: boolean): React.CSSProperties => {
+    if (!applySurface || !posterDepth.enabled) {
+      return { border: '1px solid rgba(255,255,255,0.08)' };
+    }
+    const g = posterDepth.glowAlpha;
+    if (posterDepth.coverage === 'top') {
+      return {
+        border: '1px solid rgba(255,255,255,0.06)',
+        borderTop: `1.5px solid rgba(255,255,255,${g})`,
+      };
+    }
+    if (posterDepth.coverage === 'full') {
+      return { border: `1.5px solid rgba(255,255,255,${g})` };
+    }
+    return {
+      border: `1px solid rgba(255,255,255,${(g * 0.45).toFixed(2)})`,
+      borderTop: `1.5px solid rgba(255,255,255,${g})`,
+      borderBottomColor: 'rgba(255,255,255,0.06)',
+    };
+  };
+  const posterDepthBorderStyle = getDepthBorderStyle(layoutPrefs.depthApplyPosters !== false);
+  const posterSheenOverlayStyle: React.CSSProperties | null =
+    posterDepth.enabled && posterDepth.sheenAlpha > 0 && layoutPrefs.depthApplyPosters !== false
+      ? {
+          background: `linear-gradient(180deg, rgba(255,255,255,${posterDepth.sheenAlpha}) 0%, transparent 45%)`,
+        }
+      : null;
   const posterCardWidth = layoutPrefs.posterSize === 'compact' ? 'w-[86px]' : 'w-[98px]';
+  const posterAspectClass = posterMetrics.landscape ? 'aspect-[16/9]' : 'aspect-[2/3]';
+  const posterRadiusStyle: React.CSSProperties = {
+    borderRadius: `${posterMetrics.radiusDp}px`,
+    ...posterDepthBorderStyle,
+  };
+  const posterShelfWidthStyle = { width: `${posterMetrics.webWidthPx}px` };
   const anyCatalogLoading = catalogRows.some((r) => r.loading);
   const ptrEnabled =
     hostView === 'stremio' && (Boolean(selectedPreview) || (stremioTab === 'home' && addons.length > 0));
@@ -1095,6 +1172,10 @@ export function MobilePreview({
       return () => window.clearTimeout(id);
     }
   }, [ptrRefreshing, anyCatalogLoading, selectedPreview]);
+
+  useEffect(() => {
+    setCustomPosterUrlDraft(layoutPrefs.customPosterUrl ?? '');
+  }, [layoutPrefs.customPosterUrl]);
 
   useEffect(() => {
     return () => {
@@ -1851,9 +1932,41 @@ export function MobilePreview({
     });
   };
 
-  const showNotice = (msg: string) => {
+  const captureRowsSnapshot = () => ({
+    order: [...homeRowOrder],
+    hidden: { ...hiddenHomeRows },
+    removed: { ...removedHomeRows },
+    rowsOffSource: { ...rowsOffSource },
+    addonsOffHome: { ...addonsOffHome },
+    addonsOffSource: { ...addonsOffSource },
+  });
+
+  const restoreRowsSnapshot = () => {
+    if (!undoRowsSnapshot) return;
+    setHomeRowOrder(undoRowsSnapshot.order);
+    setHiddenHomeRows(undoRowsSnapshot.hidden);
+    setRemovedHomeRows(undoRowsSnapshot.removed);
+    setRowsOffSource(undoRowsSnapshot.rowsOffSource);
+    setAddonsOffHome(undoRowsSnapshot.addonsOffHome);
+    setAddonsOffSource(undoRowsSnapshot.addonsOffSource);
+    setUndoRowsSnapshot(null);
+    setSettingsNotice(null);
+  };
+
+  const showNotice = (msg: string, allowUndo = false) => {
+    if (!allowUndo) setUndoRowsSnapshot(null);
     setSettingsNotice(msg);
-    window.setTimeout(() => setSettingsNotice((curr) => (curr === msg ? null : curr)), 2400);
+    window.setTimeout(
+      () =>
+        setSettingsNotice((curr) => {
+          if (curr === msg) {
+            if (allowUndo) setUndoRowsSnapshot(null);
+            return null;
+          }
+          return curr;
+        }),
+      allowUndo ? 4500 : 2400
+    );
   };
 
   const exportBackupJson = () => {
@@ -2618,14 +2731,18 @@ export function MobilePreview({
       key: string;
       title: string;
       subtitle: string;
+      addonTag: string;
+      addonName: string;
       isContinue?: boolean;
       isCollection?: boolean;
       collectionId?: string;
     }> = [
       {
         key: '__continue__',
-        title: 'Continue Watching',
-        subtitle: `Built-in · ${progressList.length} in progress`,
+        title: 'Continue watching',
+        subtitle: `Unfinished and next episodes · ${progressList.length}`,
+        addonTag: '__core__',
+        addonName: 'Core',
         isContinue: true,
       },
     ];
@@ -2635,6 +2752,8 @@ export function MobilePreview({
           key: `col:${col.id}`,
           title: col.name,
           subtitle: `Collection · ${col.items.length} title${col.items.length === 1 ? '' : 's'}`,
+          addonTag: '__collections__',
+          addonName: 'Imported collections',
           isCollection: true,
           collectionId: col.id,
         });
@@ -2648,6 +2767,8 @@ export function MobilePreview({
             key,
             title: cat.name || cat.id,
             subtitle: `${addon.manifest.name} · ${cat.type === 'series' ? 'Series' : 'Movies'}`,
+            addonTag: addon.manifest.id,
+            addonName: addon.manifest.name,
           });
         }
       }
@@ -2732,6 +2853,9 @@ export function MobilePreview({
     setPreviewPluginActiveRepoId(null);
     setPreviewPluginQuery('');
     setSettingsPage(page);
+    if (page === 'home') {
+      setHomeLayoutTab('hero');
+    }
     setConfirmAction(null);
     setPendingDeleteRow(null);
     setEditingRowKey(null);
@@ -2978,6 +3102,16 @@ export function MobilePreview({
                   </span>
                 )}
               </div>
+              {stremioTab === 'settings' && settingsPage === 'home' && (() => {
+                const onCount = editableHomeRows.filter(
+                  (r) => !hiddenHomeRows[r.key] && !addonsOffHome[r.addonTag]
+                ).length;
+                return (
+                  <span className="ml-auto shrink-0 inline-flex items-center px-2.5 py-1 rounded-full border border-[var(--yt-border)] bg-[var(--yt-surface)] text-[10.5px] font-mono font-semibold text-[var(--yt-muted)] tabular-nums">
+                    {onCount}/{editableHomeRows.length} ON
+                  </span>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -3309,45 +3443,88 @@ export function MobilePreview({
                           </div>
                         ) : useGrid ? (
                           <div className="grid grid-cols-3 gap-2 px-3.5">
-                            {visibleItems.map((item) => (
-                              <button
-                                key={`${item.type}:${item.id}`}
-                                onClick={() => openDetails(item)}
-                                className="text-left space-y-1 group active:scale-[0.97] transition-transform duration-150"
-                              >
-                                <div className="m3-poster aspect-[2/3] rounded-[10px] overflow-hidden bg-[var(--yt-surface)]">
-                                  <PosterImage
-                                    src={item.poster}
-                                    alt={item.name}
-                                    className="w-full h-full group-hover:scale-[1.03] transition-transform duration-150"
-                                  />
-                                </div>
-                                {(layoutPrefs.showPosterTitles ?? true) && (
-                                  <p className="font-display text-[11px] font-medium leading-tight truncate">{item.name}</p>
-                                )}
-                              </button>
-                            ))}
+                            {visibleItems.map((item) => {
+                              const resolvedPoster = resolveCustomPosterUrl(layoutPrefs.customPosterUrl, item);
+                              const inLib = showInLibBadge && libraryIdSet.has(item.id);
+                              const showBackdropLogo = posterMetrics.landscape && Boolean(layoutPrefs.alwaysBackdropLogo) && Boolean(item.background);
+                              return (
+                                <button
+                                  key={`${item.type}:${item.id}`}
+                                  onClick={() => openDetails(item)}
+                                  className="text-left space-y-1 group active:scale-[0.97] transition-transform duration-150"
+                                >
+                                  <div
+                                    className={`relative m3-poster ${posterAspectClass} overflow-hidden bg-[var(--yt-surface)]`}
+                                    style={posterRadiusStyle}
+                                  >
+                                    <PosterImage
+                                      src={showBackdropLogo ? item.background : resolvedPoster}
+                                      alt={item.name}
+                                      className="w-full h-full group-hover:scale-[1.03] transition-transform duration-150"
+                                    />
+                                    {posterSheenOverlayStyle && (
+                                      <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={posterSheenOverlayStyle} />
+                                    )}
+                                    {showBackdropLogo && (
+                                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent flex items-end p-1.5">
+                                        <span className="font-display text-[8.5px] font-extrabold uppercase tracking-wide text-white truncate">{item.name}</span>
+                                      </div>
+                                    )}
+                                    {inLib && (
+                                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-[var(--yt-accent)] text-white text-[7.5px] font-bold shadow">
+                                        In library
+                                      </span>
+                                    )}
+                                  </div>
+                                  {showPosterLabels && (
+                                    <p className="font-display text-[11px] font-medium leading-tight truncate">{item.name}</p>
+                                  )}
+                                </button>
+                              );
+                            })}
                           </div>
                         ) : (
                           <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-3.5 snap-x snap-mandatory">
-                            {visibleItems.map((item) => (
-                              <button
-                                key={`${item.type}:${item.id}`}
-                                onClick={() => openDetails(item)}
-                                className={`${posterCardWidth} shrink-0 text-left space-y-1 group snap-start active:scale-[0.97] transition-transform duration-150`}
-                              >
-                                <div className="m3-poster aspect-[2/3] rounded-[10px] overflow-hidden bg-[var(--yt-surface)]">
-                                  <PosterImage
-                                    src={item.poster}
-                                    alt={item.name}
-                                    className="w-full h-full group-hover:scale-[1.03] transition-transform duration-150"
-                                  />
-                                </div>
-                                {(layoutPrefs.showPosterTitles ?? true) && (
-                                  <p className="font-display text-[11px] font-medium leading-tight truncate">{item.name}</p>
-                                )}
-                              </button>
-                            ))}
+                            {visibleItems.map((item) => {
+                              const resolvedPoster = resolveCustomPosterUrl(layoutPrefs.customPosterUrl, item);
+                              const inLib = showInLibBadge && libraryIdSet.has(item.id);
+                              const showBackdropLogo = posterMetrics.landscape && Boolean(layoutPrefs.alwaysBackdropLogo) && Boolean(item.background);
+                              return (
+                                <button
+                                  key={`${item.type}:${item.id}`}
+                                  onClick={() => openDetails(item)}
+                                  style={posterShelfWidthStyle}
+                                  className={`${posterCardWidth} shrink-0 text-left space-y-1 group snap-start active:scale-[0.97] transition-transform duration-150`}
+                                >
+                                  <div
+                                    className={`relative m3-poster ${posterAspectClass} overflow-hidden bg-[var(--yt-surface)]`}
+                                    style={posterRadiusStyle}
+                                  >
+                                    <PosterImage
+                                      src={showBackdropLogo ? item.background : resolvedPoster}
+                                      alt={item.name}
+                                      className="w-full h-full group-hover:scale-[1.03] transition-transform duration-150"
+                                    />
+                                    {posterSheenOverlayStyle && (
+                                      <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={posterSheenOverlayStyle} />
+                                    )}
+                                    {showBackdropLogo && (
+                                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent flex items-end p-1.5">
+                                        <span className="font-display text-[8.5px] font-extrabold uppercase tracking-wide text-white truncate">{item.name}</span>
+                                      </div>
+                                    )}
+                                    {inLib && (
+                                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-[var(--yt-accent)] text-white text-[7.5px] font-bold shadow">
+                                        In library
+                                      </span>
+                                    )}
+                                  </div>
+                                  {showPosterLabels && (
+                                    <p className="font-display text-[11px] font-medium leading-tight truncate">{item.name}</p>
+                                  )}
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -3376,16 +3553,20 @@ export function MobilePreview({
                                   imdbRating: item.imdbRating,
                                 })
                               }
-                              className="w-[98px] shrink-0 text-left space-y-1 group snap-start active:scale-[0.97] transition-transform duration-150"
+                              style={posterShelfWidthStyle}
+                              className="shrink-0 text-left space-y-1 group snap-start active:scale-[0.97] transition-transform duration-150"
                             >
-                              <div className="m3-poster aspect-[2/3] rounded-[10px] overflow-hidden bg-[var(--yt-surface)]">
+                              <div
+                                className={`m3-poster ${posterAspectClass} overflow-hidden bg-[var(--yt-surface)]`}
+                                style={posterRadiusStyle}
+                              >
                                 <PosterImage
                                   src={item.poster}
                                   alt={item.name}
                                   className="w-full h-full group-hover:scale-[1.03] transition-transform duration-150"
                                 />
                               </div>
-                              {(layoutPrefs.showPosterTitles ?? true) && (
+                              {showPosterLabels && (
                                 <p className="font-display text-[11px] font-medium leading-tight truncate">{item.name}</p>
                               )}
                             </button>
@@ -3534,14 +3715,17 @@ export function MobilePreview({
                             onClick={() => openDetails(item)}
                             className="text-left space-y-1"
                           >
-                            <div className="aspect-[2/3] rounded-lg overflow-hidden bg-[var(--yt-surface)]">
+                            <div
+                              style={posterRadiusStyle}
+                              className={`${posterAspectClass} overflow-hidden bg-[var(--yt-surface)]`}
+                            >
                               <PosterImage
                                 src={item.poster}
                                 alt={item.name}
                                 className="w-full h-full"
                               />
                             </div>
-                            {(layoutPrefs.showPosterTitles ?? true) && (
+                            {showPosterLabels && (
                               <p className="text-[11px] font-medium truncate">{item.name}</p>
                             )}
                             {(layoutPrefs.showPosterYear ?? true) && (
@@ -3646,14 +3830,17 @@ export function MobilePreview({
                             }
                             className="text-left space-y-1 group"
                           >
-                            <div className="aspect-[2/3] rounded-lg overflow-hidden bg-[var(--yt-surface)]">
+                            <div
+                              style={posterRadiusStyle}
+                              className={`${posterAspectClass} overflow-hidden bg-[var(--yt-surface)]`}
+                            >
                               <PosterImage
                                 src={item.poster}
                                 alt={item.name}
                                 className="w-full h-full group-hover:scale-[1.03] transition-transform duration-200"
                               />
                             </div>
-                            {(layoutPrefs.showPosterTitles ?? true) && (
+                            {showPosterLabels && (
                               <p className="text-[11px] font-medium truncate">{item.name}</p>
                             )}
                             {(layoutPrefs.showPosterYear ?? true) && (
@@ -3875,14 +4062,17 @@ export function MobilePreview({
                               }
                               className="w-full text-left space-y-1"
                             >
-                              <div className="aspect-[2/3] rounded-lg overflow-hidden bg-[var(--yt-surface)]">
+                              <div
+                                className={`${posterAspectClass} overflow-hidden bg-[var(--yt-surface)]`}
+                                style={posterRadiusStyle}
+                              >
                                 <PosterImage
                                   src={item.poster}
                                   alt={item.name}
                                   className="w-full h-full group-hover:scale-[1.03] transition-transform duration-200"
                                 />
                               </div>
-                              {(layoutPrefs.showPosterTitles ?? true) && (
+                              {showPosterLabels && (
                                 <p className="text-[11px] font-medium truncate">{item.name}</p>
                               )}
                             </button>
@@ -3922,7 +4112,7 @@ export function MobilePreview({
                                     <Plus className="h-4 w-4 text-white" />
                                   </div>
                                 </div>
-                                {(layoutPrefs.showPosterTitles ?? true) && (
+                                {showPosterLabels && (
                                   <p className="text-[10px] truncate">{li.name}</p>
                                 )}
                               </button>
@@ -4315,14 +4505,17 @@ export function MobilePreview({
                                 }
                                 className="text-left space-y-1 group"
                               >
-                                <div className="aspect-[2/3] rounded-lg overflow-hidden bg-[var(--yt-surface)]">
+                                <div
+                                  className={`${posterAspectClass} overflow-hidden bg-[var(--yt-surface)]`}
+                                  style={posterRadiusStyle}
+                                >
                                   <PosterImage
                                     src={item.poster}
                                     alt={item.name}
                                     className="w-full h-full group-hover:scale-[1.03] transition-transform duration-200"
                                   />
                                 </div>
-                                {(layoutPrefs.showPosterTitles ?? true) && (
+                                {showPosterLabels && (
                                   <p className="text-[11px] font-medium truncate">{item.name}</p>
                                 )}
                                 {(layoutPrefs.showPosterYear ?? true) && (
@@ -4375,14 +4568,17 @@ export function MobilePreview({
                               }
                               className="text-left space-y-1 group"
                             >
-                              <div className="aspect-[2/3] rounded-lg overflow-hidden bg-[var(--yt-surface)]">
+                              <div
+                                className={`${posterAspectClass} overflow-hidden bg-[var(--yt-surface)]`}
+                                style={posterRadiusStyle}
+                              >
                                 <PosterImage
                                   src={item.poster}
                                   alt={item.name}
                                   className="w-full h-full group-hover:scale-[1.03] transition-transform duration-200"
                                 />
                               </div>
-                              {(layoutPrefs.showPosterTitles ?? true) && (
+                              {showPosterLabels && (
                                 <p className="text-[11px] font-medium truncate">{item.name}</p>
                               )}
                               {(layoutPrefs.showPosterYear ?? true) && (
@@ -4428,8 +4624,17 @@ export function MobilePreview({
                   />
 
                   {settingsNotice && (
-                    <div className="px-3 py-2 rounded-[10px] border border-[var(--yt-accent)]/35 bg-[var(--yt-accent)]/10 text-[11px] font-semibold text-[var(--yt-accent)]">
-                      {settingsNotice}
+                    <div className="px-3 py-2 rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-surface-2)] text-[11.5px] font-medium text-[var(--yt-text)] flex items-center justify-between gap-2 shadow-lg">
+                      <span className="truncate">{settingsNotice}</span>
+                      {undoRowsSnapshot && (
+                        <button
+                          type="button"
+                          onClick={restoreRowsSnapshot}
+                          className="shrink-0 px-2.5 py-0.5 rounded-full bg-[var(--yt-accent)]/20 text-[var(--yt-accent)] text-[11px] font-bold"
+                        >
+                          Undo
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -4450,9 +4655,7 @@ export function MobilePreview({
                             icon={Palette}
                             title="Appearance"
                             subtitle="Theme, typography and poster density"
-                            value={`${getThemeDisplayName(layoutPrefs.themeMode)} · ${
-                              layoutPrefs.posterSize === 'compact' ? 'Compact' : 'Standard'
-                            }`}
+                            value={`${getThemeDisplayName(layoutPrefs.themeMode)} · ${posterMetrics.widthLabel}`}
                             isDark={isDarkPreview}
                             onClick={() => openSettingsPage('appearance')}
                           />
@@ -4720,7 +4923,13 @@ export function MobilePreview({
                               { id: 'compact', label: 'Compact' },
                             ] as const}
                             value={layoutPrefs.posterSize || 'normal'}
-                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, posterSize: val }))}
+                            onChange={(val) =>
+                              setLayoutPrefs((p) => ({
+                                ...p,
+                                posterSize: val,
+                                posterWidthPreset: val === 'compact' ? 'compact' : 'standard',
+                              }))
+                            }
                           />
                           <p className="text-[11px] text-[var(--yt-muted)] leading-snug pt-0.5">
                             Compact fits more posters per shelf on smaller screens.
@@ -4733,9 +4942,13 @@ export function MobilePreview({
                           <SettingsToggleRow
                             title="Show poster titles"
                             subtitle="Display title text under each poster"
-                            checked={layoutPrefs.showPosterTitles ?? true}
+                            checked={showPosterLabels}
                             onChange={(v) =>
-                              setLayoutPrefs((p) => ({ ...p, showPosterTitles: v }))
+                              setLayoutPrefs((p) => ({
+                                ...p,
+                                showPosterTitles: v,
+                                hidePosterLabels: !v,
+                              }))
                             }
                           />
                           <div className="h-px bg-[var(--yt-border)]" />
@@ -4949,355 +5162,1705 @@ export function MobilePreview({
                     </>
                   )}
 
-                  {/* SUB-PAGE 2: HOME & LAYOUT */}
-                  {settingsPage === 'home' && (
-                    <>
-                      <SettingsSectionHeader title="Layout" />
-                      <SettingsCard className="p-3 space-y-2.5">
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Shelf rows per catalog</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 1, label: '1' },
-                              { id: 2, label: '2' },
-                              { id: 3, label: '3' },
-                              { id: 4, label: '4' },
-                            ] as const}
-                            value={layoutPrefs.shelfRows}
-                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, shelfRows: val }))}
-                          />
-                        </div>
+                  {/* SUB-PAGE 2: HOME & LAYOUT (Restored 4-Tab Redesign: Hero · Catalog · Cards · Rows) */}
+                  {settingsPage === 'home' && (() => {
+                    const activeHeroMeta =
+                      HERO_STYLE_OPTIONS.find((o) => o.id === heroStyle) ?? HERO_STYLE_OPTIONS[0];
+                    const previewSourceItems =
+                      heroItems.length > 0 ? heroItems : PREVIEW_SHOWCASE_ITEMS;
+                    const normalizedPreviewSlides = normalizeHeroSlides(previewSourceItems);
+                    const safePreviewIdx =
+                      normalizedPreviewSlides.length > 0
+                        ? ((heroIndex % normalizedPreviewSlides.length) + normalizedPreviewSlides.length) %
+                          normalizedPreviewSlides.length
+                        : 0;
+                    const activePreviewSlide =
+                      normalizedPreviewSlides[safePreviewIdx] ?? normalizedPreviewSlides[0];
+                    const cardScale = 0.62;
+                    const cardPreviewW = Math.round(posterMetrics.widthDp * cardScale);
+                    const cardPreviewH = Math.round(posterMetrics.heightDp * cardScale);
+                    const hideLabels = !showPosterLabels;
+                    const landscapeOn = Boolean(layoutPrefs.landscapePosters);
+                    const backdropLogoOn = landscapeOn && Boolean(layoutPrefs.alwaysBackdropLogo);
 
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Hero style</p>
-                          <div className="space-y-1.5" role="radiogroup" aria-label="Hero style">
-                            {HERO_STYLE_OPTIONS.map((opt) => {
-                              const active = heroStyle === opt.id;
+                    const renderHeroPreviewActions = () =>
+                      heroVisibility.showWatch || heroVisibility.showSave || heroVisibility.showInfo ? (
+                        <div className="flex items-center gap-1.5 min-h-[24px]">
+                          {heroVisibility.showWatch && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-[#0d0e11] text-[9.5px] font-bold">
+                              <Play className="h-2.5 w-2.5 fill-current" />
+                              Watch
+                            </span>
+                          )}
+                          {heroVisibility.showSave && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 border border-white/15 text-white text-[9.5px] font-semibold backdrop-blur-sm">
+                              + Save
+                            </span>
+                          )}
+                          {heroVisibility.showInfo && (
+                            <span className="h-5 w-5 rounded-full border border-white/85 text-white text-[10px] font-bold inline-grid place-items-center">
+                              i
+                            </span>
+                          )}
+                        </div>
+                      ) : null;
+
+                    const renderHeroPreviewDots = (useRing = false) =>
+                      heroVisibility.showDots && normalizedPreviewSlides.length > 1 ? (
+                        <div className="flex items-center gap-1">
+                          {normalizedPreviewSlides.map((s, idx) => {
+                            const isAct = idx === safePreviewIdx;
+                            if (isAct && useRing) {
                               return (
                                 <button
-                                  key={opt.id}
+                                  key={`hp-dot-${s.item.id}`}
                                   type="button"
-                                  role="radio"
-                                  aria-checked={active}
-                                  onClick={() =>
-                                    setLayoutPrefs((p) => ({ ...p, heroStyle: opt.id }))
-                                  }
-                                  className={`w-full px-3 py-2 rounded-[10px] border text-left flex items-center justify-between gap-2 transition-colors ${
-                                    active
-                                      ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/10'
-                                      : 'border-[var(--yt-border)] bg-[var(--yt-bg)] hover:bg-[var(--yt-surface-2)]'
-                                  }`}
+                                  onClick={() => setHeroIndex(idx)}
+                                  aria-label={`Slide ${idx + 1}`}
+                                  className="h-3 w-3 rounded-full border-[1.8px] border-white/30 border-t-white border-r-white grid place-items-center"
                                 >
-                                  <div className="min-w-0">
-                                    <p className="text-[12.5px] font-semibold truncate">
-                                      {opt.label}
-                                    </p>
-                                    <p className="text-[11px] text-[var(--yt-muted)] line-clamp-1">
-                                      {opt.description}
-                                    </p>
-                                  </div>
-                                  {active && (
-                                    <Check className="h-4 w-4 text-[var(--yt-accent)] shrink-0" />
-                                  )}
+                                  <span className="h-1 w-1 rounded-full bg-white" />
                                 </button>
                               );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div className="space-y-0.5">
-                          <p className="text-[13px] font-bold pb-0.5">Hero elements</p>
-                          <SettingsToggleRow
-                            title="Watch button"
-                            subtitle="Primary play action in hero"
-                            checked={heroVisibility.showWatch}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowWatch: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Save button"
-                            subtitle="Add or remove from library in hero"
-                            checked={heroVisibility.showSave}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowSave: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Info button"
-                            subtitle="Open full title details from hero"
-                            checked={heroVisibility.showInfo}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowInfo: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Description"
-                            subtitle="Short synopsis text inside hero"
-                            checked={heroVisibility.showDescription}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowDescription: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Slide dots"
-                            subtitle="Carousel slide indicators in hero"
-                            checked={heroVisibility.showDots}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, heroShowDots: v }))}
-                          />
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div>
-                          <SettingsToggleRow
-                            title="Hide watched titles"
-                            subtitle="Skip completed items on Home"
-                            checked={Boolean(layoutPrefs.hideWatched)}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, hideWatched: v }))}
-                          />
-                          <div className="h-px bg-[var(--yt-border)]" />
-                          <SettingsToggleRow
-                            title="Auto-rotate hero"
-                            subtitle="Cycle featured titles automatically on Home"
-                            checked={layoutPrefs.autoRotateHero ?? true}
-                            onChange={(v) => setLayoutPrefs((p) => ({ ...p, autoRotateHero: v }))}
-                          />
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Inside collections</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'auto', label: 'Auto' },
-                              { id: 'tabs', label: 'Tabs' },
-                              { id: 'rows', label: 'Rows' },
-                            ] as const}
-                            value={layoutPrefs.folderView ?? 'auto'}
-                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, folderView: val }))}
-                          />
-                          <p className="text-[11px] text-[var(--yt-muted)] leading-snug pt-0.5">
-                            Auto uses the view saved in each collection.
-                          </p>
-                        </div>
-
-                        <div className="h-px bg-[var(--yt-border)]" />
-
-                        <div className="space-y-1.5">
-                          <p className="text-[13px] font-bold">Default library sort</p>
-                          <SettingsSegmentedRow
-                            options={[
-                              { id: 'recent', label: 'Recent' },
-                              { id: 'title', label: 'A–Z' },
-                              { id: 'year', label: 'Year' },
-                            ] as const}
-                            value={layoutPrefs.librarySort || 'recent'}
-                            onChange={(val) => setLayoutPrefs((p) => ({ ...p, librarySort: val }))}
-                          />
-                        </div>
-                      </SettingsCard>
-
-                      <SettingsSectionHeader
-                        title={`Rows on Home (${editableHomeRows.length})`}
-                        right={
-                          editableHomeRows.length > 0 ? (
-                            <div className="flex items-center gap-2 text-[11px] font-semibold">
-                              <button
-                                type="button"
-                                onClick={() => setHiddenHomeRows({})}
-                                className="text-[var(--yt-accent)] hover:opacity-80"
-                              >
-                                Show all
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next: Record<string, boolean> = {};
-                                  for (const r of editableHomeRows) next[r.key] = true;
-                                  setHiddenHomeRows(next);
-                                }}
-                                className="text-[var(--yt-muted)] hover:opacity-80"
-                              >
-                                Hide all
-                              </button>
-                            </div>
-                          ) : undefined
-                        }
-                      />
-                      <p className="text-[11px] text-[var(--yt-muted)] -mt-1.5 px-0.5">
-                        Use arrows to move a row, or tap its number to type a new position.
-                      </p>
-
-                      <SettingsCard className="px-1.5 py-1">
-                        {editableHomeRows.length === 0 ? (
-                          <p className="p-2.5 text-[12px] text-[var(--yt-muted)]">
-                            No rows yet. Add an addon in Addons &amp; Sources first.
-                          </p>
-                        ) : (
-                          editableHomeRows.map((row, idx) => {
-                            const visible = !hiddenHomeRows[row.key];
-                            const isEditing = editingRowKey === row.key;
+                            }
                             return (
-                              <div key={row.key}>
-                                {idx > 0 && <div className="h-px bg-[var(--yt-border)] mx-2" />}
-                                <div className="min-h-[52px] px-1 py-1.5 flex items-center gap-1.5">
-                                  <div className="flex flex-col shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => moveHomeRow(idx, idx - 1)}
-                                      disabled={idx === 0}
-                                      aria-label={`Move ${row.title} up`}
-                                      className="h-4.5 w-5 flex items-center justify-center text-[var(--yt-muted)] disabled:opacity-25 hover:text-[var(--yt-text)]"
-                                    >
-                                      <ChevronUp className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => moveHomeRow(idx, idx + 1)}
-                                      disabled={idx === editableHomeRows.length - 1}
-                                      aria-label={`Move ${row.title} down`}
-                                      className="h-4.5 w-5 flex items-center justify-center text-[var(--yt-muted)] disabled:opacity-25 hover:text-[var(--yt-text)]"
-                                    >
-                                      <ChevronDown className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
+                              <button
+                                key={`hp-dot-${s.item.id}`}
+                                type="button"
+                                onClick={() => setHeroIndex(idx)}
+                                aria-label={`Slide ${idx + 1}`}
+                                className={`h-1 rounded-full transition-all ${
+                                  isAct
+                                    ? 'w-3.5 bg-white'
+                                    : 'w-1 bg-white/35 hover:bg-white/60'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      ) : null;
 
-                                  {isEditing ? (
-                                    <form
-                                      onSubmit={(e) => {
-                                        e.preventDefault();
-                                        const parsed = Number.parseInt(rowPosDraft, 10);
-                                        if (!Number.isNaN(parsed)) {
-                                          moveHomeRow(idx, parsed - 1);
-                                        }
-                                        setEditingRowKey(null);
+                    const visibleRowsCount = editableHomeRows.filter(
+                      (r) => !hiddenHomeRows[r.key] && !addonsOffHome[r.addonTag]
+                    ).length;
+                    const qLower = rowSearchQuery.trim().toLowerCase();
+                    const filteredRows = editableHomeRows.filter(
+                      (r) =>
+                        !qLower ||
+                        r.title.toLowerCase().includes(qLower) ||
+                        r.subtitle.toLowerCase().includes(qLower) ||
+                        r.addonName.toLowerCase().includes(qLower)
+                    );
+                    const selectedCount = Object.values(selectedRowKeys).filter(Boolean).length;
+
+                    const byAddonGroups: Array<{
+                      tag: string;
+                      name: string;
+                      items: typeof editableHomeRows;
+                    }> = [];
+                    const seenTags = new Set<string>();
+                    for (const addon of enabledAddons) {
+                      const tag = addon.manifest.id;
+                      if (seenTags.has(tag)) continue;
+                      seenTags.add(tag);
+                      const items = editableHomeRows.filter((r) => r.addonTag === tag);
+                      if (items.length > 0) {
+                        byAddonGroups.push({ tag, name: addon.manifest.name, items });
+                      }
+                    }
+                    const continueRowItem = editableHomeRows.find((r) => r.isContinue);
+                    const collectionRowItems = editableHomeRows.filter((r) => r.isCollection);
+
+                    return (
+                      <div className="space-y-3 pt-0.5">
+                        {/* 4-Tab Segmented Bar: Hero | Catalog | Cards | Rows */}
+                        <div
+                          role="tablist"
+                          aria-label="Home and layout sections"
+                          className="grid grid-cols-4 gap-1 p-1 rounded-[14px] bg-[var(--yt-surface)] border border-[var(--yt-border)]"
+                        >
+                          {(
+                            [
+                              { id: 'hero', label: 'Hero' },
+                              { id: 'catalog', label: 'Catalog' },
+                              { id: 'cards', label: 'Cards' },
+                              { id: 'rows', label: 'Rows' },
+                            ] as const
+                          ).map((tab) => {
+                            const active = homeLayoutTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() => setHomeLayoutTab(tab.id)}
+                                className={`h-8 rounded-[10px] text-[12px] transition-colors whitespace-nowrap ${
+                                  active
+                                    ? 'bg-[var(--yt-accent)] text-white font-bold shadow-sm'
+                                    : 'text-[var(--yt-muted)] hover:text-[var(--yt-text)] font-semibold'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* TAB 1: HERO */}
+                        {homeLayoutTab === 'hero' && (
+                          <div className="space-y-3">
+                            {/* Sticky Pinned Live Hero Preview ONLY */}
+                            <div className="sticky top-0 z-20 -mx-3.5 px-3.5 pt-1 pb-2.5 bg-[var(--yt-bg)]/95 backdrop-blur-md border-b border-[var(--yt-border)]">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-1.5 w-1.5 rounded-full bg-[var(--yt-accent)]"
+                                  />
+                                  <span className="text-[10px] font-bold tracking-[0.06em] uppercase text-[var(--yt-accent)]">
+                                    LIVE HERO PREVIEW
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowLiveHeroPreview((v) => !v)}
+                                  className="text-[11px] font-semibold text-[var(--yt-accent)] hover:opacity-80"
+                                >
+                                  {showLiveHeroPreview ? 'Hide' : 'Show'}
+                                </button>
+                              </div>
+
+                              {showLiveHeroPreview && activePreviewSlide && (
+                                <div className="relative min-h-[214px] rounded-[16px] border border-white/10 bg-[#0c0e11] text-white overflow-hidden">
+                                  {heroStyle === 'centered-peek' && (
+                                    <div
+                                      className="flex flex-col items-center py-2.5 min-h-[214px]"
+                                      style={{
+                                        background: `radial-gradient(ellipse 90% 55% at 50% 22%, ${activePreviewSlide.ambientWash}, #0d0f13 78%)`,
                                       }}
                                     >
-                                      <input
-                                        autoFocus
-                                        type="number"
-                                        min={1}
-                                        max={editableHomeRows.length}
-                                        value={rowPosDraft}
-                                        onChange={(e) => setRowPosDraft(e.target.value)}
-                                        onBlur={() => setEditingRowKey(null)}
-                                        className="h-7 w-8 rounded-md border border-[var(--yt-accent)] bg-[var(--yt-bg)] text-center text-[11.5px] font-bold tabular-nums outline-none"
-                                      />
-                                    </form>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingRowKey(row.key);
-                                        setRowPosDraft(String(idx + 1));
-                                      }}
-                                      title="Tap to type new position"
-                                      className="h-7 w-7 rounded-md border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[11.5px] font-bold tabular-nums shrink-0"
-                                    >
-                                      {idx + 1}
-                                    </button>
+                                      <div className="relative w-full h-[108px] flex items-center justify-center gap-2 overflow-hidden">
+                                        {normalizedPreviewSlides.map((slide, idx) => {
+                                          const t = computeCenteredPeekCardStyle(
+                                            idx,
+                                            safePreviewIdx,
+                                            normalizedPreviewSlides.length,
+                                            0,
+                                            192
+                                          );
+                                          return (
+                                            <button
+                                              key={`hero-pv-peek-${slide.item.id}`}
+                                              type="button"
+                                              onClick={() => setHeroIndex(idx)}
+                                              aria-label={`Preview ${slide.item.name}`}
+                                              style={{
+                                                width: '188px',
+                                                height: '102px',
+                                                zIndex: t.zIndex,
+                                                opacity: t.opacity,
+                                                transform: `translate3d(${t.tx}px, 0, 0) scale(${t.scale})`,
+                                                filter: `brightness(${t.brightness})`,
+                                              }}
+                                              className="absolute rounded-[13px] overflow-hidden border border-white/15 bg-[#1a2128] shadow-xl transition-all duration-300"
+                                            >
+                                              <PosterImage
+                                                src={slide.item.background || slide.item.poster}
+                                                alt={slide.item.name}
+                                                className="w-full h-full"
+                                              />
+                                              <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/25" />
+                                              {idx === safePreviewIdx && (
+                                                <span className="absolute top-2 left-2.5 text-[8.5px] font-bold tracking-[0.04em] uppercase text-white">
+                                                  FEATURED
+                                                </span>
+                                              )}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      <div className="flex flex-col items-center text-center gap-1 px-4 pt-2 w-full">
+                                        <p className="font-display text-[13.5px] font-extrabold tracking-tight leading-tight truncate max-w-full">
+                                          {activePreviewSlide.item.name}
+                                        </p>
+                                        <p className="text-[9px] text-white/70 font-medium">
+                                          {[activePreviewSlide.year, activePreviewSlide.primaryGenre]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        </p>
+                                        {heroVisibility.showDescription &&
+                                          activePreviewSlide.item.description && (
+                                            <p className="text-[9px] leading-snug text-white/70 line-clamp-1 max-w-[96%]">
+                                              {activePreviewSlide.item.description}
+                                            </p>
+                                          )}
+                                        {renderHeroPreviewActions()}
+                                        {renderHeroPreviewDots(false)}
+                                      </div>
+                                    </div>
                                   )}
 
-                                  <div className="min-w-0 flex-1 pl-1">
-                                    <p className="text-[12px] font-semibold truncate leading-tight">
-                                      {row.title}
-                                    </p>
-                                    <p className="text-[10px] text-[var(--yt-muted)] truncate mt-0.5">
-                                      {row.subtitle}
-                                    </p>
-                                  </div>
+                                  {(heroStyle === 'portrait-fade' ||
+                                    heroStyle === 'portrait-rounded') && (() => {
+                                    const isRounded = heroStyle === 'portrait-rounded';
+                                    return (
+                                      <div
+                                        className={`relative min-h-[214px] flex flex-col justify-end p-3 ${
+                                          isRounded ? 'mb-2 rounded-b-[22px] shadow-xl overflow-hidden' : ''
+                                        }`}
+                                      >
+                                        <PosterImage
+                                          src={
+                                            activePreviewSlide.item.background ||
+                                            activePreviewSlide.item.poster
+                                          }
+                                          alt={activePreviewSlide.item.name}
+                                          className="absolute inset-0 w-full h-full object-cover"
+                                        />
+                                        <div className="absolute inset-0 bg-gradient-to-b from-[#0c0d10]/10 via-[#0c0d10]/65 to-[#0c0d10]/95" />
+                                        <span className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-sm text-[8.5px] font-bold tracking-[0.04em]">
+                                          {activePreviewSlide.kicker || 'Featured'}
+                                        </span>
+                                        <div className="relative z-10 flex flex-col items-start gap-1.5">
+                                          <p className="font-display text-[15px] font-extrabold tracking-tight leading-tight">
+                                            {activePreviewSlide.item.name}
+                                          </p>
+                                          <div className="flex items-center gap-1 flex-wrap">
+                                            {[
+                                              activePreviewSlide.year,
+                                              activePreviewSlide.item.type === 'series'
+                                                ? 'Series'
+                                                : 'Movie',
+                                              activePreviewSlide.primaryGenre,
+                                            ]
+                                              .filter(Boolean)
+                                              .map((pill) => (
+                                                <span
+                                                  key={pill}
+                                                  className="px-2 py-0.5 rounded-full bg-white/15 border border-white/15 text-[8.5px] font-semibold backdrop-blur-sm"
+                                                >
+                                                  {pill}
+                                                </span>
+                                              ))}
+                                          </div>
+                                          {renderHeroPreviewActions()}
+                                          <div className="flex items-end justify-between gap-2 w-full">
+                                            {heroVisibility.showDescription &&
+                                            activePreviewSlide.item.description ? (
+                                              <p className="text-[9px] leading-snug text-white/75 line-clamp-2 text-left flex-1">
+                                                {activePreviewSlide.item.description}
+                                              </p>
+                                            ) : (
+                                              <span />
+                                            )}
+                                            {renderHeroPreviewDots(isRounded)}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })()}
 
-                                  <SettingsToggleSwitch
-                                    checked={visible}
-                                    onChange={(next) =>
-                                      setHiddenHomeRows((prev) => ({
-                                        ...prev,
-                                        [row.key]: !next,
-                                      }))
-                                    }
-                                    label={`Show ${row.title}`}
-                                  />
-
-                                  {!row.isContinue && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setPendingDeleteRow({
-                                          key: row.key,
-                                          title: row.title,
-                                          isCollection: row.isCollection,
-                                          collectionId: row.collectionId,
-                                        });
-                                        setConfirmAction('delete-row');
+                                  {heroStyle === 'fanned-deck' && (
+                                    <div
+                                      className="flex flex-col items-center py-2.5 px-3 min-h-[214px]"
+                                      style={{
+                                        background: `radial-gradient(ellipse 85% 55% at 50% 24%, ${activePreviewSlide.ambientWash}, #0c0e11 78%)`,
                                       }}
-                                      aria-label={`Delete ${row.title}`}
-                                      className="h-7 w-6 rounded flex items-center justify-center text-[var(--yt-muted)] hover:text-[#FF4E45] shrink-0"
                                     >
-                                      <X className="h-3.5 w-3.5" />
-                                    </button>
+                                      <div className="relative w-full h-[112px] flex items-center justify-center mb-1">
+                                        {normalizedPreviewSlides.map((slide, idx) => {
+                                          const t = computeFannedDeckCardStyle(
+                                            idx,
+                                            safePreviewIdx,
+                                            normalizedPreviewSlides.length,
+                                            0,
+                                            72
+                                          );
+                                          return (
+                                            <button
+                                              key={`hero-pv-deck-${slide.item.id}`}
+                                              type="button"
+                                              onClick={() => setHeroIndex(idx)}
+                                              aria-label={`Preview ${slide.item.name}`}
+                                              style={{
+                                                width: '72px',
+                                                height: '100px',
+                                                zIndex: t.zIndex,
+                                                opacity: t.opacity,
+                                                transform: `translate3d(${t.translateXPercent}%, ${Math.round(
+                                                  t.translateY * 0.55
+                                                )}px, 0) scale(${t.scale}) rotate(${t.rotateZ}deg)`,
+                                                filter: `brightness(${t.brightness})`,
+                                              }}
+                                              className="absolute rounded-[10px] overflow-hidden border border-white/25 bg-[#192228] shadow-xl transition-all duration-300"
+                                            >
+                                              <PosterImage
+                                                src={slide.item.poster || slide.item.background}
+                                                alt={slide.item.name}
+                                                className="w-full h-full"
+                                              />
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      <div className="flex flex-col items-center text-center gap-1 w-full">
+                                        {activePreviewSlide.year && (
+                                          <span className="text-[9px] text-white/70 font-medium">
+                                            {activePreviewSlide.year}
+                                          </span>
+                                        )}
+                                        <p className="font-display text-[13.5px] font-extrabold tracking-tight leading-tight truncate max-w-full">
+                                          {activePreviewSlide.item.name}
+                                        </p>
+                                        <div className="flex items-center justify-center gap-1">
+                                          {activePreviewSlide.primaryGenre && (
+                                            <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/15 text-[8.5px] font-semibold">
+                                              {activePreviewSlide.primaryGenre}
+                                            </span>
+                                          )}
+                                          {activePreviewSlide.duration && (
+                                            <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/15 text-[8.5px] font-semibold">
+                                              {activePreviewSlide.duration}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {heroVisibility.showDescription &&
+                                          activePreviewSlide.item.description && (
+                                            <p className="text-[9px] leading-snug text-white/70 line-clamp-1 max-w-[96%]">
+                                              {activePreviewSlide.item.description}
+                                            </p>
+                                          )}
+                                        {renderHeroPreviewActions()}
+                                        {renderHeroPreviewDots(false)}
+                                      </div>
+                                    </div>
                                   )}
                                 </div>
+                              )}
+                            </div>
+
+                            {/* HERO STYLE 2x2 Grid Card */}
+                            <SettingsCard className="p-3 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                  HERO STYLE
+                                </span>
+                                <span className="px-2.5 py-0.5 rounded-full bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] text-[10px] font-semibold">
+                                  {activeHeroMeta.label}
+                                </span>
                               </div>
-                            );
-                          })
-                        )}
-                      </SettingsCard>
-
-                      <div className="flex gap-2 pt-1.5">
-                        <button
-                          type="button"
-                          onClick={() => importCollectionsInputRef.current?.click()}
-                          className="flex-1 h-9 rounded-[10px] bg-[var(--yt-accent)] hover:opacity-90 text-white text-[12px] font-semibold transition-[background-color,opacity]"
-                        >
-                          + Import collections
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCatalogRefreshNonce((n) => n + 1);
-                            showNotice('Refreshing home shelves…');
-                          }}
-                          className="flex-1 h-9 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[12px] font-semibold transition-colors"
-                        >
-                          ↻ Refresh
-                        </button>
-                      </div>
-
-                      {(() => {
-                        const removedCount = Object.values(removedHomeRows).filter(Boolean).length;
-                        const hasCustomOrder = homeRowOrder.length > 0;
-                        if (removedCount === 0 && !hasCustomOrder) return null;
-                        return (
-                          <div className="flex gap-2 pt-1.5">
-                            {hasCustomOrder && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setHomeRowOrder([]);
-                                  showNotice('Home row order reset');
-                                }}
-                                className="flex-1 h-9 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[12px] font-semibold transition-colors"
+                              <div
+                                className="grid grid-cols-2 gap-1.5"
+                                role="radiogroup"
+                                aria-label="Hero style"
                               >
-                                Reset row order
-                              </button>
-                            )}
-                            {removedCount > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRemovedHomeRows({});
-                                  showNotice('Deleted Home rows restored');
-                                }}
-                                className="flex-1 h-9 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[12px] font-semibold transition-colors"
+                                {HERO_STYLE_OPTIONS.map((opt) => {
+                                  const active = heroStyle === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={active}
+                                      onClick={() =>
+                                        setLayoutPrefs((p) => ({ ...p, heroStyle: opt.id }))
+                                      }
+                                      className={`h-9 px-2.5 rounded-[11px] border text-[11.5px] transition-colors truncate ${
+                                        active
+                                          ? 'bg-[var(--yt-accent)] border-[var(--yt-accent)] text-white font-bold shadow-sm'
+                                          : 'bg-[var(--yt-bg)] border-[var(--yt-border)] text-[var(--yt-text)] hover:bg-[var(--yt-surface-2)] font-semibold'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <p className="text-[11px] text-[var(--yt-muted)] leading-snug">
+                                {activeHeroMeta.description}.
+                              </p>
+                            </SettingsCard>
+
+                            {/* HERO ACTION BUTTONS Card */}
+                            <SettingsCard className="p-3 space-y-1">
+                              <p
+                                aria-label="Hero elements"
+                                className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] pb-1"
                               >
-                                Restore deleted ({removedCount})
-                              </button>
-                            )}
+                                HERO ACTION BUTTONS
+                              </p>
+                              <SettingsToggleRow
+                                title="Watch button"
+                                subtitle="Primary play action in hero"
+                                checked={heroVisibility.showWatch}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, heroShowWatch: v }))
+                                }
+                              />
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <SettingsToggleRow
+                                title="Save button"
+                                subtitle="Add or remove from library in hero"
+                                checked={heroVisibility.showSave}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, heroShowSave: v }))
+                                }
+                              />
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <SettingsToggleRow
+                                title="Info button"
+                                subtitle="Open full title details from hero"
+                                checked={heroVisibility.showInfo}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, heroShowInfo: v }))
+                                }
+                              />
+                            </SettingsCard>
+
+                            {/* HERO DISPLAY & CAROUSEL Card */}
+                            <SettingsCard className="p-3 space-y-1">
+                              <p className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] pb-1">
+                                HERO DISPLAY &amp; CAROUSEL
+                              </p>
+                              <SettingsToggleRow
+                                title="Description"
+                                subtitle="Short synopsis text inside hero"
+                                checked={heroVisibility.showDescription}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, heroShowDescription: v }))
+                                }
+                              />
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <SettingsToggleRow
+                                title="Slide dots"
+                                subtitle="Carousel slide indicators in hero"
+                                checked={heroVisibility.showDots}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, heroShowDots: v }))
+                                }
+                              />
+                              <div className="h-px bg-[var(--yt-border)]" />
+                              <SettingsToggleRow
+                                title="Auto-rotate hero"
+                                subtitle="Cycle featured titles automatically on Home"
+                                checked={layoutPrefs.autoRotateHero ?? true}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, autoRotateHero: v }))
+                                }
+                              />
+                            </SettingsCard>
                           </div>
-                        );
-                      })()}
-                    </>
-                  )}
+                        )}
+
+                        {/* TAB 2: CATALOG */}
+                        {homeLayoutTab === 'catalog' && (
+                          <div className="space-y-3">
+                            <SettingsCard className="p-3 space-y-2.5">
+                              <p className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                HOME SHELF GRID
+                              </p>
+                              <div className="space-y-2">
+                                <div>
+                                  <p className="text-[13px] font-bold">Shelf rows per catalog</p>
+                                  <p className="text-[11px] text-[var(--yt-muted)]">
+                                    Choose how many horizontal rows each catalog shows.
+                                  </p>
+                                </div>
+                                <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-[var(--yt-bg)] border border-[var(--yt-border)]">
+                                  {([1, 2, 3, 4] as const).map((n) => {
+                                    const active = layoutPrefs.shelfRows === n;
+                                    return (
+                                      <button
+                                        key={n}
+                                        type="button"
+                                        onClick={() =>
+                                          setLayoutPrefs((p) => ({ ...p, shelfRows: n }))
+                                        }
+                                        className={`h-8 rounded-full text-[12px] tabular-nums transition-colors ${
+                                          active
+                                            ? 'bg-[var(--yt-accent)] text-white font-bold shadow-sm'
+                                            : 'text-[var(--yt-muted)] hover:text-[var(--yt-text)] font-semibold'
+                                        }`}
+                                      >
+                                        {n}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="h-px bg-[var(--yt-border)]" />
+
+                              <SettingsToggleRow
+                                title="Hide watched titles"
+                                subtitle="Skip completed items on Home"
+                                checked={Boolean(layoutPrefs.hideWatched)}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, hideWatched: v }))
+                                }
+                              />
+                            </SettingsCard>
+
+                            <SettingsCard className="p-3 space-y-3">
+                              <p className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                COLLECTIONS &amp; LIBRARY
+                              </p>
+                              <div className="space-y-1.5">
+                                <p className="text-[13px] font-bold">Inside collections</p>
+                                <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[var(--yt-bg)] border border-[var(--yt-border)]">
+                                  {(
+                                    [
+                                      { id: 'auto', label: 'Auto' },
+                                      { id: 'tabs', label: 'Tabs' },
+                                      { id: 'rows', label: 'Rows' },
+                                    ] as const
+                                  ).map((opt) => {
+                                    const active = (layoutPrefs.folderView ?? 'auto') === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setLayoutPrefs((p) => ({ ...p, folderView: opt.id }))
+                                        }
+                                        className={`h-8 rounded-full text-[12px] transition-colors ${
+                                          active
+                                            ? 'bg-[var(--yt-accent)] text-white font-bold shadow-sm'
+                                            : 'text-[var(--yt-muted)] hover:text-[var(--yt-text)] font-semibold'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <p className="text-[11px] text-[var(--yt-muted)] leading-snug pt-0.5">
+                                  Auto uses the view saved in each collection.
+                                </p>
+                              </div>
+
+                              <div className="h-px bg-[var(--yt-border)]" />
+
+                              <div className="space-y-1.5">
+                                <p className="text-[13px] font-bold">Default library sort</p>
+                                <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[var(--yt-bg)] border border-[var(--yt-border)]">
+                                  {(
+                                    [
+                                      { id: 'recent', label: 'Recent' },
+                                      { id: 'title', label: 'A–Z' },
+                                      { id: 'year', label: 'Year' },
+                                    ] as const
+                                  ).map((opt) => {
+                                    const active = (layoutPrefs.librarySort || 'recent') === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setLayoutPrefs((p) => ({ ...p, librarySort: opt.id }))
+                                        }
+                                        className={`h-8 rounded-full text-[12px] transition-colors ${
+                                          active
+                                            ? 'bg-[var(--yt-accent)] text-white font-bold shadow-sm'
+                                            : 'text-[var(--yt-muted)] hover:text-[var(--yt-text)] font-semibold'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </SettingsCard>
+                          </div>
+                        )}
+
+                        {/* TAB 3: CARDS */}
+                        {homeLayoutTab === 'cards' && (
+                          <div className="space-y-3">
+                            {/* Sticky Pinned Live Card Preview */}
+                            <div className="sticky top-0 z-20 -mx-3.5 px-3.5 pt-1 pb-2.5 bg-[var(--yt-bg)]/95 backdrop-blur-md border-b border-[var(--yt-border)]">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-1.5 w-1.5 rounded-full bg-[var(--yt-accent)]"
+                                  />
+                                  <span className="text-[10px] font-bold tracking-[0.06em] uppercase text-[var(--yt-accent)]">
+                                    LIVE CARD PREVIEW
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowLiveCardPreview((v) => !v)}
+                                  className="text-[11px] font-semibold text-[var(--yt-accent)] hover:opacity-80"
+                                >
+                                  {showLiveCardPreview ? 'Hide' : 'Show'}
+                                </button>
+                              </div>
+
+                              {showLiveCardPreview && (
+                                <div className="flex items-center gap-3.5 bg-[var(--yt-bg)] border border-[var(--yt-border)] rounded-[14px] p-3">
+                                  <div className="w-[118px] min-h-[116px] flex flex-col items-center justify-center shrink-0 gap-1.5">
+                                    <div
+                                      style={{
+                                        width: `${cardPreviewW}px`,
+                                        height: `${cardPreviewH}px`,
+                                        borderRadius: `${posterMetrics.radiusDp}px`,
+                                        background: backdropLogoOn
+                                          ? 'linear-gradient(180deg, transparent 35%, rgba(0,0,0,0.75) 100%), radial-gradient(circle at 65% 32%, rgba(245,10,63,0.55), #1c131a 70%)'
+                                          : 'linear-gradient(155deg, #2b2e38 0%, #14161b 100%)',
+                                        ...getDepthBorderStyle(true),
+                                      }}
+                                      className="relative overflow-hidden transition-all duration-200 flex items-end justify-start p-1.5"
+                                    >
+                                      {posterDepth.enabled && posterDepth.sheenAlpha > 0 && (
+                                        <div
+                                          aria-hidden="true"
+                                          className="pointer-events-none absolute inset-0"
+                                          style={{
+                                            background: `linear-gradient(180deg, rgba(255,255,255,${posterDepth.sheenAlpha}) 0%, transparent 45%)`,
+                                          }}
+                                        />
+                                      )}
+                                      {showInLibBadge && (
+                                        <span className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-full bg-[var(--yt-accent)] text-white text-[7.5px] font-bold shadow">
+                                          In library
+                                        </span>
+                                      )}
+                                      {backdropLogoOn && (
+                                        <span className="relative z-10 font-display text-[9px] font-extrabold tracking-wide uppercase text-white">
+                                          SOLSTICE
+                                        </span>
+                                      )}
+                                    </div>
+                                    {!hideLabels && (
+                                      <p className="font-display text-[10px] font-semibold truncate max-w-[112px]">
+                                        Solstice Drift
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  <div className="min-w-0 flex-1 space-y-1.5 font-mono text-[11.5px] tabular-nums">
+                                    <p className="text-[var(--yt-text)] font-semibold">
+                                      Width: {posterMetrics.widthDp}dp
+                                    </p>
+                                    <p className="text-[var(--yt-text)] font-semibold">
+                                      Corner radius: {posterMetrics.radiusDp}dp
+                                    </p>
+                                    <p className="text-[var(--yt-muted)] font-medium">
+                                      Height: {posterMetrics.heightDp}dp
+                                    </p>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* CARD 1: POSTER CARD STYLE */}
+                            <SettingsCard className="p-3 space-y-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <p className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                    POSTER CARD STYLE
+                                  </p>
+                                  <p className="text-[11px] text-[var(--yt-muted)] pt-0.5">
+                                    Tune card width and corner radius.
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLayoutPrefs((p) => ({
+                                      ...p,
+                                      posterSize: 'compact',
+                                      posterWidthPreset: 'compact',
+                                      posterRadiusPreset: 'pill',
+                                      landscapePosters: false,
+                                      hidePosterLabels: true,
+                                      showPosterTitles: false,
+                                      alwaysBackdropLogo: false,
+                                      showInLibraryBadge: true,
+                                    }));
+                                    showNotice('Poster Card Style reset');
+                                  }}
+                                  className="text-[11px] font-semibold text-[var(--yt-accent)] hover:opacity-80 whitespace-nowrap shrink-0"
+                                >
+                                  Reset to Default
+                                </button>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                <p className="text-[12.5px] font-bold">
+                                  Width ({posterMetrics.widthLabel})
+                                </p>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {POSTER_WIDTH_OPTIONS.map((opt) => {
+                                    const active = posterMetrics.widthPreset === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setLayoutPrefs((p) => ({
+                                            ...p,
+                                            posterWidthPreset: opt.id as PosterWidthPreset,
+                                            posterSize:
+                                              opt.id === 'compact' || opt.id === 'dense'
+                                                ? 'compact'
+                                                : 'normal',
+                                          }))
+                                        }
+                                        className={`h-8 px-2 rounded-[10px] border text-[11.5px] transition-colors truncate ${
+                                          active
+                                            ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] font-bold'
+                                            : 'border-[var(--yt-border)] bg-[var(--yt-bg)] text-[var(--yt-text)] hover:bg-[var(--yt-surface-2)] font-semibold'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                <p className="text-[12.5px] font-bold">
+                                  Corner Radius ({posterMetrics.radiusLabel})
+                                </p>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {POSTER_RADIUS_OPTIONS.map((opt) => {
+                                    const active = posterMetrics.radiusPreset === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setLayoutPrefs((p) => ({
+                                            ...p,
+                                            posterRadiusPreset: opt.id as PosterRadiusPreset,
+                                          }))
+                                        }
+                                        className={`h-8 px-2 rounded-[10px] border text-[11.5px] transition-colors truncate ${
+                                          active
+                                            ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] font-bold'
+                                            : 'border-[var(--yt-border)] bg-[var(--yt-bg)] text-[var(--yt-text)] hover:bg-[var(--yt-surface-2)] font-semibold'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="h-px bg-[var(--yt-border)]" />
+
+                              <SettingsToggleRow
+                                title="Landscape Posters"
+                                subtitle=""
+                                checked={landscapeOn}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, landscapePosters: v }))
+                                }
+                              />
+                              <SettingsToggleRow
+                                title="Hide labels"
+                                subtitle=""
+                                checked={hideLabels}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({
+                                    ...p,
+                                    hidePosterLabels: v,
+                                    showPosterTitles: !v,
+                                  }))
+                                }
+                              />
+                              <div className={landscapeOn ? '' : 'opacity-40 pointer-events-none'}>
+                                <SettingsToggleRow
+                                  title="Always backdrop with logo for landscape posters"
+                                  subtitle=""
+                                  checked={Boolean(layoutPrefs.alwaysBackdropLogo)}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({ ...p, alwaysBackdropLogo: v }))
+                                  }
+                                />
+                              </div>
+                              <SettingsToggleRow
+                                title='Show "In library" badge'
+                                subtitle=""
+                                checked={showInLibBadge}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, showInLibraryBadge: v }))
+                                }
+                              />
+                            </SettingsCard>
+
+                            {/* CARD 2: CUSTOM POSTER SOURCE */}
+                            <SettingsCard className="p-3 space-y-2.5">
+                              <p className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                CUSTOM POSTER SOURCE
+                              </p>
+                              <p className="text-[11px] text-[var(--yt-muted)] leading-snug -mt-1">
+                                Provide a poster URL pattern from an external service. If a placeholder has no value for a given title, the original poster is used instead.
+                              </p>
+                              <textarea
+                                rows={2}
+                                value={customPosterUrlDraft}
+                                onChange={(e) => setCustomPosterUrlDraft(e.target.value)}
+                                placeholder="https://example.com/poster?id={id}&id_type={id_type}&type={type}"
+                                className="w-full rounded-[11px] border border-[var(--yt-border)] bg-[var(--yt-bg)] px-2.5 py-2 text-[11px] font-mono text-[var(--yt-text)] outline-none focus:border-[var(--yt-accent)] resize-none leading-snug"
+                              />
+                              <div className="flex justify-start">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const val = customPosterUrlDraft.trim();
+                                    if (val && !/^https?:\/\//i.test(val)) {
+                                      showNotice('URL must start with http:// or https://');
+                                      return;
+                                    }
+                                    setLayoutPrefs((p) => ({ ...p, customPosterUrl: val }));
+                                    showNotice(
+                                      val
+                                        ? 'Custom poster source saved'
+                                        : 'Cleared custom poster source'
+                                    );
+                                  }}
+                                  className="px-5 py-2 rounded-[12px] bg-[var(--yt-accent)] hover:opacity-90 text-white text-[12px] font-bold"
+                                >
+                                  Save
+                                </button>
+                              </div>
+                            </SettingsCard>
+
+                            {/* CARD 3: CARD DEPTH EFFECT */}
+                            <SettingsCard className="p-3 space-y-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <p className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                    CARD DEPTH EFFECT
+                                  </p>
+                                  <p className="text-[11px] text-[var(--yt-muted)] pt-0.5 leading-snug">
+                                    Adds a lit top edge and a soft sheen to image cards for a subtle sense of depth.
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLayoutPrefs((p) => ({
+                                      ...p,
+                                      depthEnabled: true,
+                                      depthEdgeGlow: 'subtle',
+                                      depthTopSheen: 'soft',
+                                      depthEdgeCoverage: 'half',
+                                      depthApplyPosters: true,
+                                      depthApplyCW: true,
+                                      depthApplyEpisodes: true,
+                                      depthApplyCast: true,
+                                      depthApplyTrailers: true,
+                                    }));
+                                    showNotice('Card Depth Effect reset');
+                                  }}
+                                  className="text-[11px] font-semibold text-[var(--yt-accent)] hover:opacity-80 whitespace-nowrap shrink-0"
+                                >
+                                  Reset to Default
+                                </button>
+                              </div>
+
+                              <SettingsToggleRow
+                                title="Enable depth effect"
+                                subtitle=""
+                                checked={posterDepth.enabled}
+                                onChange={(v) =>
+                                  setLayoutPrefs((p) => ({ ...p, depthEnabled: v }))
+                                }
+                              />
+
+                              <div
+                                className={`space-y-3 transition-opacity ${
+                                  posterDepth.enabled ? '' : 'opacity-40 pointer-events-none'
+                                }`}
+                              >
+                                <div className="space-y-1.5">
+                                  <p className="text-[12.5px] font-bold">
+                                    Edge glow ({posterDepth.glowLabel})
+                                  </p>
+                                  <div className="grid grid-cols-3 gap-1.5">
+                                    {CARD_EDGE_GLOW_OPTIONS.map((opt) => {
+                                      const active = posterDepth.glow === opt.id;
+                                      return (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            setLayoutPrefs((p) => ({
+                                              ...p,
+                                              depthEdgeGlow: opt.id as CardEdgeGlow,
+                                            }))
+                                          }
+                                          className={`h-8 rounded-[10px] border text-[11.5px] transition-colors ${
+                                            active
+                                              ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] font-bold'
+                                              : 'border-[var(--yt-border)] bg-[var(--yt-bg)] text-[var(--yt-text)] font-semibold'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  <p className="text-[12.5px] font-bold">
+                                    Top sheen ({posterDepth.sheenLabel})
+                                  </p>
+                                  <div className="grid grid-cols-3 gap-1.5">
+                                    {CARD_TOP_SHEEN_OPTIONS.map((opt) => {
+                                      const active = posterDepth.sheen === opt.id;
+                                      return (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            setLayoutPrefs((p) => ({
+                                              ...p,
+                                              depthTopSheen: opt.id as CardTopSheen,
+                                            }))
+                                          }
+                                          className={`h-8 rounded-[10px] border text-[11.5px] transition-colors ${
+                                            active
+                                              ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] font-bold'
+                                              : 'border-[var(--yt-border)] bg-[var(--yt-bg)] text-[var(--yt-text)] font-semibold'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  <p className="text-[12.5px] font-bold">
+                                    Edge coverage (
+                                    {CARD_EDGE_COVERAGE_OPTIONS.find(
+                                      (o) => o.id === posterDepth.coverage
+                                    )?.label ?? 'Half'}
+                                    )
+                                  </p>
+                                  <div className="grid grid-cols-3 gap-1.5">
+                                    {CARD_EDGE_COVERAGE_OPTIONS.map((opt) => {
+                                      const active = posterDepth.coverage === opt.id;
+                                      return (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            setLayoutPrefs((p) => ({
+                                              ...p,
+                                              depthEdgeCoverage: opt.id as CardEdgeCoverage,
+                                            }))
+                                          }
+                                          className={`h-8 rounded-[10px] border text-[11px] transition-colors ${
+                                            active
+                                              ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/15 text-[var(--yt-accent)] font-bold'
+                                              : 'border-[var(--yt-border)] bg-[var(--yt-bg)] text-[var(--yt-text)] font-semibold'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                <div className="h-px bg-[var(--yt-border)]" />
+                                <p className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                                  APPLY TO
+                                </p>
+
+                                <SettingsToggleRow
+                                  title="Posters"
+                                  subtitle=""
+                                  checked={layoutPrefs.depthApplyPosters !== false}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({ ...p, depthApplyPosters: v }))
+                                  }
+                                />
+                                <SettingsToggleRow
+                                  title="Continue Watching"
+                                  subtitle=""
+                                  checked={layoutPrefs.depthApplyCW !== false}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({ ...p, depthApplyCW: v }))
+                                  }
+                                />
+                                <SettingsToggleRow
+                                  title="Episode cards"
+                                  subtitle=""
+                                  checked={layoutPrefs.depthApplyEpisodes !== false}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({ ...p, depthApplyEpisodes: v }))
+                                  }
+                                />
+                                <SettingsToggleRow
+                                  title="Cast"
+                                  subtitle=""
+                                  checked={layoutPrefs.depthApplyCast !== false}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({ ...p, depthApplyCast: v }))
+                                  }
+                                />
+                                <SettingsToggleRow
+                                  title="Trailers"
+                                  subtitle=""
+                                  checked={layoutPrefs.depthApplyTrailers !== false}
+                                  onChange={(v) =>
+                                    setLayoutPrefs((p) => ({ ...p, depthApplyTrailers: v }))
+                                  }
+                                />
+                              </div>
+                            </SettingsCard>
+                          </div>
+                        )}
+
+                        {/* TAB 4: ROWS */}
+                        {homeLayoutTab === 'rows' && (
+                          <div className="space-y-2.5 pb-14">
+                            {/* All rows | By add-on segmented toggle */}
+                            <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-[var(--yt-bg)] border border-[var(--yt-border)]">
+                              {(
+                                [
+                                  { id: 'all', label: 'All rows' },
+                                  { id: 'source', label: 'By add-on' },
+                                ] as const
+                              ).map((mode) => {
+                                const active = rowViewMode === mode.id;
+                                return (
+                                  <button
+                                    key={mode.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setRowViewMode(mode.id);
+                                      setRowSelectMode(false);
+                                      setSelectedRowKeys({});
+                                    }}
+                                    className={`h-8 rounded-full text-[12px] transition-colors ${
+                                      active
+                                        ? 'bg-[var(--yt-accent)] text-white font-bold shadow-sm'
+                                        : 'text-[var(--yt-muted)] hover:text-[var(--yt-text)] font-semibold'
+                                    }`}
+                                  >
+                                    {mode.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {rowViewMode === 'all' ? (
+                              <>
+                                {/* Live search bar */}
+                                <div className="relative flex items-center">
+                                  <Search className="h-3.5 w-3.5 text-[var(--yt-muted)] absolute left-3 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    value={rowSearchQuery}
+                                    onChange={(e) => setRowSearchQuery(e.target.value)}
+                                    placeholder="Search rows or add-ons..."
+                                    className="w-full h-9 rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-surface)] pl-8.5 pr-3 text-[12px] text-[var(--yt-text)] outline-none focus:border-[var(--yt-accent)]"
+                                  />
+                                </div>
+
+                                {/* Toolbar */}
+                                <div className="flex items-center justify-between gap-2 px-0.5">
+                                  <p className="text-[12px] font-semibold">
+                                    {editableHomeRows.length} rows{' '}
+                                    <span className="text-[var(--yt-muted)] font-normal">
+                                      ({visibleRowsCount} shown)
+                                    </span>
+                                  </p>
+                                  <div className="flex items-center gap-2.5 text-[11.5px] font-semibold">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRowSelectMode((v) => !v);
+                                        setSelectedRowKeys({});
+                                      }}
+                                      className="text-[var(--yt-accent)] hover:opacity-80"
+                                    >
+                                      {rowSelectMode ? 'Done' : 'Select'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setHiddenHomeRows({});
+                                        setAddonsOffHome({});
+                                        showNotice('All rows shown on Home');
+                                      }}
+                                      className="text-[var(--yt-muted)] hover:text-[var(--yt-text)]"
+                                    >
+                                      Show all
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setUndoRowsSnapshot(captureRowsSnapshot());
+                                        const next: Record<string, boolean> = {};
+                                        for (const r of editableHomeRows) next[r.key] = true;
+                                        setHiddenHomeRows(next);
+                                        showNotice('All rows hidden', true);
+                                      }}
+                                      className="text-[var(--yt-muted)] hover:text-[var(--yt-text)]"
+                                    >
+                                      Hide all
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Multi-select bar */}
+                                {rowSelectMode && (
+                                  <div className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--yt-accent)]/35 bg-[var(--yt-accent)]/12 px-3 py-2 text-[12px] font-semibold">
+                                    <span>{selectedCount} selected</span>
+                                    <div className="flex items-center gap-3 text-[11.5px]">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setHiddenHomeRows((prev) => {
+                                            const next = { ...prev };
+                                            for (const k of Object.keys(selectedRowKeys)) {
+                                              if (selectedRowKeys[k]) delete next[k];
+                                            }
+                                            return next;
+                                          });
+                                          setRowSelectMode(false);
+                                          setSelectedRowKeys({});
+                                        }}
+                                        className="text-[var(--yt-accent)] font-bold"
+                                      >
+                                        Show
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setHiddenHomeRows((prev) => {
+                                            const next = { ...prev };
+                                            for (const k of Object.keys(selectedRowKeys)) {
+                                              if (selectedRowKeys[k]) next[k] = true;
+                                            }
+                                            return next;
+                                          });
+                                          setRowSelectMode(false);
+                                          setSelectedRowKeys({});
+                                        }}
+                                        className="text-[var(--yt-muted)]"
+                                      >
+                                        Hide
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+
+                                <p className="text-[11px] text-[var(--yt-muted)] px-0.5">
+                                  Drag ≡ to reorder, or tap a row number to jump to a position.
+                                </p>
+
+                                {/* Rows list */}
+                                <div className="space-y-1.5">
+                                  {filteredRows.length === 0 ? (
+                                    <p className="py-6 text-center text-[11.5px] text-[var(--yt-muted)]">
+                                      {qLower
+                                        ? `No rows match "${rowSearchQuery}".`
+                                        : 'No rows yet. Add an addon in Addons & Sources first.'}
+                                    </p>
+                                  ) : (
+                                    filteredRows.map((row) => {
+                                      const idx = editableHomeRows.findIndex((r) => r.key === row.key);
+                                      const visible = !hiddenHomeRows[row.key];
+                                      const overruled = Boolean(addonsOffHome[row.addonTag]);
+                                      const isEditing = editingRowKey === row.key;
+                                      const isPicked = Boolean(selectedRowKeys[row.key]);
+                                      const canDrag = !rowSelectMode && !qLower;
+                                      return (
+                                        <div
+                                          key={row.key}
+                                          draggable={canDrag}
+                                          onDragStart={() => {
+                                            if (!canDrag) return;
+                                            setDragRowKey(row.key);
+                                          }}
+                                          onDragEnd={() => {
+                                            setDragRowKey(null);
+                                            setDragOverRowKey(null);
+                                          }}
+                                          onDragOver={(e) => {
+                                            if (!canDrag || !dragRowKey || dragRowKey === row.key) return;
+                                            e.preventDefault();
+                                            setDragOverRowKey(row.key);
+                                          }}
+                                          onDragLeave={() => {
+                                            if (dragOverRowKey === row.key) setDragOverRowKey(null);
+                                          }}
+                                          onDrop={(e) => {
+                                            e.preventDefault();
+                                            if (!canDrag || !dragRowKey || dragRowKey === row.key) return;
+                                            const fromIdx = editableHomeRows.findIndex((r) => r.key === dragRowKey);
+                                            if (fromIdx >= 0 && idx >= 0) moveHomeRow(fromIdx, idx);
+                                            setDragRowKey(null);
+                                            setDragOverRowKey(null);
+                                          }}
+                                          className={`flex items-center gap-2 rounded-[15px] border px-2.5 py-2 transition-all ${
+                                            isPicked
+                                              ? 'border-[var(--yt-accent)] bg-[var(--yt-accent)]/10'
+                                              : dragOverRowKey === row.key
+                                              ? 'border-[var(--yt-accent)] bg-[var(--yt-surface)]'
+                                              : 'border-[var(--yt-border)] bg-[var(--yt-surface)]'
+                                          } ${dragRowKey === row.key ? 'opacity-50 scale-[0.98]' : ''}`}
+                                        >
+                                          {rowSelectMode ? (
+                                            <button
+                                              type="button"
+                                              aria-label="Select row"
+                                              onClick={() =>
+                                                setSelectedRowKeys((prev) => ({
+                                                  ...prev,
+                                                  [row.key]: !prev[row.key],
+                                                }))
+                                              }
+                                              className={`h-5 w-5 rounded-[6px] border shrink-0 grid place-items-center text-[11px] font-bold ${
+                                                isPicked
+                                                  ? 'bg-[var(--yt-accent)] border-[var(--yt-accent)] text-white'
+                                                  : 'bg-[var(--yt-bg)] border-[var(--yt-border)] text-transparent'
+                                              }`}
+                                            >
+                                              ✓
+                                            </button>
+                                          ) : (
+                                            <>
+                                              <span
+                                                title={canDrag ? 'Drag to reorder' : 'Clear search to reorder'}
+                                                className={`shrink-0 text-[var(--yt-muted)] ${
+                                                  canDrag ? 'cursor-grab' : 'opacity-30'
+                                                }`}
+                                              >
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                                                  <path d="M4 7h16M4 12h16M4 17h16" />
+                                                </svg>
+                                              </span>
+                                              {isEditing ? (
+                                                <form
+                                                  onSubmit={(e) => {
+                                                    e.preventDefault();
+                                                    const parsed = Number.parseInt(rowPosDraft, 10);
+                                                    if (!Number.isNaN(parsed)) {
+                                                      moveHomeRow(idx, parsed - 1);
+                                                    }
+                                                    setEditingRowKey(null);
+                                                  }}
+                                                >
+                                                  <input
+                                                    autoFocus
+                                                    type="number"
+                                                    min={1}
+                                                    max={editableHomeRows.length}
+                                                    value={rowPosDraft}
+                                                    onChange={(e) => setRowPosDraft(e.target.value)}
+                                                    onBlur={() => setEditingRowKey(null)}
+                                                    className="h-6 w-7 rounded-full border border-[var(--yt-accent)] bg-[var(--yt-bg)] text-center text-[11px] font-mono font-bold tabular-nums outline-none"
+                                                  />
+                                                </form>
+                                              ) : (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setEditingRowKey(row.key);
+                                                    setRowPosDraft(String(idx + 1));
+                                                  }}
+                                                  title="Tap to change position"
+                                                  className="h-6 min-w-[24px] px-1 rounded-full border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[11px] font-mono font-bold tabular-nums shrink-0"
+                                                >
+                                                  {idx + 1}
+                                                </button>
+                                              )}
+                                            </>
+                                          )}
+
+                                          <div className="min-w-0 flex-1">
+                                            <p className={`text-[12.5px] font-semibold truncate leading-tight ${visible && !overruled ? '' : 'opacity-55'}`}>
+                                              {row.title}
+                                            </p>
+                                            <p className="text-[10.5px] text-[var(--yt-muted)] truncate mt-0.5">
+                                              {row.subtitle}
+                                            </p>
+                                          </div>
+
+                                          <div className={overruled ? 'opacity-40' : ''}>
+                                            <SettingsToggleSwitch
+                                              checked={visible}
+                                              onChange={(next) => {
+                                                setHiddenHomeRows((prev) => ({
+                                                  ...prev,
+                                                  [row.key]: !next,
+                                                }));
+                                                if (overruled && next) {
+                                                  showNotice('Its add-on is off under By add-on');
+                                                }
+                                              }}
+                                              label={`Show ${row.title}`}
+                                            />
+                                          </div>
+
+                                          {!row.isContinue && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setUndoRowsSnapshot(captureRowsSnapshot());
+                                                if (row.isCollection && row.collectionId) {
+                                                  onCollectionsChange(
+                                                    collections.map((c) =>
+                                                      c.id === row.collectionId
+                                                        ? { ...c, showOnHome: false }
+                                                        : c
+                                                    )
+                                                  );
+                                                } else {
+                                                  setRemovedHomeRows((prev) => ({
+                                                    ...prev,
+                                                    [row.key]: true,
+                                                  }));
+                                                }
+                                                showNotice(`Removed "${row.title}"`, true);
+                                              }}
+                                              aria-label={`Remove ${row.title}`}
+                                              className="h-6 w-6 rounded-[8px] flex items-center justify-center text-[var(--yt-muted)] hover:text-[#FF4E45] hover:bg-[#FF4E45]/15 shrink-0"
+                                            >
+                                              <X className="h-3.5 w-3.5" />
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })
+                                  )}
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                {/* By add-on helper */}
+                                <p className="text-[11px] text-[var(--yt-muted)] px-0.5">
+                                  Home shows a row on the Home screen. Catalog shows it in the add-on&apos;s own catalog.
+                                </p>
+
+                                {/* 1. Continue watching standalone card */}
+                                {continueRowItem && (
+                                  <div className="rounded-[16px] border border-[var(--yt-border)] bg-[var(--yt-surface)] px-3 py-2.5 flex items-center justify-between gap-2.5">
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[13px] font-bold truncate">
+                                        {continueRowItem.title}
+                                      </p>
+                                      <p className="text-[10.5px] text-[var(--yt-muted)] truncate mt-0.5">
+                                        {continueRowItem.subtitle}
+                                      </p>
+                                    </div>
+                                    <div className="flex flex-col items-center gap-1 shrink-0">
+                                      <SettingsToggleSwitch
+                                        checked={!hiddenHomeRows[continueRowItem.key]}
+                                        onChange={(next) =>
+                                          setHiddenHomeRows((prev) => ({
+                                            ...prev,
+                                            [continueRowItem.key]: !next,
+                                          }))
+                                        }
+                                        label="Continue watching Home"
+                                      />
+                                      <span className="text-[9.5px] font-semibold text-[var(--yt-muted)]">
+                                        Home
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* 2. Add-on expandable accordion cards */}
+                                {byAddonGroups.map((group) => {
+                                  const isExp = Boolean(expandedAddonGroups[group.tag]);
+                                  const groupHomeOff = Boolean(addonsOffHome[group.tag]);
+                                  const groupCatOff = Boolean(addonsOffSource[group.tag]);
+                                  const homeOn = groupHomeOff
+                                    ? 0
+                                    : group.items.filter((r) => !hiddenHomeRows[r.key]).length;
+                                  const catOn = groupCatOff
+                                    ? 0
+                                    : group.items.filter((r) => !rowsOffSource[r.key]).length;
+                                  return (
+                                    <div
+                                      key={`grp-${group.tag}`}
+                                      className={`rounded-[16px] border bg-[var(--yt-surface)] overflow-hidden ${
+                                        isExp ? 'border-white/20' : 'border-[var(--yt-border)]'
+                                      }`}
+                                    >
+                                      <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+                                        <button
+                                          type="button"
+                                          aria-expanded={isExp}
+                                          onClick={() =>
+                                            setExpandedAddonGroups((prev) => ({
+                                              ...prev,
+                                              [group.tag]: !prev[group.tag],
+                                            }))
+                                          }
+                                          className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                                        >
+                                          <ChevronRight
+                                            className={`h-4 w-4 text-[var(--yt-muted)] shrink-0 transition-transform ${
+                                              isExp ? 'rotate-90 text-[var(--yt-text)]' : ''
+                                            }`}
+                                          />
+                                          <div className="min-w-0 flex-1">
+                                            <p className="text-[13px] font-bold truncate">
+                                              {group.name}
+                                            </p>
+                                            <p className="text-[10.5px] text-[var(--yt-muted)] truncate mt-0.5 tabular-nums">
+                                              {homeOn}/{group.items.length} Home · {catOn}/{group.items.length} Catalog
+                                            </p>
+                                          </div>
+                                        </button>
+
+                                        <div className="flex items-center gap-2.5 shrink-0">
+                                          <div className="flex flex-col items-center gap-1">
+                                            <SettingsToggleSwitch
+                                              checked={!groupHomeOff}
+                                              onChange={(next) =>
+                                                setAddonsOffHome((prev) => ({
+                                                  ...prev,
+                                                  [group.tag]: !next,
+                                                }))
+                                              }
+                                              label={`${group.name} Home`}
+                                            />
+                                            <span className="text-[9.5px] font-semibold text-[var(--yt-muted)]">
+                                              Home
+                                            </span>
+                                          </div>
+                                          <div className="flex flex-col items-center gap-1">
+                                            <SettingsToggleSwitch
+                                              checked={!groupCatOff}
+                                              onChange={(next) =>
+                                                setAddonsOffSource((prev) => ({
+                                                  ...prev,
+                                                  [group.tag]: !next,
+                                                }))
+                                              }
+                                              label={`${group.name} Catalog`}
+                                            />
+                                            <span className="text-[9.5px] font-semibold text-[var(--yt-muted)]">
+                                              Catalog
+                                            </span>
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      {isExp && (
+                                        <div className="border-t border-[var(--yt-border)] bg-black/15 divide-y divide-white/[0.04]">
+                                          {group.items.map((row) => (
+                                            <div
+                                              key={`grp-child-${row.key}`}
+                                              className="pl-8 pr-3 py-2 flex items-center justify-between gap-2"
+                                            >
+                                              <span className="text-[12px] font-medium text-[var(--yt-text)]/90 truncate flex-1 min-w-0">
+                                                {row.title}
+                                              </span>
+                                              <div className="flex items-center gap-3 shrink-0">
+                                                <div className={groupHomeOff ? 'opacity-40' : ''}>
+                                                  <SettingsToggleSwitch
+                                                    checked={!hiddenHomeRows[row.key]}
+                                                    onChange={(next) =>
+                                                      setHiddenHomeRows((prev) => ({
+                                                        ...prev,
+                                                        [row.key]: !next,
+                                                      }))
+                                                    }
+                                                    label={`${row.title} Home`}
+                                                  />
+                                                </div>
+                                                <div className={groupCatOff ? 'opacity-40' : ''}>
+                                                  <SettingsToggleSwitch
+                                                    checked={!rowsOffSource[row.key]}
+                                                    onChange={(next) =>
+                                                      setRowsOffSource((prev) => ({
+                                                        ...prev,
+                                                        [row.key]: !next,
+                                                      }))
+                                                    }
+                                                    label={`${row.title} Catalog`}
+                                                  />
+                                                </div>
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+
+                                {/* 3. Imported collections expandable card */}
+                                {collectionRowItems.length > 0 && (() => {
+                                  const isExp = Boolean(expandedAddonGroups.__collections__);
+                                  const homeOn = collectionRowItems.filter(
+                                    (r) => !hiddenHomeRows[r.key]
+                                  ).length;
+                                  return (
+                                    <div
+                                      className={`rounded-[16px] border bg-[var(--yt-surface)] overflow-hidden ${
+                                        isExp ? 'border-white/20' : 'border-[var(--yt-border)]'
+                                      }`}
+                                    >
+                                      <div className="px-3 py-2.5 flex items-center gap-2">
+                                        <button
+                                          type="button"
+                                          aria-expanded={isExp}
+                                          onClick={() =>
+                                            setExpandedAddonGroups((prev) => ({
+                                              ...prev,
+                                              __collections__: !prev.__collections__,
+                                            }))
+                                          }
+                                          className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                                        >
+                                          <ChevronRight
+                                            className={`h-4 w-4 text-[var(--yt-muted)] shrink-0 transition-transform ${
+                                              isExp ? 'rotate-90 text-[var(--yt-text)]' : ''
+                                            }`}
+                                          />
+                                          <div className="min-w-0 flex-1">
+                                            <p className="text-[13px] font-bold truncate">
+                                              Imported collections
+                                            </p>
+                                            <p className="text-[10.5px] text-[var(--yt-muted)] truncate mt-0.5 tabular-nums">
+                                              {homeOn}/{collectionRowItems.length} Home
+                                            </p>
+                                          </div>
+                                        </button>
+                                      </div>
+                                      {isExp && (
+                                        <div className="border-t border-[var(--yt-border)] bg-black/15 divide-y divide-white/[0.04]">
+                                          {collectionRowItems.map((row) => (
+                                            <div
+                                              key={`grp-col-${row.key}`}
+                                              className="pl-8 pr-3 py-2 flex items-center justify-between gap-2"
+                                            >
+                                              <span className="text-[12px] font-medium text-[var(--yt-text)]/90 truncate flex-1 min-w-0">
+                                                {row.title}
+                                              </span>
+                                              <SettingsToggleSwitch
+                                                checked={!hiddenHomeRows[row.key]}
+                                                onChange={(next) =>
+                                                  setHiddenHomeRows((prev) => ({
+                                                    ...prev,
+                                                    [row.key]: !next,
+                                                  }))
+                                                }
+                                                label={`${row.title} Home`}
+                                              />
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                              </>
+                            )}
+
+                            {/* Reset confirmation inline modal */}
+                            {showResetRowsModal && (
+                              <div className="p-3.5 rounded-[16px] border border-[var(--yt-border)] bg-[var(--yt-surface-2)] space-y-2.5 shadow-xl">
+                                <p className="text-[13px] font-bold">Reset row order?</p>
+                                <p className="text-[11.5px] text-[var(--yt-muted)] leading-snug">
+                                  Restores all rows and visibility switches back to their original default order.
+                                </p>
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowResetRowsModal(false)}
+                                    className="px-3.5 py-1.5 rounded-full border border-[var(--yt-border)] text-[11.5px] font-semibold"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setUndoRowsSnapshot(captureRowsSnapshot());
+                                      setHomeRowOrder([]);
+                                      setHiddenHomeRows({});
+                                      setRemovedHomeRows({});
+                                      setRowsOffSource({});
+                                      setAddonsOffHome({});
+                                      setAddonsOffSource({});
+                                      setRowSelectMode(false);
+                                      setSelectedRowKeys({});
+                                      setShowResetRowsModal(false);
+                                      showNotice('Row order reset to default', true);
+                                    }}
+                                    className="px-3.5 py-1.5 rounded-full bg-[var(--yt-accent)] text-white text-[11.5px] font-bold"
+                                  >
+                                    Reset
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Restore removed rows pill when any rows were deleted */}
+                            {(() => {
+                              const removedCount = Object.values(removedHomeRows).filter(Boolean).length;
+                              if (removedCount === 0) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setUndoRowsSnapshot(captureRowsSnapshot());
+                                    setRemovedHomeRows({});
+                                    showNotice(`Restored ${removedCount} deleted row${removedCount === 1 ? '' : 's'}`, true);
+                                  }}
+                                  className="w-full h-9 rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-white/[0.08] text-[12px] font-semibold text-[var(--yt-text)]"
+                                >
+                                  Restore deleted ({removedCount})
+                                </button>
+                              );
+                            })()}
+
+                            {/* Sticky Footer Action Bar (Rows tab only) */}
+                            <div className="sticky bottom-0 z-20 -mx-3.5 px-3.5 py-2.5 bg-[var(--yt-bg)]/95 backdrop-blur-md border-t border-[var(--yt-border)] flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => importCollectionsInputRef.current?.click()}
+                                className="flex-1 h-9 rounded-[12px] bg-[var(--yt-accent)] hover:opacity-90 text-white text-[11.5px] font-bold whitespace-nowrap px-2"
+                              >
+                                + Import collections
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCatalogRefreshNonce((n) => n + 1);
+                                  showNotice('Rows refreshed from add-ons');
+                                }}
+                                className="h-9 px-3 rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[11.5px] font-semibold whitespace-nowrap"
+                              >
+                                ↻ Refresh
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShowResetRowsModal(true)}
+                                className="h-9 px-3 rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-surface)] hover:bg-[var(--yt-surface-2)] text-[11.5px] font-semibold whitespace-nowrap"
+                              >
+                                Reset
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* SUB-PAGE 3: ADDONS & SOURCES */}
                   {settingsPage === 'addons' && (() => {

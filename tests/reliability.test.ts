@@ -16,10 +16,14 @@ import {
 import {
   DEFAULT_NUVIO_LAYOUT,
   DEFAULT_PATCH_CONFIG,
+  POSTER_RADIUS_OPTIONS,
+  POSTER_WIDTH_OPTIONS,
   getInstantPlayQualityLabel,
+  getPosterCardMetrics,
   instantPlayQualityBucket,
   instantPlayQualityPriority,
   loadNuvioLayout,
+  resolveCustomPosterUrl,
   sanitizeNuvioLayout,
   saveNuvioLayout,
 } from '../src/lib/storage';
@@ -952,4 +956,212 @@ test('Android and Web share redesigned Addons & Sources, CloudStream, and Plugin
     assert.ok(preview.includes(shared), `MobilePreview.tsx should expose "${shared}"`);
   }
 });
+
+test('Android and Web share redesigned 4-tab Home & Layout UI and Poster Card Style presets', () => {
+  assert.equal(DEFAULT_NUVIO_LAYOUT.posterWidthPreset, 'compact');
+  assert.equal(DEFAULT_NUVIO_LAYOUT.posterRadiusPreset, 'pill');
+  assert.equal(DEFAULT_NUVIO_LAYOUT.landscapePosters, false);
+  assert.equal(DEFAULT_NUVIO_LAYOUT.hidePosterLabels, true);
+  assert.equal(DEFAULT_NUVIO_LAYOUT.alwaysBackdropLogo, false);
+  assert.equal(DEFAULT_NUVIO_LAYOUT.showInLibraryBadge, true);
+  assert.equal(DEFAULT_NUVIO_LAYOUT.depthEnabled, true);
+  assert.equal(DEFAULT_NUVIO_LAYOUT.depthEdgeGlow, 'subtle');
+  assert.equal(DEFAULT_NUVIO_LAYOUT.depthTopSheen, 'soft');
+  assert.equal(DEFAULT_NUVIO_LAYOUT.depthEdgeCoverage, 'half');
+
+  assert.deepEqual(
+    POSTER_WIDTH_OPTIONS.map((o) => [o.label, o.widthDp]),
+    [
+      ['Compact', 104],
+      ['Dense', 114],
+      ['Standard', 124],
+      ['Balanced', 136],
+      ['Comfort', 148],
+      ['Large', 162],
+    ]
+  );
+  assert.deepEqual(
+    POSTER_RADIUS_OPTIONS.map((o) => [o.label, o.radiusDp]),
+    [
+      ['Sharp', 0],
+      ['Subtle', 6],
+      ['Classic', 10],
+      ['Rounded', 14],
+      ['Pill', 16],
+    ]
+  );
+
+  const compactPill = getPosterCardMetrics(
+    sanitizeNuvioLayout(
+      { posterWidthPreset: 'compact', posterRadiusPreset: 'pill', landscapePosters: false },
+      DEFAULT_NUVIO_LAYOUT
+    )
+  );
+  assert.equal(compactPill.widthDp, 104);
+  assert.equal(compactPill.heightDp, 156);
+  assert.equal(compactPill.radiusDp, 16);
+
+  const landscapeStandard = getPosterCardMetrics(
+    sanitizeNuvioLayout(
+      { posterWidthPreset: 'standard', posterRadiusPreset: 'classic', landscapePosters: true },
+      DEFAULT_NUVIO_LAYOUT
+    )
+  );
+  assert.equal(landscapeStandard.widthDp, 124);
+  assert.equal(landscapeStandard.heightDp, 70);
+  assert.equal(landscapeStandard.radiusDp, 10);
+
+  const fallbackInvalid = sanitizeNuvioLayout(
+    { posterWidthPreset: 'bad' as 'standard', posterRadiusPreset: 'nope' as 'classic', posterSize: 'compact' },
+    DEFAULT_NUVIO_LAYOUT
+  );
+  assert.equal(fallbackInvalid.posterWidthPreset, 'compact');
+  assert.equal(fallbackInvalid.posterRadiusPreset, 'pill');
+
+  // Custom poster URL template substitution and fallback
+  assert.equal(
+    resolveCustomPosterUrl('https://cdn.example/{id_type}/{type}/{id}.jpg', {
+      id: 'tt1234567',
+      type: 'movie',
+      poster: 'https://orig/poster.jpg',
+    }),
+    'https://cdn.example/imdb/movie/tt1234567.jpg'
+  );
+  assert.equal(
+    resolveCustomPosterUrl('https://cdn.example/{id_type}/{type}/{id}.jpg', {
+      id: 'tmdb:550',
+      type: 'movie',
+      poster: 'https://orig/poster.jpg',
+    }),
+    'https://cdn.example/tmdb/movie/550.jpg'
+  );
+  assert.equal(
+    resolveCustomPosterUrl('ftp://invalid.example/{id}.jpg', {
+      id: 'tt1234567',
+      type: 'movie',
+      poster: 'https://orig/poster.jpg',
+    }),
+    'https://orig/poster.jpg'
+  );
+  assert.equal(
+    resolveCustomPosterUrl('https://cdn.example/{id_type}/{id}.jpg', {
+      id: 'custom-slug',
+      type: 'movie',
+      poster: 'https://orig/poster.jpg',
+    }),
+    'https://orig/poster.jpg'
+  );
+
+  const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
+  const byName = (name: string) => {
+    const found = files.find((f) => f.path.endsWith(`/${name}`));
+    assert.ok(found, `${name} should exist`);
+    return found.content;
+  };
+
+  const store = byName('LibraryStore.java');
+  for (const fn of [
+    'getPosterWidthPreset',
+    'setPosterWidthPreset',
+    'getPosterRadiusPreset',
+    'setPosterRadiusPreset',
+    'getLandscapePosters',
+    'setLandscapePosters',
+    'getHidePosterLabels',
+    'getAlwaysBackdropLogo',
+    'getShowInLibraryBadge',
+    'getCustomPosterUrl',
+    'resolveCustomPosterUrl',
+    'getDepthEnabled',
+    'getDepthEdgeGlow',
+    'getDepthTopSheen',
+    'getDepthEdgeCoverage',
+    'getDepthApplyPosters',
+    'getDepthApplyCW',
+    'getDepthApplyEpisodes',
+    'getDepthApplyCast',
+    'getDepthApplyTrailers',
+    'getPosterWidthDp',
+    'getPosterHeightDp',
+    'getPosterRadiusDp',
+  ]) {
+    assert.ok(store.includes(`${fn}(`), `LibraryStore.java should define ${fn}`);
+  }
+  for (const key of [
+    '"posterWidthPreset"',
+    '"posterRadiusPreset"',
+    '"landscapePosters"',
+    '"hidePosterLabels"',
+    '"alwaysBackdropLogo"',
+    '"showInLibraryBadge"',
+    '"customPosterUrl"',
+    '"depthEnabled"',
+    '"depthEdgeGlow"',
+    '"depthTopSheen"',
+    '"depthEdgeCoverage"',
+    '"depthApplyPosters"',
+    '"depthApplyCW"',
+    '"depthApplyEpisodes"',
+    '"depthApplyCast"',
+    '"depthApplyTrailers"',
+  ]) {
+    assert.ok(store.includes(key), `LibraryStore.java backup JSON should include ${key}`);
+  }
+
+  const activity = byName('StremioActivity.java');
+  const preview = readFileSync(join(process.cwd(), 'src/components/MobilePreview.tsx'), 'utf8');
+  const storageSrc = readFileSync(join(process.cwd(), 'src/lib/storage.ts'), 'utf8');
+
+  assert.ok(preview.includes('POSTER_WIDTH_OPTIONS'), 'MobilePreview.tsx should render POSTER_WIDTH_OPTIONS');
+  assert.ok(preview.includes('POSTER_RADIUS_OPTIONS'), 'MobilePreview.tsx should render POSTER_RADIUS_OPTIONS');
+
+  for (const shared of [
+    'LIVE HERO PREVIEW',
+    'HERO STYLE',
+    'HERO ACTION BUTTONS',
+    'HOME SHELF GRID',
+    'Inside collections',
+    'Default library sort',
+    'LIVE CARD PREVIEW',
+    'POSTER CARD STYLE',
+    'Reset to Default',
+    'Landscape Posters',
+    'Hide labels',
+    'Always backdrop with logo for landscape posters',
+    'CUSTOM POSTER SOURCE',
+    'CARD DEPTH EFFECT',
+    'By add-on',
+    'All rows',
+    'Search rows or add-ons...',
+    'Solstice Drift',
+    'In library',
+  ]) {
+    assert.ok(activity.includes(shared), `StremioActivity.java should expose "${shared}"`);
+    assert.ok(preview.includes(shared), `MobilePreview.tsx should expose "${shared}"`);
+  }
+  for (const presetLabel of [
+    'Compact',
+    'Dense',
+    'Standard',
+    'Balanced',
+    'Comfort',
+    'Large',
+    'Sharp',
+    'Subtle',
+    'Classic',
+    'Rounded',
+    'Pill',
+  ]) {
+    assert.ok(activity.includes(presetLabel), `StremioActivity.java should expose "${presetLabel}"`);
+    assert.ok(storageSrc.includes(presetLabel), `storage.ts should expose "${presetLabel}"`);
+  }
+  assert.ok(activity.includes('HERO DISPLAY & CAROUSEL'), 'StremioActivity.java should expose HERO DISPLAY & CAROUSEL');
+  assert.ok(
+    preview.includes('HERO DISPLAY &amp; CAROUSEL') || preview.includes('HERO DISPLAY & CAROUSEL'),
+    'MobilePreview.tsx should expose HERO DISPLAY & CAROUSEL'
+  );
+  assert.ok(activity.includes('COLLECTIONS & LIBRARY'), 'StremioActivity.java should expose COLLECTIONS & LIBRARY');
+  assert.ok(preview.includes('COLLECTIONS &amp; LIBRARY'), 'MobilePreview.tsx should expose COLLECTIONS & LIBRARY');
+});
+
 

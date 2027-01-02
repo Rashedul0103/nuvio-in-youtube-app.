@@ -187,6 +187,10 @@ public final class StremioActivity extends Activity {
     private String activeTab = "home";
     /** null = the settings category list. */
     private String settingsPage = null;
+    private String homeLayoutTab = "hero";
+    private boolean showLiveHeroPreview = true;
+    private boolean showLiveCardPreview = true;
+    private String rowSearchQuery = "";
     private String discoverType = "all";
     private String discoverGenre = "All";
     private String discoverSort = "featured";
@@ -5547,6 +5551,9 @@ public final class StremioActivity extends Activity {
         cloudStreamRepo = null;
         nuvioPluginRepo = null;
         nuvioPluginQuery = "";
+        if ("home".equals(page) && !"home".equals(settingsPage)) {
+            homeLayoutTab = "hero";
+        }
         settingsPage = page;
         scrollMemory.remove(screenKey());
         renderActiveTab();
@@ -5579,7 +5586,7 @@ public final class StremioActivity extends Activity {
         generalCard.setPadding(dp(12), dp(4), dp(12), dp(4));
         generalCard.addView(settingsNavRow(
             "palette", "Appearance", "Theme, typography and poster density",
-            themeDisplayName(libraryStore.getThemeMode()) + " · " + (libraryStore.getCompactPosters() ? "Compact" : "Standard"),
+            themeDisplayName(libraryStore.getThemeMode()) + " · " + libraryStore.getPosterWidthLabel(),
             null, () -> openSettingsPage("appearance")
         ));
         generalCard.addView(insetDivider(52));
@@ -6352,9 +6359,10 @@ public final class StremioActivity extends Activity {
         appCard.addView(spacer(10));
         appCard.addView(label("Poster size", 13, true, textPrimary));
         appCard.addView(spacer(6));
+        String curWidthPreset = libraryStore.getPosterWidthPreset();
         appCard.addView(segmentedRow(
             new String[][]{{"standard", "Standard"}, {"compact", "Compact"}},
-            libraryStore.getCompactPosters() ? "compact" : "standard",
+            ("compact".equals(curWidthPreset) || "dense".equals(curWidthPreset)) ? "compact" : "standard",
             val -> libraryStore.setCompactPosters("compact".equals(val))
         ));
         appCard.addView(spacer(5));
@@ -6590,108 +6598,904 @@ public final class StremioActivity extends Activity {
     }
 
     private void renderHomePage() {
-        bodyContainer.addView(sectionHeader("Layout"));
-        LinearLayout layoutCard = settingsCard();
-        layoutCard.addView(label("Shelf rows per catalog", 13, true, textPrimary));
-        layoutCard.addView(spacer(6));
-        layoutCard.addView(segmentedRow(
+        // 4-tab pill bar: Hero | Catalog | Cards | Rows
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        tabBar.setBackground(roundedBg(surfaceColor, 999, dividerColor, 1));
+        String[][] tabs = {
+            {"hero", "Hero"},
+            {"catalog", "Catalog"},
+            {"cards", "Cards"},
+            {"rows", "Rows"}
+        };
+        for (String[] t : tabs) {
+            final String tabId = t[0];
+            boolean active = tabId.equals(homeLayoutTab);
+            TextView tv = new TextView(this);
+            tv.setText(t[1]);
+            tv.setTextSize(12f);
+            tv.setTypeface(resolveTypeface(active, false));
+            tv.setTextColor(active ? onAccentColor : textSecondary);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setIncludeFontPadding(false);
+            tv.setPadding(dp(6), dp(8), dp(6), dp(8));
+            if (active) {
+                tv.setBackground(roundedBg(accentColor, 999, 0, 0));
+            } else {
+                HostUiBridge.applyBoundedRipple(tv);
+            }
+            tv.setOnClickListener(v -> {
+                if (!tabId.equals(homeLayoutTab)) {
+                    homeLayoutTab = tabId;
+                    renderActiveTab();
+                }
+            });
+            tabBar.addView(tv, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        }
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        barLp.bottomMargin = dp(12);
+        bodyContainer.addView(tabBar, barLp);
+
+        switch (homeLayoutTab) {
+            case "catalog":
+                renderHomeCatalogTab();
+                break;
+            case "cards":
+                renderHomeCardsTab();
+                break;
+            case "rows":
+                renderRowEditor();
+                break;
+            default:
+                renderHomeHeroTab();
+                break;
+        }
+    }
+
+    private LinearLayout buildLivePreviewHeader(String title, boolean visible, Runnable onToggle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(2), dp(2), dp(8));
+
+        View dot = new View(this);
+        dot.setBackground(roundedBg(accentColor, 999, 0, 0));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(7), dp(7));
+        dlp.rightMargin = dp(6);
+        row.addView(dot, dlp);
+
+        TextView titleTv = label(title, 11, true, textSecondary);
+        titleTv.setLetterSpacing(0.06f);
+        row.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView toggleTv = label(visible ? "Hide" : "Show", 12, true, accentColor);
+        toggleTv.setPadding(dp(8), dp(4), dp(2), dp(4));
+        toggleTv.setOnClickListener(v -> onToggle.run());
+        row.addView(toggleTv);
+        return row;
+    }
+
+    private List<JSONObject> getHeroPreviewSlides() {
+        if (!heroItems.isEmpty()) {
+            int max = Math.min(heroItems.size(), 5);
+            return new ArrayList<>(heroItems.subList(0, max));
+        }
+        List<JSONObject> fallback = new ArrayList<>();
+        String[][] demo = {
+            {"demo-1", "En Nombre De Otro", "movie", "2026", "Thriller", "126 min", "A relentless detective uncovers a hidden double life."},
+            {"demo-2", "Solstice Drift", "series", "2026", "Sci-Fi", "52 min", "An orbital salvage crew intercepts an impossible signal."},
+            {"demo-3", "Meridian", "movie", "2025", "Drama", "118 min", "Two estranged siblings cross an icy archipelago at dusk."}
+        };
+        for (String[] d : demo) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", d[0]);
+                o.put("name", d[1]);
+                o.put("type", d[2]);
+                o.put("releaseInfo", d[3]);
+                o.put("genres", new JSONArray().put(d[4]));
+                o.put("runtime", d[5]);
+                o.put("description", d[6]);
+                fallback.add(o);
+            } catch (Throwable ignored) {}
+        }
+        return fallback;
+    }
+
+    private void renderHomeHeroTab() {
+        bodyContainer.addView(buildLivePreviewHeader("LIVE HERO PREVIEW", showLiveHeroPreview, () -> {
+            showLiveHeroPreview = !showLiveHeroPreview;
+            renderActiveTab();
+        }));
+
+        String activeHeroStyle = libraryStore.getHeroStyle();
+        boolean showWatch = libraryStore.getHeroShowWatch();
+        boolean showSave = libraryStore.getHeroShowSave();
+        boolean showInfo = libraryStore.getHeroShowInfo();
+        boolean showDesc = libraryStore.getHeroShowDescription();
+        boolean showDots = libraryStore.getHeroShowDots();
+
+        if (showLiveHeroPreview) {
+            List<JSONObject> slides = getHeroPreviewSlides();
+            int safeCount = Math.max(1, slides.size());
+            int safeIdx = Math.floorMod(heroIndex, safeCount);
+            JSONObject cur = slides.get(safeIdx);
+            String curTitle = cur.optString("name", "Featured");
+            String curType = cur.optString("type", "movie");
+            String curYear = cur.optString("releaseInfo", "");
+            if (curYear.length() > 4) curYear = curYear.substring(0, 4);
+            String curDuration = cur.optString("runtime", "series".equals(curType) ? "Series" : "2h 08m").trim();
+            if (curDuration.isEmpty()) curDuration = "series".equals(curType) ? "Series" : "2h 08m";
+            String curGenre = "series".equals(curType) ? "Series" : "Movie";
+            JSONArray gArr = cur.optJSONArray("genres");
+            if (gArr != null && gArr.length() > 0 && !gArr.optString(0, "").trim().isEmpty()) {
+                curGenre = gArr.optString(0, "").trim();
+            }
+            String curDesc = cur.optString("description", "").trim();
+
+            LinearLayout previewBox = new LinearLayout(this);
+            previewBox.setOrientation(LinearLayout.VERTICAL);
+            previewBox.setGravity(Gravity.CENTER_HORIZONTAL);
+            previewBox.setPadding(dp(12), dp(12), dp(12), dp(12));
+            previewBox.setBackground(roundedBg(Color.rgb(14, 17, 21), 18, dividerColor, 1));
+
+            // Miniature visual stage
+            FrameLayout stage = new FrameLayout(this);
+            stage.setClipChildren(false);
+            stage.setClipToPadding(false);
+            if ("fanned-deck".equals(activeHeroStyle) || "centered-peek".equals(activeHeroStyle)) {
+                boolean isDeck = "fanned-deck".equals(activeHeroStyle);
+                int cw = dp(isDeck ? 68 : 146);
+                int ch = dp(isDeck ? 96 : 84);
+                for (int offset : new int[]{-2, 2, -1, 1, 0}) {
+                    if (Math.abs(offset) >= safeCount && offset != 0) continue;
+                    int sIdx = Math.floorMod(safeIdx + offset, safeCount);
+                    JSONObject sObj = slides.get(sIdx);
+                    String art = !sObj.optString("poster", "").isEmpty()
+                        ? sObj.optString("poster", "") : sObj.optString("background", "");
+                    FrameLayout card = new FrameLayout(this);
+                    int fillC = offset == 0 ? Color.rgb(34, 40, 48) : Color.rgb(24, 29, 36);
+                    card.setBackground(roundedBg(fillC, isDeck ? 10 : 12, Color.argb(64, 255, 255, 255), 1));
+                    card.setClipToOutline(true);
+                    card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                        @Override
+                        public void getOutline(View view, android.graphics.Outline outline) {
+                            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(isDeck ? 10 : 12));
+                        }
+                    });
+                    if (!art.isEmpty()) {
+                        ImageView iv = new ImageView(this);
+                        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        card.addView(iv, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                        PosterLoader.load(iv, art, dp(180), dp(isDeck ? 10 : 12));
+                    }
+                    float scale = offset == 0 ? 1.0f : (Math.abs(offset) == 1 ? 0.88f : 0.78f);
+                    card.setScaleX(scale);
+                    card.setScaleY(scale);
+                    card.setTranslationX(dp(isDeck ? offset * 28 : offset * 76));
+                    if (isDeck) {
+                        card.setRotation(offset * 7f);
+                        card.setTranslationY(dp(Math.abs(offset) * 4));
+                    }
+                    card.setAlpha(offset == 0 ? 1.0f : (Math.abs(offset) == 1 ? 0.80f : 0.56f));
+                    final int targetSlide = sIdx;
+                    card.setOnClickListener(v -> {
+                        heroIndex = targetSlide;
+                        renderActiveTab();
+                    });
+                    stage.addView(card, new FrameLayout.LayoutParams(cw, ch, Gravity.CENTER));
+                }
+                LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(isDeck ? 108 : 94));
+                stLp.bottomMargin = dp(8);
+                previewBox.addView(stage, stLp);
+            } else {
+                boolean isRounded = "portrait-rounded".equals(activeHeroStyle);
+                FrameLayout pBox = new FrameLayout(this);
+                int rad = isRounded ? 14 : 10;
+                pBox.setBackground(roundedBg(Color.rgb(22, 24, 34), rad, isRounded ? Color.argb(46, 255, 255, 255) : 0, isRounded ? 1 : 0));
+                pBox.setClipToOutline(true);
+                pBox.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, android.graphics.Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(rad));
+                    }
+                });
+                String pArt = !cur.optString("background", "").isEmpty()
+                    ? cur.optString("background", "") : cur.optString("poster", "");
+                if (!pArt.isEmpty()) {
+                    ImageView iv = new ImageView(this);
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    pBox.addView(iv, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    PosterLoader.load(iv, pArt, dp(320), dp(rad));
+                }
+                View shade = new View(this);
+                shade.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.TRANSPARENT, Color.argb(210, 14, 17, 21)}
+                ));
+                pBox.addView(shade, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                TextView badge = label("series".equals(curType) ? "New Season" : "Featured", 9, true, Color.WHITE);
+                badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+                badge.setBackground(roundedBg(Color.argb(150, 0, 0, 0), 999, Color.argb(44, 255, 255, 255), 1));
+                FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+                bLp.setMargins(0, dp(8), dp(8), 0);
+                pBox.addView(badge, bLp);
+                LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(100));
+                pbLp.bottomMargin = dp(8);
+                previewBox.addView(pBox, pbLp);
+            }
+
+            TextView pvTitle = label(curTitle.toUpperCase(Locale.US), 13, true, Color.WHITE);
+            pvTitle.setTag("title_font");
+            pvTitle.setTypeface(resolveTypeface(true, true));
+            pvTitle.setLetterSpacing(0.08f);
+            pvTitle.setGravity(Gravity.CENTER);
+            pvTitle.setSingleLine(true);
+            pvTitle.setEllipsize(TextUtils.TruncateAt.END);
+            previewBox.addView(pvTitle);
+
+            LinearLayout chipsRow = new LinearLayout(this);
+            chipsRow.setOrientation(LinearLayout.HORIZONTAL);
+            chipsRow.setGravity(Gravity.CENTER);
+            chipsRow.setPadding(0, dp(4), 0, dp(4));
+            if (!curYear.isEmpty()) {
+                TextView yTv = label(curYear, 10, false, Color.argb(210, 255, 255, 255));
+                yTv.setPadding(dp(4), 0, dp(4), 0);
+                chipsRow.addView(yTv);
+            }
+            for (String chipText : new String[]{curGenre, curDuration}) {
+                if (chipText == null || chipText.isEmpty()) continue;
+                TextView cTv = label(chipText, 9, true, Color.argb(225, 255, 255, 255));
+                cTv.setPadding(dp(8), dp(3), dp(8), dp(3));
+                cTv.setBackground(roundedBg(Color.argb(24, 255, 255, 255), 999, Color.argb(38, 255, 255, 255), 1));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.setMargins(dp(3), 0, dp(3), 0);
+                chipsRow.addView(cTv, clp);
+            }
+            previewBox.addView(chipsRow);
+
+            if (showDesc && !curDesc.isEmpty()) {
+                TextView dTv = label(curDesc, 10, false, Color.argb(185, 226, 232, 240));
+                dTv.setSingleLine(true);
+                dTv.setEllipsize(TextUtils.TruncateAt.END);
+                dTv.setGravity(Gravity.CENTER);
+                dTv.setPadding(dp(8), 0, dp(8), dp(4));
+                previewBox.addView(dTv);
+            }
+
+            if (showWatch || showSave || showInfo) {
+                LinearLayout actRow = new LinearLayout(this);
+                actRow.setOrientation(LinearLayout.HORIZONTAL);
+                actRow.setGravity(Gravity.CENTER);
+                actRow.setPadding(0, dp(2), 0, dp(4));
+                if (showWatch) {
+                    TextView wBtn = label("▶  Watch", 10, true, Color.BLACK);
+                    wBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+                    wBtn.setBackground(roundedBg(Color.WHITE, 999, 0, 0));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.setMargins(dp(3), 0, dp(3), 0);
+                    actRow.addView(wBtn, lp);
+                }
+                if (showSave) {
+                    TextView sBtn = label("Save", 10, true, Color.WHITE);
+                    sBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+                    sBtn.setBackground(roundedBg(Color.argb(30, 255, 255, 255), 999, Color.argb(42, 255, 255, 255), 1));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.setMargins(dp(3), 0, dp(3), 0);
+                    actRow.addView(sBtn, lp);
+                }
+                if (showInfo) {
+                    TextView iBtn = label("Info", 10, true, Color.WHITE);
+                    iBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+                    iBtn.setBackground(roundedBg(Color.argb(30, 255, 255, 255), 999, Color.argb(42, 255, 255, 255), 1));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.setMargins(dp(3), 0, dp(3), 0);
+                    actRow.addView(iBtn, lp);
+                }
+                previewBox.addView(actRow);
+            }
+
+            if (showDots && safeCount > 1) {
+                LinearLayout dotsRow = new LinearLayout(this);
+                dotsRow.setOrientation(LinearLayout.HORIZONTAL);
+                dotsRow.setGravity(Gravity.CENTER);
+                dotsRow.setPadding(0, dp(4), 0, 0);
+                for (int i = 0; i < safeCount; i++) {
+                    final int dotIdx = i;
+                    boolean curDot = i == safeIdx;
+                    View dot = new View(this);
+                    dot.setBackground(roundedBg(curDot ? Color.WHITE : Color.argb(80, 255, 255, 255), 999, 0, 0));
+                    dot.setOnClickListener(v -> {
+                        heroIndex = dotIdx;
+                        renderActiveTab();
+                    });
+                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(curDot ? 16 : 5), dp(5));
+                    dlp.setMargins(dp(3), 0, dp(3), 0);
+                    dotsRow.addView(dot, dlp);
+                }
+                previewBox.addView(dotsRow);
+            }
+
+            LinearLayout.LayoutParams pBoxLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pBoxLp.bottomMargin = dp(12);
+            bodyContainer.addView(previewBox, pBoxLp);
+        }
+
+        // HERO STYLE 2x2 Grid Card
+        String[][] heroPresets = {
+            {"centered-peek", "Centered Peek", "Horizontal peek cards with ambient wash and centered wordmark."},
+            {"portrait-fade", "Portrait Fade", "Full-bleed portrait hero fading seamlessly into catalog rows."},
+            {"portrait-rounded", "Portrait Rounded", "Rounded portrait card hero with circular countdown ring dots."},
+            {"fanned-deck", "Fanned Deck", "3D fanned poster stack with blurred ambient backdrop glow."}
+        };
+        String activeHeroLabel = "Centered Peek";
+        String activeHeroDesc = heroPresets[0][2];
+        for (String[] hp : heroPresets) {
+            if (hp[0].equals(activeHeroStyle)) {
+                activeHeroLabel = hp[1];
+                activeHeroDesc = hp[2];
+                break;
+            }
+        }
+
+        LinearLayout heroStyleCard = settingsCard();
+        heroStyleCard.setContentDescription("Hero style");
+        LinearLayout hsHead = new LinearLayout(this);
+        hsHead.setOrientation(LinearLayout.HORIZONTAL);
+        hsHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView hsTitle = label("HERO STYLE", 11, true, textSecondary);
+        hsTitle.setLetterSpacing(0.06f);
+        hsHead.addView(hsTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView hsPill = label(activeHeroLabel, 11, true, accentColor);
+        hsPill.setPadding(dp(10), dp(3), dp(10), dp(3));
+        hsPill.setBackground(roundedBg(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)), 999, 0, 0));
+        hsHead.addView(hsPill);
+        heroStyleCard.addView(hsHead);
+        heroStyleCard.addView(spacer(10));
+
+        for (int r = 0; r < 2; r++) {
+            LinearLayout gRow = new LinearLayout(this);
+            gRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 2; c++) {
+                int idx = r * 2 + c;
+                final String presetId = heroPresets[idx][0];
+                boolean selected = presetId.equals(activeHeroStyle);
+                TextView btn = new TextView(this);
+                btn.setText(heroPresets[idx][1]);
+                btn.setTextSize(12f);
+                btn.setTypeface(resolveTypeface(selected, false));
+                btn.setTextColor(selected ? onAccentColor : textPrimary);
+                btn.setGravity(Gravity.CENTER);
+                btn.setSingleLine(true);
+                btn.setEllipsize(TextUtils.TruncateAt.END);
+                btn.setBackground(roundedBg(selected ? accentColor : bgColor, 12, selected ? accentColor : dividerColor, 1));
+                btn.setOnClickListener(v -> {
+                    if (!presetId.equals(libraryStore.getHeroStyle())) {
+                        libraryStore.setHeroStyle(presetId);
+                        renderActiveTab();
+                    }
+                });
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+                if (c == 0) blp.rightMargin = dp(8);
+                gRow.addView(btn, blp);
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (r == 0) rlp.bottomMargin = dp(8);
+            heroStyleCard.addView(gRow, rlp);
+        }
+        heroStyleCard.addView(spacer(10));
+        heroStyleCard.addView(label(activeHeroDesc, 11, false, textSecondary));
+        LinearLayout.LayoutParams hscLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hscLp.bottomMargin = dp(12);
+        bodyContainer.addView(heroStyleCard, hscLp);
+
+        // HERO ACTION BUTTONS Card
+        LinearLayout heroBtnCard = settingsCard();
+        heroBtnCard.setContentDescription("Hero elements");
+        TextView hbTitle = label("HERO ACTION BUTTONS", 11, true, textSecondary);
+        hbTitle.setLetterSpacing(0.06f);
+        heroBtnCard.addView(hbTitle);
+        heroBtnCard.addView(spacer(6));
+        heroBtnCard.addView(toggleRow("Watch button", "Primary play action in hero",
+            showWatch, v -> { libraryStore.setHeroShowWatch(v); renderActiveTab(); }));
+        heroBtnCard.addView(divider());
+        heroBtnCard.addView(toggleRow("Save button", "Add or remove from library in hero",
+            showSave, v -> { libraryStore.setHeroShowSave(v); renderActiveTab(); }));
+        heroBtnCard.addView(divider());
+        heroBtnCard.addView(toggleRow("Info button", "Open full title details from hero",
+            showInfo, v -> { libraryStore.setHeroShowInfo(v); renderActiveTab(); }));
+        LinearLayout.LayoutParams hbcLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hbcLp.bottomMargin = dp(12);
+        bodyContainer.addView(heroBtnCard, hbcLp);
+
+        // HERO DISPLAY & CAROUSEL Card
+        LinearLayout heroDispCard = settingsCard();
+        TextView hdTitle = label("HERO DISPLAY & CAROUSEL", 11, true, textSecondary);
+        hdTitle.setLetterSpacing(0.06f);
+        heroDispCard.addView(hdTitle);
+        heroDispCard.addView(spacer(6));
+        heroDispCard.addView(toggleRow("Description", "Short synopsis text inside hero",
+            showDesc, v -> { libraryStore.setHeroShowDescription(v); renderActiveTab(); }));
+        heroDispCard.addView(divider());
+        heroDispCard.addView(toggleRow("Slide dots", "Carousel slide indicators in hero",
+            showDots, v -> { libraryStore.setHeroShowDots(v); renderActiveTab(); }));
+        heroDispCard.addView(divider());
+        heroDispCard.addView(toggleRow("Auto-rotate hero", "Cycle featured titles automatically on Home",
+            libraryStore.getAutoRotateHero(), v -> libraryStore.setAutoRotateHero(v)));
+        bodyContainer.addView(heroDispCard);
+    }
+
+    private void renderHomeCatalogTab() {
+        LinearLayout shelfCard = settingsCard();
+        TextView sgTitle = label("HOME SHELF GRID", 11, true, textSecondary);
+        sgTitle.setLetterSpacing(0.06f);
+        shelfCard.addView(sgTitle);
+        shelfCard.addView(spacer(10));
+        shelfCard.addView(label("Shelf rows per catalog", 13, true, textPrimary));
+        shelfCard.addView(spacer(2));
+        shelfCard.addView(label("Choose how many horizontal rows each catalog shows.", 11, false, textSecondary));
+        shelfCard.addView(spacer(8));
+        shelfCard.addView(segmentedRow(
             new String[][]{{"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}},
             String.valueOf(libraryStore.getShelfRows()),
             val -> libraryStore.setShelfRows(Integer.parseInt(val))
         ));
-        layoutCard.addView(spacer(10));
-        layoutCard.addView(divider());
-        layoutCard.addView(spacer(10));
-        layoutCard.addView(label("Hero style", 13, true, textPrimary));
-        layoutCard.addView(spacer(6));
-        String activeHeroStyle = libraryStore.getHeroStyle();
-        String[][] heroPresets = {
-            {"centered-peek", "Centered Peek", "Horizontal peek cards with ambient wash and centered wordmark"},
-            {"portrait-fade", "Portrait Fade", "Full-bleed portrait hero fading seamlessly into catalog rows"},
-            {"portrait-rounded", "Portrait Rounded", "Rounded portrait card hero with circular countdown ring dots"},
-            {"fanned-deck", "Fanned Deck", "3D fanned poster stack with blurred ambient backdrop glow"}
-        };
-        for (int i = 0; i < heroPresets.length; i++) {
-            final String presetId = heroPresets[i][0];
-            boolean selected = presetId.equals(activeHeroStyle);
-            LinearLayout optRow = new LinearLayout(this);
-            optRow.setOrientation(LinearLayout.HORIZONTAL);
-            optRow.setGravity(Gravity.CENTER_VERTICAL);
-            optRow.setPadding(dp(12), dp(9), dp(12), dp(9));
-            int selTint = Color.argb(28, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
-            optRow.setBackground(roundedBg(selected ? selTint : bgColor, 10, selected ? accentColor : dividerColor, 1));
-            LinearLayout texts = new LinearLayout(this);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            texts.addView(label(heroPresets[i][1], 13, true, textPrimary));
-            TextView descTv = label(heroPresets[i][2], 11, false, textSecondary);
-            descTv.setSingleLine(true);
-            descTv.setEllipsize(TextUtils.TruncateAt.END);
-            texts.addView(descTv);
-            optRow.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (selected) {
-                TextView checkTv = label("✓", 14, true, accentColor);
-                checkTv.setPadding(dp(8), 0, 0, 0);
-                optRow.addView(checkTv);
-            }
-            optRow.setOnClickListener(v -> {
-                if (!presetId.equals(libraryStore.getHeroStyle())) {
-                    libraryStore.setHeroStyle(presetId);
-                    renderActiveTab();
-                }
-            });
-            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            olp.bottomMargin = dp(i < heroPresets.length - 1 ? 6 : 2);
-            layoutCard.addView(optRow, olp);
-        }
-        layoutCard.addView(spacer(8));
-        layoutCard.addView(divider());
-        layoutCard.addView(spacer(8));
-        layoutCard.addView(label("Hero elements", 13, true, textPrimary));
-        layoutCard.addView(spacer(4));
-        layoutCard.addView(toggleRow("Watch button", "Primary play action in hero",
-            libraryStore.getHeroShowWatch(), v -> libraryStore.setHeroShowWatch(v)));
-        layoutCard.addView(divider());
-        layoutCard.addView(toggleRow("Save button", "Add or remove from library in hero",
-            libraryStore.getHeroShowSave(), v -> libraryStore.setHeroShowSave(v)));
-        layoutCard.addView(divider());
-        layoutCard.addView(toggleRow("Info button", "Open full title details from hero",
-            libraryStore.getHeroShowInfo(), v -> libraryStore.setHeroShowInfo(v)));
-        layoutCard.addView(divider());
-        layoutCard.addView(toggleRow("Description", "Short synopsis text inside hero",
-            libraryStore.getHeroShowDescription(), v -> libraryStore.setHeroShowDescription(v)));
-        layoutCard.addView(divider());
-        layoutCard.addView(toggleRow("Slide dots", "Carousel slide indicators in hero",
-            libraryStore.getHeroShowDots(), v -> libraryStore.setHeroShowDots(v)));
-        layoutCard.addView(divider());
-        layoutCard.addView(toggleRow("Hide watched titles", "Skip completed items on Home",
+        shelfCard.addView(spacer(10));
+        shelfCard.addView(divider());
+        shelfCard.addView(toggleRow("Hide watched titles", "Skip completed items on Home",
             libraryStore.getHideWatched(), v -> libraryStore.setHideWatched(v)));
-        layoutCard.addView(divider());
-        layoutCard.addView(toggleRow("Auto-rotate hero", "Cycle featured titles automatically on Home",
-            libraryStore.getAutoRotateHero(), v -> libraryStore.setAutoRotateHero(v)));
-        layoutCard.addView(divider());
-        layoutCard.addView(spacer(10));
-        layoutCard.addView(label("Inside collections", 13, true, textPrimary));
-        layoutCard.addView(spacer(6));
-        layoutCard.addView(segmentedRow(
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scLp.bottomMargin = dp(12);
+        bodyContainer.addView(shelfCard, scLp);
+
+        LinearLayout colCard = settingsCard();
+        TextView clTitle = label("COLLECTIONS & LIBRARY", 11, true, textSecondary);
+        clTitle.setLetterSpacing(0.06f);
+        colCard.addView(clTitle);
+        colCard.addView(spacer(10));
+        colCard.addView(label("Inside collections", 13, true, textPrimary));
+        colCard.addView(spacer(6));
+        colCard.addView(segmentedRow(
             new String[][]{{"auto", "Auto"}, {"tabs", "Tabs"}, {"rows", "Rows"}},
             libraryStore.getFolderView(),
             val -> libraryStore.setFolderView(val)
         ));
-        layoutCard.addView(spacer(5));
-        layoutCard.addView(label("Auto uses the view saved in each collection.", 11, false, textSecondary));
-        layoutCard.addView(spacer(10));
-        layoutCard.addView(divider());
-        layoutCard.addView(spacer(10));
-        layoutCard.addView(label("Default library sort", 13, true, textPrimary));
-        layoutCard.addView(spacer(6));
-        layoutCard.addView(segmentedRow(
+        colCard.addView(spacer(6));
+        colCard.addView(label("Auto uses the view saved in each collection.", 11, false, textSecondary));
+        colCard.addView(spacer(10));
+        colCard.addView(divider());
+        colCard.addView(spacer(10));
+        colCard.addView(label("Default library sort", 13, true, textPrimary));
+        colCard.addView(spacer(6));
+        colCard.addView(segmentedRow(
             new String[][]{{"recent", "Recent"}, {"title", "A–Z"}, {"year", "Year"}},
             libraryStore.getLibrarySort(),
             val -> libraryStore.setLibrarySort(val)
         ));
-        bodyContainer.addView(layoutCard);
+        bodyContainer.addView(colCard);
+    }
 
-        renderRowEditor();
+    private int depthGlowAlphaInt() {
+        String glow = libraryStore.getDepthEdgeGlow();
+        if ("bold".equals(glow)) return 173;      // ~0.68
+        if ("balanced".equals(glow)) return 107;  // ~0.42
+        return 56;                                 // ~0.22
+    }
+
+    private int depthSheenAlphaInt() {
+        String sheen = libraryStore.getDepthTopSheen();
+        if ("off".equals(sheen)) return 0;
+        if ("bright".equals(sheen)) return 82;    // ~0.32
+        return 41;                                 // ~0.16
+    }
+
+    private void addDepthOverlay(FrameLayout container, int radiusDp, boolean enabled) {
+        if (!enabled) return;
+        int sheenA = depthSheenAlphaInt();
+        if (sheenA > 0) {
+            View sheen = new View(this);
+            sheen.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(sheenA, 255, 255, 255), Color.TRANSPARENT}
+            ));
+            container.addView(sheen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        String coverage = libraryStore.getDepthEdgeCoverage();
+        int glowA = depthGlowAlphaInt();
+        if ("top".equals(coverage)) {
+            View topEdge = new View(this);
+            topEdge.setBackgroundColor(Color.argb(glowA, 255, 255, 255));
+            container.addView(topEdge, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)), Gravity.TOP));
+        } else {
+            View stroke = new View(this);
+            int strokeA = "full".equals(coverage) ? glowA : Math.round(glowA * 0.6f);
+            stroke.setBackground(roundedBg(Color.TRANSPARENT, radiusDp, Color.argb(strokeA, 255, 255, 255), 1));
+            container.addView(stroke, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
+
+    private void renderHomeCardsTab() {
+        bodyContainer.addView(buildLivePreviewHeader("LIVE CARD PREVIEW", showLiveCardPreview, () -> {
+            showLiveCardPreview = !showLiveCardPreview;
+            renderActiveTab();
+        }));
+
+        int widthDp = libraryStore.getPosterWidthDp();
+        int heightDp = libraryStore.getPosterHeightDp();
+        int radiusDp = libraryStore.getPosterRadiusDp();
+        String widthPreset = libraryStore.getPosterWidthPreset();
+        String radiusPreset = libraryStore.getPosterRadiusPreset();
+        String widthLabel = libraryStore.getPosterWidthLabel();
+        String radiusLabel = libraryStore.getPosterRadiusLabel();
+        boolean landscape = libraryStore.getLandscapePosters();
+        boolean hideLabels = libraryStore.getHidePosterLabels();
+        boolean alwaysBackdrop = libraryStore.getAlwaysBackdropLogo();
+        boolean showInLibBadge = libraryStore.getShowInLibraryBadge();
+        boolean depthEnabled = libraryStore.getDepthEnabled();
+
+        if (showLiveCardPreview) {
+            LinearLayout previewCard = settingsCard();
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+
+            int pvW = Math.round(widthDp * 0.62f);
+            int pvH = Math.round(heightDp * 0.62f);
+            int pvRad = Math.min(radiusDp, Math.min(pvW, pvH) / 2);
+
+            LinearLayout sampleCol = new LinearLayout(this);
+            sampleCol.setOrientation(LinearLayout.VERTICAL);
+            sampleCol.setGravity(Gravity.CENTER_HORIZONTAL);
+
+            FrameLayout sampleFrame = new FrameLayout(this);
+            sampleFrame.setBackground(roundedBg(surface2Color, pvRad, dividerColor, 1));
+            sampleFrame.setClipToOutline(true);
+            sampleFrame.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(pvRad));
+                }
+            });
+            View gradView = new View(this);
+            boolean showBackdropMode = landscape && alwaysBackdrop;
+            gradView.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                showBackdropMode
+                    ? new int[]{Color.rgb(168, 22, 58), Color.rgb(22, 16, 24)}
+                    : new int[]{Color.rgb(46, 52, 64), Color.rgb(22, 26, 34)}
+            ));
+            sampleFrame.addView(gradView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            addDepthOverlay(sampleFrame, pvRad, depthEnabled);
+
+            if (showBackdropMode) {
+                TextView logoTxt = label("SOLSTICE", 9, true, Color.WHITE);
+                logoTxt.setTag("title_font");
+                logoTxt.setTypeface(resolveTypeface(true, true));
+                FrameLayout.LayoutParams lLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.START);
+                lLp.setMargins(dp(6), 0, 0, dp(5));
+                sampleFrame.addView(logoTxt, lLp);
+            }
+
+            if (showInLibBadge) {
+                TextView inLib = label("In library", 8, true, onAccentColor);
+                inLib.setPadding(dp(6), dp(2), dp(6), dp(2));
+                inLib.setBackground(roundedBg(accentColor, 999, 0, 0));
+                FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.END);
+                ilp.setMargins(0, dp(6), dp(6), 0);
+                sampleFrame.addView(inLib, ilp);
+            }
+
+            sampleCol.addView(sampleFrame, new LinearLayout.LayoutParams(dp(pvW), dp(pvH)));
+            if (!hideLabels) {
+                TextView st = label("Solstice Drift", 10, true, textPrimary);
+                st.setTag("title_font");
+                st.setTypeface(resolveTypeface(true, true));
+                st.setPadding(0, dp(5), 0, 0);
+                sampleCol.addView(st);
+            }
+            LinearLayout.LayoutParams scColLp = new LinearLayout.LayoutParams(
+                dp(116), ViewGroup.LayoutParams.WRAP_CONTENT);
+            scColLp.rightMargin = dp(14);
+            row.addView(sampleCol, scColLp);
+
+            LinearLayout specCol = new LinearLayout(this);
+            specCol.setOrientation(LinearLayout.VERTICAL);
+            TextView wSpec = label("Width: " + widthDp + "dp", 12, true, textPrimary);
+            wSpec.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            wSpec.setFontFeatureSettings("tnum");
+            TextView rSpec = label("Corner radius: " + radiusDp + "dp", 12, true, textPrimary);
+            rSpec.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            rSpec.setFontFeatureSettings("tnum");
+            rSpec.setPadding(0, dp(4), 0, dp(4));
+            TextView hSpec = label("Height: " + heightDp + "dp", 12, false, textSecondary);
+            hSpec.setTypeface(Typeface.MONOSPACE);
+            hSpec.setFontFeatureSettings("tnum");
+            specCol.addView(wSpec);
+            specCol.addView(rSpec);
+            specCol.addView(hSpec);
+            row.addView(specCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            previewCard.addView(row);
+            LinearLayout.LayoutParams pCardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pCardLp.bottomMargin = dp(12);
+            bodyContainer.addView(previewCard, pCardLp);
+        }
+
+        // CARD 1: POSTER CARD STYLE
+        LinearLayout card = settingsCard();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.TOP);
+        LinearLayout headLeft = new LinearLayout(this);
+        headLeft.setOrientation(LinearLayout.VERTICAL);
+        TextView pTitle = label("POSTER CARD STYLE", 11, true, textSecondary);
+        pTitle.setLetterSpacing(0.06f);
+        headLeft.addView(pTitle);
+        headLeft.addView(spacer(2));
+        headLeft.addView(label("Tune card width and corner radius.", 11, false, textSecondary));
+        head.addView(headLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView resetBtn = label("Reset to Default", 11, true, accentColor);
+        resetBtn.setPadding(dp(8), dp(2), 0, dp(4));
+        resetBtn.setOnClickListener(v -> {
+            libraryStore.setPosterWidthPreset("compact");
+            libraryStore.setPosterRadiusPreset("pill");
+            libraryStore.setLandscapePosters(false);
+            libraryStore.setHidePosterLabels(true);
+            libraryStore.setAlwaysBackdropLogo(false);
+            libraryStore.setShowInLibraryBadge(true);
+            Toast.makeText(this, "Poster Card Style reset", Toast.LENGTH_SHORT).show();
+            renderActiveTab();
+        });
+        head.addView(resetBtn);
+        card.addView(head);
+        card.addView(spacer(12));
+
+        card.addView(label("Width (" + widthLabel + ")", 12, true, textPrimary));
+        card.addView(spacer(6));
+        String[][] widthOpts = {
+            {"compact", "Compact"}, {"dense", "Dense"}, {"standard", "Standard"},
+            {"balanced", "Balanced"}, {"comfort", "Comfort"}, {"large", "Large"}
+        };
+        card.addView(buildCardOptionGrid(widthOpts, widthPreset, val -> {
+            libraryStore.setPosterWidthPreset(val);
+            renderActiveTab();
+        }));
+        card.addView(spacer(12));
+
+        card.addView(label("Corner Radius (" + radiusLabel + ")", 12, true, textPrimary));
+        card.addView(spacer(6));
+        String[][] radiusOpts = {
+            {"sharp", "Sharp"}, {"subtle", "Subtle"}, {"classic", "Classic"},
+            {"rounded", "Rounded"}, {"pill", "Pill"}
+        };
+        card.addView(buildCardOptionGrid(radiusOpts, radiusPreset, val -> {
+            libraryStore.setPosterRadiusPreset(val);
+            renderActiveTab();
+        }));
+        card.addView(spacer(10));
+        card.addView(divider());
+        card.addView(toggleRow("Landscape Posters", "",
+            landscape, v -> { libraryStore.setLandscapePosters(v); renderActiveTab(); }));
+        card.addView(toggleRow("Hide labels", "",
+            hideLabels, v -> { libraryStore.setHidePosterLabels(v); renderActiveTab(); }));
+        View backdropRow = toggleRow("Always backdrop with logo for landscape posters", "",
+            alwaysBackdrop, v -> {
+                if (!landscape) return;
+                libraryStore.setAlwaysBackdropLogo(v);
+                renderActiveTab();
+            });
+        if (!landscape) {
+            backdropRow.setAlpha(0.4f);
+            backdropRow.setEnabled(false);
+        }
+        card.addView(backdropRow);
+        card.addView(toggleRow("Show \"In library\" badge", "",
+            showInLibBadge, v -> { libraryStore.setShowInLibraryBadge(v); renderActiveTab(); }));
+        LinearLayout.LayoutParams c1Lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        c1Lp.bottomMargin = dp(12);
+        bodyContainer.addView(card, c1Lp);
+
+        // CARD 2: CUSTOM POSTER SOURCE
+        LinearLayout urlCard = settingsCard();
+        TextView uTitle = label("CUSTOM POSTER SOURCE", 11, true, textSecondary);
+        uTitle.setLetterSpacing(0.06f);
+        urlCard.addView(uTitle);
+        urlCard.addView(spacer(4));
+        urlCard.addView(label(
+            "Provide a poster URL pattern from an external service. If a placeholder has no value for a given title, the original poster is used instead.",
+            11, false, textSecondary));
+        urlCard.addView(spacer(8));
+        android.widget.EditText urlInput = new android.widget.EditText(this);
+        urlInput.setText(libraryStore.getCustomPosterUrl());
+        urlInput.setHint("https://example.com/poster?id={id}&id_type={id_type}&type={type}");
+        urlInput.setTextColor(textPrimary);
+        urlInput.setHintTextColor(textSecondary);
+        urlInput.setTextSize(11.5f);
+        urlInput.setTypeface(Typeface.MONOSPACE);
+        urlInput.setMinLines(2);
+        urlInput.setGravity(Gravity.TOP | Gravity.START);
+        urlInput.setPadding(dp(10), dp(8), dp(10), dp(8));
+        urlInput.setBackground(roundedBg(bgColor, 11, dividerColor, 1));
+        urlCard.addView(urlInput, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        urlCard.addView(spacer(8));
+        Button saveUrlBtn = primaryRoundedButton("Save");
+        saveUrlBtn.setOnClickListener(v -> {
+            String val = urlInput.getText().toString().trim();
+            if (!val.isEmpty() && !val.startsWith("http://") && !val.startsWith("https://")) {
+                Toast.makeText(this, "URL must start with http:// or https://", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            libraryStore.setCustomPosterUrl(val);
+            Toast.makeText(this, val.isEmpty() ? "Cleared custom poster source" : "Custom poster source saved",
+                Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams sUrlLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        urlCard.addView(saveUrlBtn, sUrlLp);
+        LinearLayout.LayoutParams c2Lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        c2Lp.bottomMargin = dp(12);
+        bodyContainer.addView(urlCard, c2Lp);
+
+        // CARD 3: CARD DEPTH EFFECT
+        LinearLayout depthCard = settingsCard();
+        LinearLayout dHead = new LinearLayout(this);
+        dHead.setOrientation(LinearLayout.HORIZONTAL);
+        dHead.setGravity(Gravity.TOP);
+        LinearLayout dHeadLeft = new LinearLayout(this);
+        dHeadLeft.setOrientation(LinearLayout.VERTICAL);
+        TextView dTitle = label("CARD DEPTH EFFECT", 11, true, textSecondary);
+        dTitle.setLetterSpacing(0.06f);
+        dHeadLeft.addView(dTitle);
+        dHeadLeft.addView(spacer(2));
+        dHeadLeft.addView(label("Adds a lit top edge and a soft sheen to image cards for a subtle sense of depth.",
+            11, false, textSecondary));
+        dHead.addView(dHeadLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView resetDepthBtn = label("Reset to Default", 11, true, accentColor);
+        resetDepthBtn.setPadding(dp(8), dp(2), 0, dp(4));
+        resetDepthBtn.setOnClickListener(v -> {
+            libraryStore.setDepthEnabled(true);
+            libraryStore.setDepthEdgeGlow("subtle");
+            libraryStore.setDepthTopSheen("soft");
+            libraryStore.setDepthEdgeCoverage("half");
+            libraryStore.setDepthApplyPosters(true);
+            libraryStore.setDepthApplyCW(true);
+            libraryStore.setDepthApplyEpisodes(true);
+            libraryStore.setDepthApplyCast(true);
+            libraryStore.setDepthApplyTrailers(true);
+            Toast.makeText(this, "Card Depth Effect reset", Toast.LENGTH_SHORT).show();
+            renderActiveTab();
+        });
+        dHead.addView(resetDepthBtn);
+        depthCard.addView(dHead);
+        depthCard.addView(spacer(6));
+        depthCard.addView(toggleRow("Enable depth effect", "",
+            depthEnabled, v -> { libraryStore.setDepthEnabled(v); renderActiveTab(); }));
+
+        LinearLayout nested = new LinearLayout(this);
+        nested.setOrientation(LinearLayout.VERTICAL);
+        if (!depthEnabled) nested.setAlpha(0.4f);
+
+        nested.addView(spacer(8));
+        nested.addView(label("Edge glow (" + libraryStore.getDepthEdgeGlowLabel() + ")", 12, true, textPrimary));
+        nested.addView(spacer(6));
+        nested.addView(buildCardOptionGrid(
+            new String[][]{{"subtle", "Subtle"}, {"balanced", "Balanced"}, {"bold", "Bold"}},
+            libraryStore.getDepthEdgeGlow(),
+            val -> { if (depthEnabled) { libraryStore.setDepthEdgeGlow(val); renderActiveTab(); } }
+        ));
+
+        nested.addView(spacer(10));
+        nested.addView(label("Top sheen (" + libraryStore.getDepthTopSheenLabel() + ")", 12, true, textPrimary));
+        nested.addView(spacer(6));
+        nested.addView(buildCardOptionGrid(
+            new String[][]{{"off", "Off"}, {"soft", "Soft"}, {"bright", "Bright"}},
+            libraryStore.getDepthTopSheen(),
+            val -> { if (depthEnabled) { libraryStore.setDepthTopSheen(val); renderActiveTab(); } }
+        ));
+
+        nested.addView(spacer(10));
+        nested.addView(label("Edge coverage (" + libraryStore.getDepthEdgeCoverageLabel() + ")", 12, true, textPrimary));
+        nested.addView(spacer(6));
+        nested.addView(buildCardOptionGrid(
+            new String[][]{{"top", "Top only"}, {"half", "Half"}, {"full", "Full outline"}},
+            libraryStore.getDepthEdgeCoverage(),
+            val -> { if (depthEnabled) { libraryStore.setDepthEdgeCoverage(val); renderActiveTab(); } }
+        ));
+
+        nested.addView(spacer(10));
+        nested.addView(divider());
+        nested.addView(spacer(8));
+        TextView applyLbl = label("APPLY TO", 11, true, textSecondary);
+        applyLbl.setLetterSpacing(0.06f);
+        nested.addView(applyLbl);
+        nested.addView(spacer(4));
+        nested.addView(toggleRow("Posters", "", libraryStore.getDepthApplyPosters(),
+            v -> { if (depthEnabled) libraryStore.setDepthApplyPosters(v); }));
+        nested.addView(toggleRow("Continue Watching", "", libraryStore.getDepthApplyCW(),
+            v -> { if (depthEnabled) libraryStore.setDepthApplyCW(v); }));
+        nested.addView(toggleRow("Episode cards", "", libraryStore.getDepthApplyEpisodes(),
+            v -> { if (depthEnabled) libraryStore.setDepthApplyEpisodes(v); }));
+        nested.addView(toggleRow("Cast", "", libraryStore.getDepthApplyCast(),
+            v -> { if (depthEnabled) libraryStore.setDepthApplyCast(v); }));
+        nested.addView(toggleRow("Trailers", "", libraryStore.getDepthApplyTrailers(),
+            v -> { if (depthEnabled) libraryStore.setDepthApplyTrailers(v); }));
+
+        depthCard.addView(nested);
+        bodyContainer.addView(depthCard);
+    }
+
+    private LinearLayout buildCardOptionGrid(String[][] options, String current, StringCallback onSelect) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        int tintFill = Color.argb(30, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+        for (int start = 0; start < options.length; start += 3) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                int idx = start + col;
+                if (idx < options.length) {
+                    final String optId = options[idx][0];
+                    boolean active = optId.equals(current);
+                    TextView tv = new TextView(this);
+                    tv.setText(options[idx][1]);
+                    tv.setTextSize(12f);
+                    tv.setTypeface(resolveTypeface(active, false));
+                    tv.setTextColor(active ? accentColor : textPrimary);
+                    tv.setGravity(Gravity.CENTER);
+                    tv.setSingleLine(true);
+                    tv.setEllipsize(TextUtils.TruncateAt.END);
+                    tv.setBackground(roundedBg(active ? tintFill : bgColor, 10, active ? accentColor : dividerColor, 1));
+                    tv.setOnClickListener(v -> {
+                        if (!optId.equals(current)) onSelect.onSelect(optId);
+                    });
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+                    if (col < 2) blp.rightMargin = dp(8);
+                    row.addView(tv, blp);
+                } else {
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+                    if (col < 2) slp.rightMargin = dp(8);
+                    row.addView(new View(this), slp);
+                }
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (start + 3 < options.length) rlp.bottomMargin = dp(8);
+            wrap.addView(row, rlp);
+        }
+        return wrap;
     }
 
     /** Two ways into the same switches: one list of every row, or rows grouped by add-on. */
@@ -6735,10 +7539,50 @@ public final class StremioActivity extends Activity {
 
     private void fillAllRows(LinearLayout slot, List<HomeRow> rows) {
         boolean selecting = selectedRows != null;
+        String qLower = rowSearchQuery != null ? rowSearchQuery.trim().toLowerCase(Locale.US) : "";
+        List<HomeRow> filtered = new ArrayList<>();
+        int visibleCount = 0;
+        for (HomeRow r : rows) {
+            if (shownOnHome(r)) visibleCount++;
+            if (qLower.isEmpty()
+                || r.title.toLowerCase(Locale.US).contains(qLower)
+                || r.subtitle.toLowerCase(Locale.US).contains(qLower)
+                || (r.addonTag != null && r.addonTag.toLowerCase(Locale.US).contains(qLower))) {
+                filtered.add(r);
+            }
+        }
+
+        // Live search input
+        android.widget.EditText searchBox = new android.widget.EditText(this);
+        searchBox.setHint("Search rows or add-ons...");
+        searchBox.setText(rowSearchQuery);
+        searchBox.setSingleLine(true);
+        searchBox.setTextColor(textPrimary);
+        searchBox.setHintTextColor(textSecondary);
+        searchBox.setTextSize(12.5f);
+        searchBox.setPadding(dp(12), dp(8), dp(12), dp(8));
+        searchBox.setBackground(roundedBg(surfaceColor, 12, dividerColor, 1));
+        searchBox.setSelection(searchBox.getText().length());
+        searchBox.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                String next = s != null ? s.toString() : "";
+                if (!next.equals(rowSearchQuery)) {
+                    rowSearchQuery = next;
+                    fillRowSection();
+                }
+            }
+        });
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        sLp.bottomMargin = dp(8);
+        slot.addView(searchBox, sLp);
+
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(label(rows.size() + (rows.size() == 1 ? " row" : " rows"), 14, true, textPrimary),
+        head.addView(label(rows.size() + " rows (" + visibleCount + " shown)", 13, true, textPrimary),
             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (!rows.isEmpty() && !selecting) {
             if (selectBar != null) {
@@ -6770,7 +7614,9 @@ public final class StremioActivity extends Activity {
         }
         slot.addView(head);
         if (!selecting) {
-            TextView hint = label("Drag ≡ to move a row, or tap its number to type a new position.",
+            TextView hint = label(qLower.isEmpty()
+                ? "Drag ≡ to reorder, or tap a row number to jump to a position."
+                : "Clear search to drag and reorder rows.",
                 11, false, textSecondary);
             hint.setPadding(0, 0, 0, dp(8));
             slot.addView(hint);
@@ -6778,10 +7624,13 @@ public final class StremioActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this); // the list; every row is its own card
         card.setOrientation(LinearLayout.VERTICAL);
-        if (rows.isEmpty()) {
-            card.addView(label("No rows yet. Add an addon in Settings → CloudStream first.", 12, false, textSecondary));
+        if (filtered.isEmpty()) {
+            card.addView(label(qLower.isEmpty()
+                ? "No rows yet. Add an addon in Settings → CloudStream first."
+                : "No rows match \"" + rowSearchQuery + "\".",
+                12, false, textSecondary));
         } else {
-            fillRowEditor(card, rows);
+            fillRowEditor(card, filtered);
         }
         slot.addView(card);
         if (selecting) fillSelectBar(rows);
@@ -6810,10 +7659,14 @@ public final class StremioActivity extends Activity {
                     fillRowSection();
                 });
             } else {
+                boolean filtering = rowSearchQuery != null && !rowSearchQuery.trim().isEmpty();
                 TextView handle = label("≡", 20, false, textSecondary);
                 handle.setGravity(Gravity.CENTER);
+                handle.setAlpha(filtering ? 0.3f : 1f);
                 handle.setContentDescription("Drag to move " + item.title);
-                attachRowDrag(handle, row, card, (a, b) -> moveRow(card, rows, a, b));
+                if (!filtering) {
+                    attachRowDrag(handle, row, card, (a, b) -> moveRow(card, rows, a, b));
+                }
                 top.addView(handle, new LinearLayout.LayoutParams(dp(34), dp(44)));
 
                 TextView number = label(String.valueOf(i + 1), 12, true, textPrimary);
@@ -7219,7 +8072,28 @@ public final class StremioActivity extends Activity {
         buttons.addView(importBtn, marginRight(36, 8));
         Button refresh = outlineButton("↻ Refresh");
         refresh.setOnClickListener(v -> forceRefresh());
-        buttons.addView(refresh, marginRight(36, 0));
+        buttons.addView(refresh, marginRight(36, 8));
+        Button resetBtn = outlineButton("Reset");
+        resetBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle("Reset row order?")
+            .setMessage("Restores all rows and visibility switches back to their original default order.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Reset", (d, w) -> {
+                libraryStore.setHomeOrder(new ArrayList<>());
+                libraryStore.restoreAllRemovedRows();
+                List<String> keys = new ArrayList<>();
+                List<String> tags = new ArrayList<>();
+                for (HomeRow r : homeRows()) {
+                    keys.add(r.key);
+                    tags.add(r.addonTag);
+                }
+                libraryStore.setManyCatalogsHidden(keys, false);
+                libraryStore.setSwitchedOff(LibraryStore.ADDONS_OFF_HOME, tags, false);
+                resetHero();
+                Toast.makeText(this, "Row order reset to default", Toast.LENGTH_SHORT).show();
+                renderActiveTab();
+            }).show());
+        buttons.addView(resetBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         slot.addView(buttons);
 
         int removedCount = libraryStore.getRemovedRowsCount();
@@ -16591,11 +17465,17 @@ public final class StremioActivity extends Activity {
 
     private int responsiveGridCols() {
         int wDp = getResources().getConfiguration().screenWidthDp;
-        boolean compact = libraryStore != null && libraryStore.getCompactPosters();
-        if (wDp >= 1000) return compact ? 7 : 6;
-        if (wDp >= 840) return compact ? 6 : 5;
-        if (wDp >= 600) return compact ? 5 : 4;
-        return compact ? 4 : 3;
+        String widthPreset = libraryStore != null ? libraryStore.getPosterWidthPreset() : "standard";
+        boolean compact = "compact".equals(widthPreset) || "dense".equals(widthPreset);
+        boolean wide = "comfort".equals(widthPreset) || "large".equals(widthPreset)
+            || (libraryStore != null && libraryStore.getLandscapePosters());
+        int cols;
+        if (wDp >= 1000) cols = compact ? 7 : 6;
+        else if (wDp >= 840) cols = compact ? 6 : 5;
+        else if (wDp >= 600) cols = compact ? 5 : 4;
+        else cols = compact ? 4 : 3;
+        if (wide && cols > 2) cols -= 1;
+        return cols;
     }
 
     private void renderPosterGrid(LinearLayout parent, List<JSONObject> items, String fallbackType, OnMetaAction removeAction) {
@@ -16649,14 +17529,25 @@ public final class StremioActivity extends Activity {
         String id = m.optString("id", "");
         String type = m.optString("type", fallbackType);
         String name = m.optString("name", "Untitled");
-        String poster = m.optString("poster", "");
+        String poster = libraryStore.resolveCustomPosterUrl(id, type, m.optString("poster", ""));
+        String backdrop = m.optString("background", "");
         String sub = m.optString("releaseInfo", "");
 
-        boolean compact = libraryStore.getCompactPosters();
+        int prefWidthDp = libraryStore.getPosterWidthDp();
+        int prefHeightDp = libraryStore.getPosterHeightDp();
+        int posterRadiusDp = libraryStore.getPosterRadiusDp();
+        boolean landscape = libraryStore.getLandscapePosters();
+        boolean showBackdropLogo = landscape && libraryStore.getAlwaysBackdropLogo() && !backdrop.isEmpty();
+        boolean showInLibBadge = libraryStore.getShowInLibraryBadge() && libraryStore.isSaved(id, type);
+        boolean hideLabels = libraryStore.getHidePosterLabels();
+        boolean applyDepth = libraryStore.getDepthEnabled()
+            && (fromContinueWatching ? libraryStore.getDepthApplyCW() : libraryStore.getDepthApplyPosters());
+        float aspectRatio = landscape ? (9f / 16f) : 1.5f;
+
         int cols = responsiveGridCols();
-        int cardW = fillWidth ? ViewGroup.LayoutParams.MATCH_PARENT : dp(compact ? 94 : 110);
+        int cardW = fillWidth ? ViewGroup.LayoutParams.MATCH_PARENT : dp(prefWidthDp);
         final int gridColW = Math.max(dp(84), (getResources().getDisplayMetrics().widthPixels - dp(40)) / cols);
-        final int posterH = fillWidth ? Math.round(gridColW * 1.5f) : dp(compact ? 140 : 164);
+        final int posterH = fillWidth ? Math.round(gridColW * aspectRatio) : dp(prefHeightDp);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -16666,27 +17557,67 @@ public final class StremioActivity extends Activity {
             card.setLayoutParams(lp);
         }
 
-        // Flat container + pre-rounded Bitmap corners (exact 2:3 aspect ratio on fluid 3-col grids)
+        // Flat container + pre-rounded Bitmap corners (aspect ratio, corner radius, depth & badge follow Cards tab)
         FrameLayout frame = fillWidth ? new FrameLayout(this) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 int w = MeasureSpec.getSize(widthMeasureSpec);
-                int h = w > 0 ? Math.round(w * 1.5f) : posterH;
+                int h = w > 0 ? Math.round(w * aspectRatio) : posterH;
                 super.onMeasure(
                     MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
                 );
             }
         } : new FrameLayout(this);
-        int posterRadiusDp = materialMode ? 14 : 10;
         frame.setBackground(roundedBg(surfaceColor, posterRadiusDp, 0, 0));
+        if (posterRadiusDp > 0) {
+            frame.setClipToOutline(true);
+            frame.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(posterRadiusDp));
+                }
+            });
+        }
         ImageView img = new ImageView(this);
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frame.addView(img, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             fillWidth ? ViewGroup.LayoutParams.MATCH_PARENT : posterH
         ));
-        PosterLoader.load(img, poster, fillWidth ? gridColW : dp(compact ? 96 : 112), dp(posterRadiusDp));
+        PosterLoader.load(img, showBackdropLogo ? backdrop : poster, fillWidth ? gridColW : dp(prefWidthDp), dp(posterRadiusDp));
+
+        addDepthOverlay(frame, posterRadiusDp, applyDepth);
+
+        if (showBackdropLogo) {
+            View bShade = new View(this);
+            bShade.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.TRANSPARENT, Color.argb(190, 0, 0, 0)}
+            ));
+            frame.addView(bShade, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            TextView bLogo = label(name.toUpperCase(Locale.US), 9, true, Color.WHITE);
+            bLogo.setTag("title_font");
+            bLogo.setTypeface(resolveTypeface(true, true));
+            bLogo.setSingleLine(true);
+            bLogo.setEllipsize(TextUtils.TruncateAt.END);
+            FrameLayout.LayoutParams blLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+            blLp.setMargins(dp(6), 0, dp(6), dp(5));
+            frame.addView(bLogo, blLp);
+        }
+
+        if (showInLibBadge) {
+            TextView libBadge = label("In library", 8, true, onAccentColor);
+            libBadge.setPadding(dp(6), dp(2), dp(6), dp(2));
+            libBadge.setBackground(roundedBg(accentColor, 999, 0, 0));
+            FrameLayout.LayoutParams lbLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+            lbLp.setMargins(0, dp(5), dp(5), 0);
+            frame.addView(libBadge, lbLp);
+        }
 
         if (progressPct > 0) {
             frame.setClipToOutline(true);
@@ -16706,7 +17637,7 @@ public final class StremioActivity extends Activity {
             fillWidth ? ViewGroup.LayoutParams.WRAP_CONTENT : posterH
         ));
 
-        if (libraryStore.getShowPosterTitles()) {
+        if (!hideLabels) {
             TextView t = label(name, 11, true, textPrimary);
             t.setTag("title_font");
             t.setTypeface(resolveTypeface(true, true));
@@ -16722,7 +17653,7 @@ public final class StremioActivity extends Activity {
             s.setSingleLine(true);
             s.setEllipsize(TextUtils.TruncateAt.END);
             s.setIncludeFontPadding(false);
-            s.setPadding(dp(1), libraryStore.getShowPosterTitles() ? dp(1) : dp(4), dp(1), 0);
+            s.setPadding(dp(1), !hideLabels ? dp(1) : dp(4), dp(1), 0);
             card.addView(s);
         }
 

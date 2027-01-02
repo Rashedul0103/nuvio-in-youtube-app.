@@ -1,5 +1,8 @@
 import type { CloudstreamIdMapping, CloudstreamRepo } from '../types/cloudstream';
 import type {
+  CardEdgeCoverage,
+  CardEdgeGlow,
+  CardTopSheen,
   CollectionFolder,
   HeroStylePreset,
   InstalledAddon,
@@ -7,8 +10,123 @@ import type {
   LibraryEntry,
   NuvioLayoutPrefs,
   PatchConfig,
+  PosterRadiusPreset,
+  PosterWidthPreset,
   WatchProgressEntry,
 } from '../types/stremio';
+
+export const POSTER_WIDTH_OPTIONS: ReadonlyArray<{
+  id: PosterWidthPreset;
+  label: string;
+  widthDp: number;
+  webPx: number;
+}> = [
+  { id: 'compact', label: 'Compact', widthDp: 104, webPx: 86 },
+  { id: 'dense', label: 'Dense', widthDp: 114, webPx: 94 },
+  { id: 'standard', label: 'Standard', widthDp: 124, webPx: 102 },
+  { id: 'balanced', label: 'Balanced', widthDp: 136, webPx: 112 },
+  { id: 'comfort', label: 'Comfort', widthDp: 148, webPx: 122 },
+  { id: 'large', label: 'Large', widthDp: 162, webPx: 134 },
+];
+
+export const POSTER_RADIUS_OPTIONS: ReadonlyArray<{
+  id: PosterRadiusPreset;
+  label: string;
+  radiusDp: number;
+}> = [
+  { id: 'sharp', label: 'Sharp', radiusDp: 0 },
+  { id: 'subtle', label: 'Subtle', radiusDp: 6 },
+  { id: 'classic', label: 'Classic', radiusDp: 10 },
+  { id: 'rounded', label: 'Rounded', radiusDp: 14 },
+  { id: 'pill', label: 'Pill', radiusDp: 16 },
+];
+
+export const CARD_EDGE_GLOW_OPTIONS: ReadonlyArray<{ id: CardEdgeGlow; label: string; alpha: number }> = [
+  { id: 'subtle', label: 'Subtle', alpha: 0.22 },
+  { id: 'balanced', label: 'Balanced', alpha: 0.42 },
+  { id: 'bold', label: 'Bold', alpha: 0.68 },
+];
+
+export const CARD_TOP_SHEEN_OPTIONS: ReadonlyArray<{ id: CardTopSheen; label: string; alpha: number }> = [
+  { id: 'off', label: 'Off', alpha: 0 },
+  { id: 'soft', label: 'Soft', alpha: 0.16 },
+  { id: 'bright', label: 'Bright', alpha: 0.32 },
+];
+
+export const CARD_EDGE_COVERAGE_OPTIONS: ReadonlyArray<{ id: CardEdgeCoverage; label: string }> = [
+  { id: 'top', label: 'Top only' },
+  { id: 'half', label: 'Half' },
+  { id: 'full', label: 'Full outline' },
+];
+
+export function getPosterCardMetrics(prefs: Partial<NuvioLayoutPrefs>) {
+  const widthPreset: PosterWidthPreset =
+    prefs.posterWidthPreset ?? (prefs.posterSize === 'compact' ? 'compact' : 'compact');
+  const radiusPreset: PosterRadiusPreset = prefs.posterRadiusPreset ?? 'pill';
+  const landscape = Boolean(prefs.landscapePosters);
+  const wOpt =
+    POSTER_WIDTH_OPTIONS.find((o) => o.id === widthPreset) ?? POSTER_WIDTH_OPTIONS[0];
+  const rOpt =
+    POSTER_RADIUS_OPTIONS.find((o) => o.id === radiusPreset) ?? POSTER_RADIUS_OPTIONS[4];
+  const effectiveWidthDp = wOpt.widthDp;
+  const effectiveHeightDp = landscape
+    ? Math.round((wOpt.widthDp * 9) / 16)
+    : Math.round(wOpt.widthDp * 1.5);
+  const effectiveWebPx = wOpt.webPx;
+  return {
+    widthPreset: wOpt.id,
+    widthLabel: wOpt.label,
+    radiusPreset: rOpt.id,
+    radiusLabel: rOpt.label,
+    landscape,
+    widthDp: effectiveWidthDp,
+    heightDp: effectiveHeightDp,
+    radiusDp: rOpt.radiusDp,
+    webWidthPx: effectiveWebPx,
+  };
+}
+
+export function resolveCustomPosterUrl(
+  template: string | undefined,
+  item: { id?: string; type?: string; poster?: string }
+): string | undefined {
+  const rawTpl = (template ?? '').trim();
+  if (!rawTpl || !/^https?:\/\//i.test(rawTpl)) return item.poster;
+  const id = (item.id ?? '').trim();
+  const type = (item.type ?? '').trim();
+  if (!id || !type) return item.poster;
+  const idType = id.startsWith('tt') ? 'imdb' : id.startsWith('tmdb:') || /^\d+$/.test(id) ? 'tmdb' : '';
+  const cleanId = id.startsWith('tmdb:') ? id.slice(5) : id;
+  if (rawTpl.includes('{id_type}') && !idType) return item.poster;
+  return rawTpl
+    .replace(/\{id\}/g, encodeURIComponent(cleanId))
+    .replace(/\{id_type\}/g, encodeURIComponent(idType))
+    .replace(/\{type\}/g, encodeURIComponent(type));
+}
+
+export function getCardDepthParams(prefs: Partial<NuvioLayoutPrefs>) {
+  const enabled = prefs.depthEnabled !== false;
+  const glowOpt =
+    CARD_EDGE_GLOW_OPTIONS.find((o) => o.id === prefs.depthEdgeGlow) ?? CARD_EDGE_GLOW_OPTIONS[0];
+  const sheenOpt =
+    CARD_TOP_SHEEN_OPTIONS.find((o) => o.id === prefs.depthTopSheen) ?? CARD_TOP_SHEEN_OPTIONS[1];
+  const coverage: CardEdgeCoverage =
+    prefs.depthEdgeCoverage === 'top' ||
+    prefs.depthEdgeCoverage === 'half' ||
+    prefs.depthEdgeCoverage === 'full'
+      ? prefs.depthEdgeCoverage
+      : 'half';
+  return {
+    enabled,
+    glow: glowOpt.id,
+    glowLabel: glowOpt.label,
+    glowAlpha: enabled ? glowOpt.alpha : 0,
+    sheen: sheenOpt.id,
+    sheenLabel: sheenOpt.label,
+    sheenAlpha: enabled ? sheenOpt.alpha : 0,
+    coverage,
+  };
+}
 
 export const INSTANT_PLAY_QUALITY_OPTIONS: ReadonlyArray<{
   id: InstantPlayQualityKey;
@@ -72,10 +190,26 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   heroShowWatch: true,
   heroShowSave: true,
   heroShowInfo: true,
-  heroShowDescription: true,
+  heroShowDescription: false,
   heroShowDots: true,
   hostTheme: 'youtube',
-  posterSize: 'normal',
+  posterSize: 'compact',
+  posterWidthPreset: 'compact',
+  posterRadiusPreset: 'pill',
+  landscapePosters: false,
+  hidePosterLabels: true,
+  alwaysBackdropLogo: false,
+  showInLibraryBadge: true,
+  customPosterUrl: '',
+  depthEnabled: true,
+  depthEdgeGlow: 'subtle',
+  depthTopSheen: 'soft',
+  depthEdgeCoverage: 'half',
+  depthApplyPosters: true,
+  depthApplyCW: true,
+  depthApplyEpisodes: true,
+  depthApplyCast: true,
+  depthApplyTrailers: true,
   hideWatched: false,
   autoplayNext: true,
   rememberProgress: true,
@@ -85,7 +219,7 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   aspectMode: 0,
   autoExternalOnError: false,
   wifiOnlyDownloads: true,
-  showPosterTitles: true,
+  showPosterTitles: false,
   showPosterYear: true,
   themeMode: 'auto',
   customAccent: '#7C4DFF',
@@ -270,10 +404,106 @@ export function sanitizeNuvioLayout(
     heroShowDots:
       typeof saved.heroShowDots === 'boolean' ? saved.heroShowDots : base.heroShowDots ?? true,
     hostTheme: validHostTheme,
-    posterSize:
-      saved.posterSize === 'compact' || saved.posterSize === 'normal'
+    posterSize: (() => {
+      if (saved.posterWidthPreset === 'compact' || saved.posterWidthPreset === 'dense') {
+        return 'compact';
+      }
+      if (
+        saved.posterWidthPreset === 'standard' ||
+        saved.posterWidthPreset === 'balanced' ||
+        saved.posterWidthPreset === 'comfort' ||
+        saved.posterWidthPreset === 'large'
+      ) {
+        return 'normal';
+      }
+      return saved.posterSize === 'compact' || saved.posterSize === 'normal'
         ? saved.posterSize
-        : base.posterSize,
+        : base.posterSize;
+    })(),
+    posterWidthPreset: ((): PosterWidthPreset => {
+      const w = saved.posterWidthPreset;
+      if (
+        w === 'compact' ||
+        w === 'dense' ||
+        w === 'standard' ||
+        w === 'balanced' ||
+        w === 'comfort' ||
+        w === 'large'
+      ) {
+        return w;
+      }
+      if (saved.posterSize === 'compact') return 'compact';
+      if (saved.posterSize === 'normal') return 'standard';
+      return base.posterWidthPreset ?? 'standard';
+    })(),
+    posterRadiusPreset: ((): PosterRadiusPreset => {
+      const r = saved.posterRadiusPreset;
+      if (r === 'sharp' || r === 'subtle' || r === 'classic' || r === 'rounded' || r === 'pill') {
+        return r;
+      }
+      return base.posterRadiusPreset ?? 'classic';
+    })(),
+    landscapePosters:
+      typeof saved.landscapePosters === 'boolean'
+        ? saved.landscapePosters
+        : base.landscapePosters ?? false,
+    hidePosterLabels:
+      typeof saved.hidePosterLabels === 'boolean'
+        ? saved.hidePosterLabels
+        : typeof saved.showPosterTitles === 'boolean'
+        ? !saved.showPosterTitles
+        : base.hidePosterLabels ?? true,
+    alwaysBackdropLogo:
+      typeof saved.alwaysBackdropLogo === 'boolean'
+        ? saved.alwaysBackdropLogo
+        : base.alwaysBackdropLogo ?? false,
+    showInLibraryBadge:
+      typeof saved.showInLibraryBadge === 'boolean'
+        ? saved.showInLibraryBadge
+        : base.showInLibraryBadge ?? true,
+    customPosterUrl:
+      typeof saved.customPosterUrl === 'string' &&
+      (saved.customPosterUrl.trim() === '' || /^https?:\/\//i.test(saved.customPosterUrl.trim()))
+        ? saved.customPosterUrl.trim()
+        : base.customPosterUrl ?? '',
+    depthEnabled:
+      typeof saved.depthEnabled === 'boolean' ? saved.depthEnabled : base.depthEnabled ?? true,
+    depthEdgeGlow:
+      saved.depthEdgeGlow === 'subtle' ||
+      saved.depthEdgeGlow === 'balanced' ||
+      saved.depthEdgeGlow === 'bold'
+        ? saved.depthEdgeGlow
+        : base.depthEdgeGlow ?? 'subtle',
+    depthTopSheen:
+      saved.depthTopSheen === 'off' ||
+      saved.depthTopSheen === 'soft' ||
+      saved.depthTopSheen === 'bright'
+        ? saved.depthTopSheen
+        : base.depthTopSheen ?? 'soft',
+    depthEdgeCoverage:
+      saved.depthEdgeCoverage === 'top' ||
+      saved.depthEdgeCoverage === 'half' ||
+      saved.depthEdgeCoverage === 'full'
+        ? saved.depthEdgeCoverage
+        : base.depthEdgeCoverage ?? 'half',
+    depthApplyPosters:
+      typeof saved.depthApplyPosters === 'boolean'
+        ? saved.depthApplyPosters
+        : base.depthApplyPosters ?? true,
+    depthApplyCW:
+      typeof saved.depthApplyCW === 'boolean' ? saved.depthApplyCW : base.depthApplyCW ?? true,
+    depthApplyEpisodes:
+      typeof saved.depthApplyEpisodes === 'boolean'
+        ? saved.depthApplyEpisodes
+        : base.depthApplyEpisodes ?? true,
+    depthApplyCast:
+      typeof saved.depthApplyCast === 'boolean'
+        ? saved.depthApplyCast
+        : base.depthApplyCast ?? true,
+    depthApplyTrailers:
+      typeof saved.depthApplyTrailers === 'boolean'
+        ? saved.depthApplyTrailers
+        : base.depthApplyTrailers ?? true,
     hideWatched: typeof saved.hideWatched === 'boolean' ? saved.hideWatched : base.hideWatched,
     autoplayNext: typeof saved.autoplayNext === 'boolean' ? saved.autoplayNext : base.autoplayNext,
     rememberProgress:
@@ -299,7 +529,9 @@ export function sanitizeNuvioLayout(
     showPosterTitles:
       typeof saved.showPosterTitles === 'boolean'
         ? saved.showPosterTitles
-        : base.showPosterTitles,
+        : typeof saved.hidePosterLabels === 'boolean'
+        ? !saved.hidePosterLabels
+        : base.showPosterTitles ?? false,
     showPosterYear:
       typeof saved.showPosterYear === 'boolean'
         ? saved.showPosterYear

@@ -844,10 +844,210 @@ public final class LibraryStore {
     /** How collection folders open: "auto" (follow the collection), "tabs" or "rows". */
     public synchronized String getFolderView() { return prefs.getString("pref_folder_view", "auto"); }
     public synchronized void setFolderView(String v) { prefs.edit().putString("pref_folder_view", v != null ? v : "auto").apply(); }
-    public synchronized boolean getCompactPosters() { return prefs.getBoolean("pref_compact_posters", false); }
-    public synchronized void setCompactPosters(boolean v) { prefs.edit().putBoolean("pref_compact_posters", v).apply(); }
-    public synchronized boolean getShowPosterTitles() { return prefs.getBoolean("pref_show_poster_titles", true); }
-    public synchronized void setShowPosterTitles(boolean v) { prefs.edit().putBoolean("pref_show_poster_titles", v).apply(); }
+    public synchronized boolean getCompactPosters() {
+        String p = getPosterWidthPreset();
+        return "compact".equals(p) || "dense".equals(p);
+    }
+    public synchronized void setCompactPosters(boolean v) {
+        prefs.edit()
+            .putBoolean("pref_compact_posters", v)
+            .putString("pref_poster_width_preset", v ? "compact" : "standard")
+            .apply();
+    }
+
+    public static String normalizePosterWidthPreset(String raw) {
+        if ("compact".equals(raw) || "dense".equals(raw) || "standard".equals(raw)
+            || "balanced".equals(raw) || "comfort".equals(raw) || "large".equals(raw)) {
+            return raw;
+        }
+        return "standard";
+    }
+
+    public synchronized String getPosterWidthPreset() {
+        if (prefs.contains("pref_poster_width_preset")) {
+            return normalizePosterWidthPreset(prefs.getString("pref_poster_width_preset", "standard"));
+        }
+        return prefs.getBoolean("pref_compact_posters", true) ? "compact" : "standard";
+    }
+
+    public synchronized void setPosterWidthPreset(String preset) {
+        String clean = normalizePosterWidthPreset(preset);
+        boolean compactFlag = "compact".equals(clean) || "dense".equals(clean);
+        prefs.edit()
+            .putString("pref_poster_width_preset", clean)
+            .putBoolean("pref_compact_posters", compactFlag)
+            .apply();
+    }
+
+    public static String normalizePosterRadiusPreset(String raw) {
+        if ("sharp".equals(raw) || "subtle".equals(raw) || "classic".equals(raw)
+            || "rounded".equals(raw) || "pill".equals(raw)) {
+            return raw;
+        }
+        return "pill";
+    }
+
+    public synchronized String getPosterRadiusPreset() {
+        return normalizePosterRadiusPreset(prefs.getString("pref_poster_radius_preset", "pill"));
+    }
+
+    public synchronized void setPosterRadiusPreset(String preset) {
+        prefs.edit().putString("pref_poster_radius_preset", normalizePosterRadiusPreset(preset)).apply();
+    }
+
+    public synchronized boolean getLandscapePosters() {
+        return prefs.getBoolean("pref_landscape_posters", false);
+    }
+
+    public synchronized void setLandscapePosters(boolean v) {
+        prefs.edit().putBoolean("pref_landscape_posters", v).apply();
+    }
+
+    public synchronized String getPosterWidthLabel() {
+        switch (getPosterWidthPreset()) {
+            case "compact": return "Compact";
+            case "dense": return "Dense";
+            case "balanced": return "Balanced";
+            case "comfort": return "Comfort";
+            case "large": return "Large";
+            default: return "Standard";
+        }
+    }
+
+    public synchronized String getPosterRadiusLabel() {
+        switch (getPosterRadiusPreset()) {
+            case "sharp": return "Sharp";
+            case "subtle": return "Subtle";
+            case "rounded": return "Rounded";
+            case "pill": return "Pill";
+            default: return "Classic";
+        }
+    }
+
+    public synchronized int getPosterWidthDp() {
+        switch (getPosterWidthPreset()) {
+            case "compact": return 104;
+            case "dense": return 114;
+            case "balanced": return 136;
+            case "comfort": return 148;
+            case "large": return 162;
+            default: return 124;
+        }
+    }
+
+    public synchronized int getPosterHeightDp() {
+        int baseW = getPosterWidthDp();
+        if (getLandscapePosters()) {
+            return Math.round(baseW * 9f / 16f);
+        }
+        return Math.round(baseW * 1.5f);
+    }
+
+    public synchronized int getPosterRadiusDp() {
+        switch (getPosterRadiusPreset()) {
+            case "sharp": return 0;
+            case "subtle": return 6;
+            case "rounded": return 14;
+            case "pill": return 16;
+            default: return 10;
+        }
+    }
+
+    public synchronized boolean getShowPosterTitles() { return prefs.getBoolean("pref_show_poster_titles", false); }
+    public synchronized void setShowPosterTitles(boolean v) {
+        prefs.edit()
+            .putBoolean("pref_show_poster_titles", v)
+            .putBoolean("pref_hide_poster_labels", !v)
+            .apply();
+    }
+    public synchronized boolean getHidePosterLabels() {
+        if (prefs.contains("pref_hide_poster_labels")) {
+            return prefs.getBoolean("pref_hide_poster_labels", true);
+        }
+        return !getShowPosterTitles();
+    }
+    public synchronized void setHidePosterLabels(boolean v) {
+        prefs.edit()
+            .putBoolean("pref_hide_poster_labels", v)
+            .putBoolean("pref_show_poster_titles", !v)
+            .apply();
+    }
+    public synchronized boolean getAlwaysBackdropLogo() { return prefs.getBoolean("pref_always_backdrop_logo", false); }
+    public synchronized void setAlwaysBackdropLogo(boolean v) { prefs.edit().putBoolean("pref_always_backdrop_logo", v).apply(); }
+    public synchronized boolean getShowInLibraryBadge() { return prefs.getBoolean("pref_show_in_library_badge", true); }
+    public synchronized void setShowInLibraryBadge(boolean v) { prefs.edit().putBoolean("pref_show_in_library_badge", v).apply(); }
+    public synchronized String getCustomPosterUrl() { return prefs.getString("pref_custom_poster_url", ""); }
+    public synchronized void setCustomPosterUrl(String url) {
+        String clean = url != null ? url.trim() : "";
+        if (!clean.isEmpty() && !clean.startsWith("http://") && !clean.startsWith("https://")) {
+            clean = "";
+        }
+        prefs.edit().putString("pref_custom_poster_url", clean).apply();
+    }
+    public synchronized String resolveCustomPosterUrl(String id, String type, String fallbackPoster) {
+        String tpl = getCustomPosterUrl();
+        if (tpl == null || tpl.isEmpty()) return fallbackPoster;
+        if (id == null || id.isEmpty() || type == null || type.isEmpty()) return fallbackPoster;
+        String idType = id.startsWith("tt") ? "imdb" : (id.startsWith("tmdb:") || id.matches("\\d+") ? "tmdb" : "");
+        String cleanId = id.startsWith("tmdb:") ? id.substring(5) : id;
+        if (tpl.contains("{id_type}") && idType.isEmpty()) return fallbackPoster;
+        try {
+            return tpl
+                .replace("{id}", java.net.URLEncoder.encode(cleanId, "UTF-8"))
+                .replace("{id_type}", java.net.URLEncoder.encode(idType, "UTF-8"))
+                .replace("{type}", java.net.URLEncoder.encode(type, "UTF-8"));
+        } catch (Throwable ignored) {
+            return fallbackPoster;
+        }
+    }
+    public synchronized boolean getDepthEnabled() { return prefs.getBoolean("pref_depth_enabled", true); }
+    public synchronized void setDepthEnabled(boolean v) { prefs.edit().putBoolean("pref_depth_enabled", v).apply(); }
+    public synchronized String getDepthEdgeGlow() {
+        String val = prefs.getString("pref_depth_edge_glow", "subtle");
+        return ("balanced".equals(val) || "bold".equals(val)) ? val : "subtle";
+    }
+    public synchronized void setDepthEdgeGlow(String v) {
+        String clean = ("balanced".equals(v) || "bold".equals(v)) ? v : "subtle";
+        prefs.edit().putString("pref_depth_edge_glow", clean).apply();
+    }
+    public synchronized String getDepthEdgeGlowLabel() {
+        String v = getDepthEdgeGlow();
+        return "balanced".equals(v) ? "Balanced" : ("bold".equals(v) ? "Bold" : "Subtle");
+    }
+    public synchronized String getDepthTopSheen() {
+        String val = prefs.getString("pref_depth_top_sheen", "soft");
+        return ("off".equals(val) || "bright".equals(val)) ? val : "soft";
+    }
+    public synchronized void setDepthTopSheen(String v) {
+        String clean = ("off".equals(v) || "bright".equals(v)) ? v : "soft";
+        prefs.edit().putString("pref_depth_top_sheen", clean).apply();
+    }
+    public synchronized String getDepthTopSheenLabel() {
+        String v = getDepthTopSheen();
+        return "off".equals(v) ? "Off" : ("bright".equals(v) ? "Bright" : "Soft");
+    }
+    public synchronized String getDepthEdgeCoverage() {
+        String val = prefs.getString("pref_depth_edge_coverage", "half");
+        return ("top".equals(val) || "full".equals(val)) ? val : "half";
+    }
+    public synchronized void setDepthEdgeCoverage(String v) {
+        String clean = ("top".equals(v) || "full".equals(v)) ? v : "half";
+        prefs.edit().putString("pref_depth_edge_coverage", clean).apply();
+    }
+    public synchronized String getDepthEdgeCoverageLabel() {
+        String v = getDepthEdgeCoverage();
+        return "top".equals(v) ? "Top only" : ("full".equals(v) ? "Full outline" : "Half");
+    }
+    public synchronized boolean getDepthApplyPosters() { return prefs.getBoolean("pref_depth_apply_posters", true); }
+    public synchronized void setDepthApplyPosters(boolean v) { prefs.edit().putBoolean("pref_depth_apply_posters", v).apply(); }
+    public synchronized boolean getDepthApplyCW() { return prefs.getBoolean("pref_depth_apply_cw", true); }
+    public synchronized void setDepthApplyCW(boolean v) { prefs.edit().putBoolean("pref_depth_apply_cw", v).apply(); }
+    public synchronized boolean getDepthApplyEpisodes() { return prefs.getBoolean("pref_depth_apply_episodes", true); }
+    public synchronized void setDepthApplyEpisodes(boolean v) { prefs.edit().putBoolean("pref_depth_apply_episodes", v).apply(); }
+    public synchronized boolean getDepthApplyCast() { return prefs.getBoolean("pref_depth_apply_cast", true); }
+    public synchronized void setDepthApplyCast(boolean v) { prefs.edit().putBoolean("pref_depth_apply_cast", v).apply(); }
+    public synchronized boolean getDepthApplyTrailers() { return prefs.getBoolean("pref_depth_apply_trailers", true); }
+    public synchronized void setDepthApplyTrailers(boolean v) { prefs.edit().putBoolean("pref_depth_apply_trailers", v).apply(); }
     public synchronized boolean getShowPosterYear() { return prefs.getBoolean("pref_show_poster_year", true); }
     public synchronized void setShowPosterYear(boolean v) { prefs.edit().putBoolean("pref_show_poster_year", v).apply(); }
     public synchronized String getStreamSort() { return prefs.getString("pref_stream_sort", "quality"); }
@@ -1394,6 +1594,7 @@ public final class LibraryStore {
             .remove("pref_hero_style").remove("pref_hero_show_watch").remove("pref_hero_show_save")
             .remove("pref_hero_show_info").remove("pref_hero_show_description").remove("pref_hero_show_dots")
             .remove("pref_hide_watched").remove("pref_compact_posters")
+            .remove("pref_poster_width_preset").remove("pref_poster_radius_preset").remove("pref_landscape_posters")
             .remove("pref_show_poster_titles").remove("pref_show_poster_year")
             .remove("pref_stream_sort").remove("pref_library_sort")
             .remove("pref_double_tap_seek").remove("pref_autoplay_next")
@@ -1482,6 +1683,22 @@ public final class LibraryStore {
             settings.put("heroShowDots", getHeroShowDots());
             settings.put("hideWatched", getHideWatched());
             settings.put("compactPosters", getCompactPosters());
+            settings.put("posterWidthPreset", getPosterWidthPreset());
+            settings.put("posterRadiusPreset", getPosterRadiusPreset());
+            settings.put("landscapePosters", getLandscapePosters());
+            settings.put("hidePosterLabels", getHidePosterLabels());
+            settings.put("alwaysBackdropLogo", getAlwaysBackdropLogo());
+            settings.put("showInLibraryBadge", getShowInLibraryBadge());
+            settings.put("customPosterUrl", getCustomPosterUrl());
+            settings.put("depthEnabled", getDepthEnabled());
+            settings.put("depthEdgeGlow", getDepthEdgeGlow());
+            settings.put("depthTopSheen", getDepthTopSheen());
+            settings.put("depthEdgeCoverage", getDepthEdgeCoverage());
+            settings.put("depthApplyPosters", getDepthApplyPosters());
+            settings.put("depthApplyCW", getDepthApplyCW());
+            settings.put("depthApplyEpisodes", getDepthApplyEpisodes());
+            settings.put("depthApplyCast", getDepthApplyCast());
+            settings.put("depthApplyTrailers", getDepthApplyTrailers());
             settings.put("showPosterTitles", getShowPosterTitles());
             settings.put("showPosterYear", getShowPosterYear());
             settings.put("streamSort", getStreamSort());
@@ -1661,14 +1878,34 @@ public final class LibraryStore {
                 setHeroShowDescription(settings.optBoolean("heroShowDescription", true));
                 setHeroShowDots(settings.optBoolean("heroShowDots", true));
                 setHideWatched(settings.optBoolean("hideWatched", false));
-                if (settings.has("compactPosters")) {
+                if (settings.has("posterWidthPreset")) {
+                    setPosterWidthPreset(settings.optString("posterWidthPreset", "standard"));
+                } else if (settings.has("compactPosters")) {
                     setCompactPosters(settings.optBoolean("compactPosters", false));
                 } else if (settings.has("posterSize")) {
                     setCompactPosters("compact".equalsIgnoreCase(settings.optString("posterSize", "normal")));
                 } else {
-                    setCompactPosters(false);
+                    setPosterWidthPreset("standard");
                 }
-                setShowPosterTitles(settings.optBoolean("showPosterTitles", true));
+                setPosterRadiusPreset(settings.optString("posterRadiusPreset", "pill"));
+                setLandscapePosters(settings.optBoolean("landscapePosters", false));
+                if (settings.has("hidePosterLabels")) {
+                    setHidePosterLabels(settings.optBoolean("hidePosterLabels", true));
+                } else {
+                    setShowPosterTitles(settings.optBoolean("showPosterTitles", false));
+                }
+                setAlwaysBackdropLogo(settings.optBoolean("alwaysBackdropLogo", false));
+                setShowInLibraryBadge(settings.optBoolean("showInLibraryBadge", true));
+                setCustomPosterUrl(settings.optString("customPosterUrl", ""));
+                setDepthEnabled(settings.optBoolean("depthEnabled", true));
+                setDepthEdgeGlow(settings.optString("depthEdgeGlow", "subtle"));
+                setDepthTopSheen(settings.optString("depthTopSheen", "soft"));
+                setDepthEdgeCoverage(settings.optString("depthEdgeCoverage", "half"));
+                setDepthApplyPosters(settings.optBoolean("depthApplyPosters", true));
+                setDepthApplyCW(settings.optBoolean("depthApplyCW", true));
+                setDepthApplyEpisodes(settings.optBoolean("depthApplyEpisodes", true));
+                setDepthApplyCast(settings.optBoolean("depthApplyCast", true));
+                setDepthApplyTrailers(settings.optBoolean("depthApplyTrailers", true));
                 setShowPosterYear(settings.optBoolean("showPosterYear", true));
                 setStreamSort(settings.optString("streamSort", "quality"));
                 setLibrarySort(settings.optString("librarySort", "recent"));

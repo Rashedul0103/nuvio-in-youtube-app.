@@ -192,6 +192,17 @@ export type HeroStylePreset =
   | 'portrait-fade'
   | 'portrait-rounded'
   | 'fanned-deck';
+export type PosterWidthPreset =
+  | 'compact'
+  | 'dense'
+  | 'standard'
+  | 'balanced'
+  | 'comfort'
+  | 'large';
+export type PosterRadiusPreset = 'sharp' | 'subtle' | 'classic' | 'rounded' | 'pill';
+export type CardEdgeGlow = 'subtle' | 'balanced' | 'bold';
+export type CardTopSheen = 'off' | 'soft' | 'bright';
+export type CardEdgeCoverage = 'top' | 'half' | 'full';
 
 export interface NuvioLayoutPrefs {
   shelfRows: 1 | 2 | 3 | 4;
@@ -209,6 +220,22 @@ export interface NuvioLayoutPrefs {
   fontStyle?: AppFontStyle;
   fontScope?: AppFontScope;
   posterSize: 'compact' | 'normal';
+  posterWidthPreset?: PosterWidthPreset;
+  posterRadiusPreset?: PosterRadiusPreset;
+  landscapePosters?: boolean;
+  hidePosterLabels?: boolean;
+  alwaysBackdropLogo?: boolean;
+  showInLibraryBadge?: boolean;
+  customPosterUrl?: string;
+  depthEnabled?: boolean;
+  depthEdgeGlow?: CardEdgeGlow;
+  depthTopSheen?: CardTopSheen;
+  depthEdgeCoverage?: CardEdgeCoverage;
+  depthApplyPosters?: boolean;
+  depthApplyCW?: boolean;
+  depthApplyEpisodes?: boolean;
+  depthApplyCast?: boolean;
+  depthApplyTrailers?: boolean;
   hideWatched: boolean;
   autoplayNext: boolean;
   rememberProgress: boolean;
