@@ -6457,7 +6457,7 @@ public final class StremioActivity extends Activity {
             }
             previewDockScrollHidden = true;
             renderActiveTab();
-            mainHandler.postDelayed(() -> {
+            main.postDelayed(() -> {
                 previewDockScrollHidden = false;
                 if ("appearance".equals(settingsPage)) renderActiveTab();
             }, 1400);
