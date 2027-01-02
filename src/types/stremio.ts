@@ -316,3 +316,21 @@ export interface PatchConfig {
   encryptManifestUrls: boolean;
 }
 
+export type TorrentNetworkMode = 'auto' | 'data_saver';
+export type TorrentCacheCapMb = 512 | 1536 | 3072;
+
+export interface TorrentPrefs {
+  enabled: boolean;
+  networkMode: TorrentNetworkMode;
+  cacheCapMb: TorrentCacheCapMb;
+  warnOnCellular: boolean;
+  keepLastStream: boolean;
+  uploadLimitKbps: number; // -1 = Auto, 0 = Unlimited, 64 | 128 | 256 | 512
+  readaheadMb: number; // 0 = Auto, 8 | 16 | 32 | 48
+  preloadMb: number; // 0 = Auto, 2 | 4 | 6
+  maxPeers: number; // 0 = Auto, 30 | 60 | 100
+  timeoutSec: number; // 0 = Auto, 30 | 60 | 90
+  pauseOnIdle: boolean;
+}
+
+

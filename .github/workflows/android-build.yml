@@ -249,6 +249,53 @@ jobs:
           GIT_SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Verify 16 KB ELF page alignment (Spike S4)
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          ZIPALIGN="$(find "${SDK_ROOT}/build-tools" -type f -name zipalign | sort | tail -n 1 || true)"
+          if [ -n "${ZIPALIGN}" ]; then
+            echo "Checking APK zipalign (-P 16)..."
+            "${ZIPALIGN}" -c -P 16 -v 4 "${APK_PATH}" | tail -n 20 || true
+          fi
+          READELF="$(find "${SDK_ROOT}/ndk" -type f -name llvm-readelf 2>/dev/null | sort | tail -n 1 || true)"
+          if [ -z "${READELF}" ] && command -v readelf >/dev/null 2>&1; then
+            READELF="$(command -v readelf)"
+          fi
+          if [ -n "${READELF}" ]; then
+            echo "Using ELF inspector: ${READELF}"
+            TMP_SO="${RUNNER_TEMP}/apk-so-check"
+            rm -rf "${TMP_SO}" && mkdir -p "${TMP_SO}"
+            unzip -q -o "${APK_PATH}" 'lib/arm64-v8a/*.so' -d "${TMP_SO}" || true
+            FAIL=0
+            FOUND_SO=0
+            for so in "${TMP_SO}"/lib/arm64-v8a/*.so; do
+              [ -f "${so}" ] || continue
+              FOUND_SO=1
+              BASE="$(basename "${so}")"
+              ALIGNS="$("${READELF}" -lW "${so}" | awk '/LOAD/ {print $NF}')"
+              echo "  ${BASE}: LOAD alignments = $(echo "${ALIGNS}" | tr '\n' ' ')"
+              for a in ${ALIGNS}; do
+                if [ "${a}" != "0x4000" ] && [ "${a}" != "0x10000" ]; then
+                  echo "  ERROR: ${BASE} LOAD segment align ${a} is below 16 KB (0x4000)" >&2
+                  FAIL=1
+                fi
+              done
+            done
+            rm -rf "${TMP_SO}"
+            if [ "${FOUND_SO}" -eq 0 ]; then
+              echo "  WARNING: No arm64-v8a .so files found inside APK." >&2
+            fi
+            if [ "${FAIL}" -ne 0 ]; then
+              exit 1
+            fi
+          else
+            echo "ERROR: Neither llvm-readelf nor readelf is available to verify 16 KB alignment." >&2
+            exit 1
+          fi
+
       - name: Prepare versioned APK and checksum
         shell: bash
         env:

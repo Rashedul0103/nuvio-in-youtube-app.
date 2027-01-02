@@ -15,6 +15,7 @@ import type {
   AppFontFamily,
   NavBlurStrength,
   NavGlossMode,
+  TorrentPrefs,
   WatchProgressEntry,
 } from '../types/stremio';
 
@@ -184,6 +185,7 @@ const KEYS = {
   csRepos: 'tubestream_cs_repos_v1',
   csIdMap: 'tubestream_cs_idmap_v1',
   csConsent: 'tubestream_cs_consent_v1',
+  torrentPrefs: 'tubestream_torrent_prefs_v1',
 } as const;
 
 export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
@@ -852,4 +854,68 @@ export function saveCloudstreamConsent(accepted: boolean): void {
     // Ignore
   }
 }
+
+export const DEFAULT_TORRENT_PREFS: TorrentPrefs = {
+  enabled: false,
+  networkMode: 'auto',
+  cacheCapMb: 512,
+  warnOnCellular: true,
+  keepLastStream: false,
+  uploadLimitKbps: -1,
+  readaheadMb: 0,
+  preloadMb: 0,
+  maxPeers: 0,
+  timeoutSec: 0,
+  pauseOnIdle: true,
+};
+
+export function loadTorrentPrefs(): TorrentPrefs {
+  const saved = readJson<Partial<TorrentPrefs>>(KEYS.torrentPrefs, {});
+  const validCap =
+    saved.cacheCapMb === 512 || saved.cacheCapMb === 1536 || saved.cacheCapMb === 3072
+      ? saved.cacheCapMb
+      : DEFAULT_TORRENT_PREFS.cacheCapMb;
+  const validUpload = [-1, 0, 64, 128, 256, 512].includes(Number(saved.uploadLimitKbps))
+    ? Number(saved.uploadLimitKbps)
+    : DEFAULT_TORRENT_PREFS.uploadLimitKbps;
+  const validReadahead = [0, 8, 16, 32, 48].includes(Number(saved.readaheadMb))
+    ? Number(saved.readaheadMb)
+    : DEFAULT_TORRENT_PREFS.readaheadMb;
+  const validPreload = [0, 2, 4, 6].includes(Number(saved.preloadMb))
+    ? Number(saved.preloadMb)
+    : DEFAULT_TORRENT_PREFS.preloadMb;
+  const validPeers = [0, 30, 60, 100].includes(Number(saved.maxPeers))
+    ? Number(saved.maxPeers)
+    : DEFAULT_TORRENT_PREFS.maxPeers;
+  const validTimeout = [0, 30, 60, 90].includes(Number(saved.timeoutSec))
+    ? Number(saved.timeoutSec)
+    : DEFAULT_TORRENT_PREFS.timeoutSec;
+  return {
+    enabled: typeof saved.enabled === 'boolean' ? saved.enabled : DEFAULT_TORRENT_PREFS.enabled,
+    networkMode: saved.networkMode === 'data_saver' ? 'data_saver' : 'auto',
+    cacheCapMb: validCap,
+    warnOnCellular:
+      typeof saved.warnOnCellular === 'boolean'
+        ? saved.warnOnCellular
+        : DEFAULT_TORRENT_PREFS.warnOnCellular,
+    keepLastStream:
+      typeof saved.keepLastStream === 'boolean'
+        ? saved.keepLastStream
+        : DEFAULT_TORRENT_PREFS.keepLastStream,
+    uploadLimitKbps: validUpload,
+    readaheadMb: validReadahead,
+    preloadMb: validPreload,
+    maxPeers: validPeers,
+    timeoutSec: validTimeout,
+    pauseOnIdle:
+      typeof saved.pauseOnIdle === 'boolean'
+        ? saved.pauseOnIdle
+        : DEFAULT_TORRENT_PREFS.pauseOnIdle,
+  };
+}
+
+export function saveTorrentPrefs(prefs: TorrentPrefs): void {
+  writeJson(KEYS.torrentPrefs, prefs);
+}
+
 

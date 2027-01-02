@@ -328,6 +328,9 @@ public final class UiIcons {
                 c.drawPath(poly(false, 7.5f, 8.5f, 12f, 4f, 16.5f, 8.5f), p);
                 c.drawPath(poly(false, 4.5f, 16.5f, 4.5f, 20f, 19.5f, 20f, 19.5f, 16.5f), p);
                 break;
+            case "zap":
+                c.drawPath(poly(true, 13f, 2.8f, 4.5f, 13.5f, 11.5f, 13.5f, 11f, 21.2f, 19.5f, 10.5f, 12.5f, 10.5f), p);
+                break;
             case "clock":
                 c.drawCircle(12f, 12f, 8.5f, p);
                 c.drawPath(poly(false, 12f, 7.2f, 12f, 12f, 15.6f, 14f), p);

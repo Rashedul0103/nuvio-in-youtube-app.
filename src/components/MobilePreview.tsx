@@ -52,6 +52,7 @@ import {
   Volume2,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   addonSupportsResource,
@@ -81,14 +82,17 @@ import {
   INSTANT_PLAY_QUALITY_OPTIONS,
   instantPlayQualityBucket,
   instantPlayQualityPriority,
+  DEFAULT_TORRENT_PREFS,
   loadNuvioLayout,
   loadRecentSearches,
+  loadTorrentPrefs,
   POSTER_RADIUS_OPTIONS,
   POSTER_WIDTH_OPTIONS,
   resolveCustomPosterUrl,
   sanitizeNuvioLayout,
   saveNuvioLayout,
   saveRecentSearches,
+  saveTorrentPrefs,
 } from '../lib/storage';
 import type {
   AppFontFamily,
@@ -114,6 +118,7 @@ import type {
   StremioMetaPreview,
   StremioSubtitleTrack,
   StremioVideoEpisode,
+  TorrentPrefs,
   TrackingAutoSyncFreq,
   WatchProgressEntry,
 } from '../types/stremio';
@@ -303,6 +308,7 @@ type SettingsPage =
   | 'nuvio_plugins'
   | 'pencarimovie'
   | 'telegram'
+  | 'torrent'
   | 'playback'
   | 'languages'
   | 'account'
@@ -932,6 +938,10 @@ export function MobilePreview({
     { id: 'moviebox-fast', repoId: 'moviebox', repo: 'MovieBox Fast', name: 'MovieBox Fast', desc: 'Ultra-fast 2-hop resolution-first plugin (VidRock Astra + Lyra HLS, non-English audio keyword filter).', type: 'movie | tv', ver: 'v1.4.2', enabled: true, results: null },
   ]);
   const [previewPencariEnabled, setPreviewPencariEnabled] = useState(false);
+  const [torrentPrefs, setTorrentPrefs] = useState<TorrentPrefs>(() => loadTorrentPrefs());
+  useEffect(() => {
+    saveTorrentPrefs(torrentPrefs);
+  }, [torrentPrefs]);
   const [previewGoogleConnected, setPreviewGoogleConnected] = useState(false);
   const [previewDriveAutoBackup, setPreviewDriveAutoBackup] = useState(true);
   const [previewDriveLastBackup, setPreviewDriveLastBackup] = useState('Jan 2, 00:03');
@@ -2985,6 +2995,8 @@ export function MobilePreview({
         return 'Built-in PencariMovie';
       case 'telegram':
         return 'Telegram';
+      case 'torrent':
+        return 'P2P Torrents';
       case 'playback':
         return 'Playback & Player';
       case 'languages':
@@ -5066,6 +5078,17 @@ export function MobilePreview({
                             badge: tgBadge,
                             tone: tgTone,
                             onClick: () => openSettingsPage('telegram'),
+                          },
+                          {
+                            key: 'torrent',
+                            icon: Zap,
+                            title: 'P2P Torrents',
+                            subtitle: 'Opt-in low-buffer torrent engine',
+                            badge: torrentPrefs.enabled
+                              ? `On · ${torrentPrefs.cacheCapMb >= 1024 ? `${torrentPrefs.cacheCapMb === 1536 ? '1.5' : '3'} GB` : `${torrentPrefs.cacheCapMb} MB`}`
+                              : 'Off',
+                            tone: torrentPrefs.enabled ? 'accent' : '',
+                            onClick: () => openSettingsPage('torrent'),
                           },
                         ],
                       },
@@ -9189,6 +9212,220 @@ export function MobilePreview({
                         />
                       </SettingsCard>
                     </>
+                  )}
+
+                  {/* SUB-PAGE: P2P TORRENTS */}
+                  {settingsPage === 'torrent' && (
+                    <div className="space-y-3 pt-1 pb-2">
+                      <SettingsCard className="p-3.5">
+                        <div className="flex items-start gap-2.5">
+                          <div className="h-8 w-8 rounded-[10px] bg-[var(--yt-surface-2)] border border-[var(--yt-border)] flex items-center justify-center shrink-0">
+                            <Zap className="h-4 w-4 text-[var(--yt-accent)]" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[12.5px] font-bold text-[var(--yt-text)] leading-tight">
+                              Android P2P Engine Preview
+                            </p>
+                            <p className="text-[10.5px] text-[var(--yt-muted)] leading-snug mt-1">
+                              Live torrent streaming runs inside the Android app using libtorrent4j (Android 9+, arm64-v8a). Direct HTTP/Debrid links always rank first.
+                            </p>
+                          </div>
+                        </div>
+                      </SettingsCard>
+
+                      <SettingsSectionHeader title="General" />
+                      <SettingsCard className="px-3 py-1 divide-y divide-[var(--yt-border)]">
+                        <SettingsToggleRow
+                          title="Enable P2P Torrents"
+                          subtitle="Opt-in only. Shares your IP with swarm peers and uses upload bandwidth."
+                          checked={torrentPrefs.enabled}
+                          onChange={(v) => setTorrentPrefs((p) => ({ ...p, enabled: v }))}
+                        />
+                        <SettingsToggleRow
+                          title="Warn Before Cellular P2P"
+                          subtitle="Confirm before streaming torrents on metered mobile data."
+                          checked={torrentPrefs.warnOnCellular}
+                          onChange={(v) => setTorrentPrefs((p) => ({ ...p, warnOnCellular: v }))}
+                        />
+                        <SettingsToggleRow
+                          title="Keep Last Stream"
+                          subtitle="Defer cache cleanup until the next torrent session starts."
+                          checked={torrentPrefs.keepLastStream}
+                          onChange={(v) => setTorrentPrefs((p) => ({ ...p, keepLastStream: v }))}
+                        />
+                      </SettingsCard>
+
+                      <SettingsSectionHeader title="Network Profile" />
+                      <SettingsCard className="p-3">
+                        <SettingsSegmentedRow
+                          options={[
+                            { id: 'auto', label: 'Auto (Wi-Fi / Cell)' },
+                            { id: 'data_saver', label: 'Data Saver' },
+                          ]}
+                          value={torrentPrefs.networkMode}
+                          onChange={(v) =>
+                            setTorrentPrefs((p) => ({
+                              ...p,
+                              networkMode: v === 'data_saver' ? 'data_saver' : 'auto',
+                            }))
+                          }
+                        />
+                      </SettingsCard>
+
+                      <SettingsSectionHeader title="Post-session Cache Cleanup Cap" />
+                      <SettingsCard className="p-3 space-y-2.5">
+                        <p className="text-[10.5px] text-[var(--yt-muted)] leading-snug">
+                          Cleanup target after playback exits (active sessions may grow toward file size). 3 GB requires verified storage and 4 GB+ free on Android.
+                        </p>
+                        <SettingsSegmentedRow
+                          options={[
+                            { id: 512, label: '512 MB' },
+                            { id: 1536, label: '1.5 GB' },
+                            { id: 3072, label: '3 GB' },
+                          ]}
+                          value={torrentPrefs.cacheCapMb}
+                          onChange={(v) =>
+                            setTorrentPrefs((p) => ({
+                              ...p,
+                              cacheCapMb: v === 1536 || v === 3072 ? v : 512,
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            showNotice('Cache clearing runs on Android (no local torrent files in browser preview).')
+                          }
+                          className="w-full h-9 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[11.5px] font-semibold text-[var(--yt-text)] hover:bg-[var(--yt-surface-2)] active:scale-[0.99] transition"
+                        >
+                          Clear Torrent Cache
+                        </button>
+                      </SettingsCard>
+
+                      <SettingsSectionHeader title="Advanced Tuning" />
+                      <SettingsCard className="p-3 space-y-3">
+                        <p className="text-[10.5px] text-[var(--yt-muted)] leading-snug">
+                          Leave on Auto unless troubleshooting. High values are automatically clamped on low-memory Android devices to prevent crashes.
+                        </p>
+                        <div className="border-y border-[var(--yt-border)] py-0.5">
+                          <SettingsToggleRow
+                            title="Pause on Idle"
+                            subtitle="Pause swarm traffic while paused with 20s+ buffered to save battery and data."
+                            checked={torrentPrefs.pauseOnIdle}
+                            onChange={(v) => setTorrentPrefs((p) => ({ ...p, pauseOnIdle: v }))}
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div>
+                            <p className="text-[12px] font-semibold text-[var(--yt-text)]">Upload Rate Limit</p>
+                            <p className="text-[10px] text-[var(--yt-muted)]">Cap outgoing P2P bandwidth while streaming.</p>
+                          </div>
+                          <SettingsSegmentedRow
+                            wrap
+                            options={[
+                              { id: -1, label: 'Auto' },
+                              { id: 64, label: '64 KB/s' },
+                              { id: 128, label: '128 KB/s' },
+                              { id: 256, label: '256 KB/s' },
+                              { id: 512, label: '512 KB/s' },
+                              { id: 0, label: 'Unlimited' },
+                            ]}
+                            value={torrentPrefs.uploadLimitKbps}
+                            onChange={(v) => setTorrentPrefs((p) => ({ ...p, uploadLimitKbps: Number(v) }))}
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div>
+                            <p className="text-[12px] font-semibold text-[var(--yt-text)]">Readahead Window</p>
+                            <p className="text-[10px] text-[var(--yt-muted)]">How far ahead of playback pieces are prioritized.</p>
+                          </div>
+                          <SettingsSegmentedRow
+                            wrap
+                            options={[
+                              { id: 0, label: 'Auto' },
+                              { id: 8, label: '8 MB' },
+                              { id: 16, label: '16 MB' },
+                              { id: 32, label: '32 MB' },
+                              { id: 48, label: '48 MB' },
+                            ]}
+                            value={torrentPrefs.readaheadMb}
+                            onChange={(v) => setTorrentPrefs((p) => ({ ...p, readaheadMb: Number(v) }))}
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div>
+                            <p className="text-[12px] font-semibold text-[var(--yt-text)]">Startup Preload Target</p>
+                            <p className="text-[10px] text-[var(--yt-muted)]">Data buffered before the first frame starts playing.</p>
+                          </div>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 0, label: 'Auto' },
+                              { id: 2, label: '2 MB' },
+                              { id: 4, label: '4 MB' },
+                              { id: 6, label: '6 MB' },
+                            ]}
+                            value={torrentPrefs.preloadMb}
+                            onChange={(v) => setTorrentPrefs((p) => ({ ...p, preloadMb: Number(v) }))}
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div>
+                            <p className="text-[12px] font-semibold text-[var(--yt-text)]">Max Peer Connections</p>
+                            <p className="text-[10px] text-[var(--yt-muted)]">Higher caps can boost speed at higher RAM and battery cost.</p>
+                          </div>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 0, label: 'Auto' },
+                              { id: 30, label: '30' },
+                              { id: 60, label: '60' },
+                              { id: 100, label: '100' },
+                            ]}
+                            value={torrentPrefs.maxPeers}
+                            onChange={(v) => setTorrentPrefs((p) => ({ ...p, maxPeers: Number(v) }))}
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div>
+                            <p className="text-[12px] font-semibold text-[var(--yt-text)]">Startup Timeout</p>
+                            <p className="text-[10px] text-[var(--yt-muted)]">Max wait before falling back to the next source.</p>
+                          </div>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 0, label: 'Auto' },
+                              { id: 30, label: '30s' },
+                              { id: 60, label: '60s' },
+                              { id: 90, label: '90s' },
+                            ]}
+                            value={torrentPrefs.timeoutSec}
+                            onChange={(v) => setTorrentPrefs((p) => ({ ...p, timeoutSec: Number(v) }))}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTorrentPrefs((p) => ({
+                              ...p,
+                              uploadLimitKbps: DEFAULT_TORRENT_PREFS.uploadLimitKbps,
+                              readaheadMb: DEFAULT_TORRENT_PREFS.readaheadMb,
+                              preloadMb: DEFAULT_TORRENT_PREFS.preloadMb,
+                              maxPeers: DEFAULT_TORRENT_PREFS.maxPeers,
+                              timeoutSec: DEFAULT_TORRENT_PREFS.timeoutSec,
+                              pauseOnIdle: DEFAULT_TORRENT_PREFS.pauseOnIdle,
+                            }));
+                            showNotice('Advanced tuning reset to Auto defaults');
+                          }}
+                          className="w-full h-9 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[11.5px] font-semibold text-[var(--yt-text)] hover:bg-[var(--yt-surface-2)] active:scale-[0.99] transition"
+                        >
+                          Reset Tuning to Auto
+                        </button>
+                      </SettingsCard>
+                    </div>
                   )}
 
                   {/* SUB-PAGE: TELEGRAM */}

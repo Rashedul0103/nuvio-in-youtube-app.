@@ -582,7 +582,9 @@ public final class StremioClient {
             // A colon is legal in a path, and some addons do not decode "%3A" in episode ids
             String encodedId = encodeSegment(videoId).replace("%3A", ":");
             String url_ = buildResourceUrl(baseUrl, String.format("/stream/%s/%s.json", encodedType, encodedId));
-            StreamEntry saved = STREAM_CACHE.get(url_);
+            boolean includeTorrents = isTorrentEnabledSafe();
+            String cacheKey = includeTorrents ? (url_ + "|p2p=1") : url_;
+            StreamEntry saved = STREAM_CACHE.get(cacheKey);
             // A short list is often a scraper's first, partial answer, so it is not kept for long
             if (saved != null && System.currentTimeMillis() - saved.storedAtMs
                     < (saved.batch.httpStreams.size() < 5 ? TTL_SHORT_LIST_MS : TTL_STREAMS_MS)) {
@@ -622,7 +624,32 @@ public final class StremioClient {
                         continue;
                     }
                     // Debrid addons may send infoHash with a playable link, so only link-less ones are torrents
-                    if (!obj.optString("infoHash", "").trim().isEmpty() || url.startsWith("magnet:")) {
+                    String infoHash = obj.optString("infoHash", "").trim();
+                    if (!infoHash.isEmpty() || url.startsWith("magnet:")) {
+                        if (includeTorrents) {
+                            String tTitle = obj.has("title")
+                                ? obj.optString("title", "P2P Torrent Stream")
+                                : obj.optString("description", obj.optString("name", "P2P Torrent Stream"));
+                            JSONObject tHints = obj.optJSONObject("behaviorHints");
+                            String tMeta = tTitle + " " + obj.optString("name", "") + " " + obj.optString("description", "")
+                                + " " + (tHints != null ? tHints.optString("filename", "") : "");
+                            long tSize = tHints != null ? tHints.optLong("videoSize", 0L) : 0L;
+                            if (tSize < MIN_VIDEO_BYTES) tSize = parseSizeBytesFromText(tMeta);
+                            String torrentUri = buildTorrentUriFromStreamObject(obj, infoHash, url, tSize, tTitle);
+                            if (!torrentUri.isEmpty()) {
+                                batch.httpStreams.add(new StreamCandidate(
+                                    addonName,
+                                    tTitle.replace("\n", " · "),
+                                    torrentUri,
+                                    detectQuality(tMeta),
+                                    detectMediaTags(tMeta),
+                                    tSize,
+                                    "",
+                                    detectLanguages(tMeta)
+                                ));
+                                continue;
+                            }
+                        }
                         batch.skippedTorrents++;
                     } else {
                         batch.skippedExternal++;
@@ -655,10 +682,55 @@ public final class StremioClient {
                     detectLanguages(combinedMeta)
                 ));
             }
-            if (!batch.httpStreams.isEmpty() || !batch.externalStreams.isEmpty()) STREAM_CACHE.put(url_, new StreamEntry(batch));
+            if (!batch.httpStreams.isEmpty() || !batch.externalStreams.isEmpty()) STREAM_CACHE.put(cacheKey, new StreamEntry(batch));
             return Result.ok(batch);
         } catch (Throwable t) {
             return Result.fail("Stream lookup failed.");
+        }
+    }
+
+    private boolean isTorrentEnabledSafe() {
+        try {
+            if (appContext == null) return false;
+            if (!new LibraryStore(appContext).getTorrentEnabled()) return false;
+            Object ok = Class.forName("app.tubestream.extension.torrent.TorrentModule")
+                .getMethod("isSupportedOnDevice", Context.class)
+                .invoke(null, appContext);
+            return Boolean.TRUE.equals(ok);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static String buildTorrentUriFromStreamObject(
+            JSONObject obj, String infoHash, String rawUrl, long sizeBytes, String displayName) {
+        try {
+            Class<?> uriCls = Class.forName("app.tubestream.extension.torrent.TorrentUri");
+            if (infoHash.isEmpty() && rawUrl.startsWith("magnet:")) {
+                Object ref = uriCls.getMethod("parseMagnet", String.class, int.class, long.class)
+                    .invoke(null, rawUrl, obj.optInt("fileIdx", -1), sizeBytes);
+                if (ref != null) {
+                    Object built = ref.getClass().getMethod("toUriString").invoke(ref);
+                    return built instanceof String ? (String) built : "";
+                }
+                return "";
+            }
+            java.util.List<String> trackers = new java.util.ArrayList<>();
+            JSONArray sources = obj.optJSONArray("sources");
+            if (sources != null) {
+                for (int j = 0; j < sources.length() && trackers.size() < 12; j++) {
+                    String s = sources.optString(j, "").trim();
+                    if (s.startsWith("tracker:")) {
+                        String tr = s.substring("tracker:".length()).trim();
+                        if (!tr.isEmpty()) trackers.add(tr);
+                    }
+                }
+            }
+            Object built = uriCls.getMethod("build", String.class, int.class, java.util.List.class, long.class, String.class)
+                .invoke(null, infoHash, obj.optInt("fileIdx", -1), trackers, sizeBytes, displayName != null ? displayName : "");
+            return built instanceof String ? (String) built : "";
+        } catch (Throwable ignored) {
+            return "";
         }
     }
 

@@ -364,6 +364,40 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         }
     };
 
+    // Dedicated torrent monitor runs even when controls are hidden or playback is paused so
+    // burst step-down, pause-on-idle, and buffer-aware stall detection always work reliably.
+    private boolean torrentPreparing = false;
+    private boolean torrentCancelledWhileBackgrounded = false;
+    private boolean torrentStallDismissed = false;
+    private LinearLayout torrentStatusBar;
+    private TextView torrentStatusText;
+    private TextView torrentActionBtn;
+    private TextView torrentCancelBtn;
+
+    private final Runnable torrentMonitorTick = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed() || !isTorrentStream()) {
+                hideTorrentStatusBar();
+                return;
+            }
+            if (torrentPreparing) {
+                updateTorrentLiveBar(true, false);
+                main.postDelayed(this, 400L);
+                return;
+            }
+            if (player != null) {
+                boolean stall = reportTorrentTickIfActive();
+                if (stall && !torrentStallDismissed) {
+                    updateTorrentLiveBar(false, true);
+                } else {
+                    hideTorrentStatusBar();
+                }
+            }
+            main.postDelayed(this, 1_000L);
+        }
+    };
+
     // Continue Watching is persisted every 15 seconds while playing, plus on pause/destroy.
     private final Runnable progressSaver = new Runnable() {
         @Override
@@ -717,6 +751,9 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         // Nuvio dark error card overlay
         buildErrorOverlay(root);
 
+        // Live P2P status + Switch Source / Cancel bar (visible during warmup and sustained stalls)
+        buildTorrentStatusBar(root);
+
         setContentView(root);
         registerPipButton();
 
@@ -774,6 +811,15 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             } catch (Throwable ignored) {
                 // Built without Telegram module
             }
+            // Route torrent://stream/ directly to libtorrent4j disk layer via Media3 DataSource (no loopback HTTP)
+            try {
+                dataSourceFactory = (DataSource.Factory) Class
+                    .forName("app.tubestream.extension.torrent.TorrentDataSource")
+                    .getMethod("wrapFactory", Context.class, DataSource.Factory.class)
+                    .invoke(null, this, dataSourceFactory);
+            } catch (Throwable ignored) {
+                // Built without Torrent module
+            }
             ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this,
                     createRenderersFactory())
                 .setLoadControl(loadControl)
@@ -792,8 +838,12 @@ public final class YouTubeStyledPlayerActivity extends Activity {
             createMediaSession();
 
             long resumeMs = savedPositionMs();
-            loadMediaItem(streamUrl, null, resumeMs);
-            offerStartOver(resumeMs);
+            if (isTorrentStream()) {
+                prepareTorrentAndLoad(streamUrl, resumeMs);
+            } else {
+                loadMediaItem(streamUrl, null, resumeMs);
+                offerStartOver(resumeMs);
+            }
         } catch (Throwable t) {
             android.util.Log.e("TubeStream", "ExoPlayer init failed", t);
             Toast.makeText(this, "Built-in player unavailable (" + t.getClass().getSimpleName() + ") — opening external player.", Toast.LENGTH_LONG).show();
@@ -885,13 +935,15 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                 hideBuffering();
                 if (streamUrl != null && !streamUrl.isEmpty()) failedStreamUrls.add(streamUrl);
                 if (retryAsPlaylist(error) || retryAtLowerResolution(error)) return;
-                if (!isTelegramStream() && libraryStore.getAutoExternalOnError()) {
+                if (!isTelegramStream() && !isTorrentStream() && libraryStore.getAutoExternalOnError()) {
                     Toast.makeText(YouTubeStyledPlayerActivity.this, "Playback failed — opening in external player...", Toast.LENGTH_SHORT).show();
                     if (openInExternalPlayer()) return;
                 }
                 String srcName = (streamAddon != null && !streamAddon.isEmpty()) ? streamAddon : "This source";
                 String message = isTelegramStream()
                     ? (srcName + " didn't play (" + error.getErrorCodeName() + "). Check your Telegram connection or try Retry.")
+                    : isTorrentStream()
+                        ? (srcName + " didn't play (" + error.getErrorCodeName() + "). Switching to another source or retry.")
                     : (srcName + " didn't play (" + error.getErrorCodeName()
                         + "). Tap Sources to pick a working link, Retry, or open in VLC, MX Player, or mpv.");
                 if (!tryAnotherSource(message)) showErrorOverlay(message);
@@ -2592,6 +2644,154 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         return streamUrl != null && streamUrl.startsWith("tg://stream/");
     }
 
+    private boolean isTorrentStream() {
+        return streamUrl != null && streamUrl.startsWith("torrent://stream/");
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean torrentPrepareCancelled =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    private void buildTorrentStatusBar(FrameLayout root) {
+        torrentStatusBar = new LinearLayout(this);
+        torrentStatusBar.setOrientation(LinearLayout.HORIZONTAL);
+        torrentStatusBar.setGravity(Gravity.CENTER_VERTICAL);
+        torrentStatusBar.setPadding(dp(14), dp(10), dp(10), dp(10));
+        torrentStatusBar.setBackground(roundedStrokeBg(Color.argb(228, 16, 16, 22), Color.argb(70, 255, 255, 255), 14));
+        torrentStatusBar.setVisibility(View.GONE);
+
+        torrentStatusText = new TextView(this);
+        torrentStatusText.setTextColor(Color.WHITE);
+        torrentStatusText.setTextSize(12);
+        torrentStatusText.setMaxLines(2);
+        torrentStatusBar.addView(torrentStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        torrentActionBtn = new TextView(this);
+        torrentActionBtn.setText("Switch Source");
+        torrentActionBtn.setTextColor(Color.BLACK);
+        torrentActionBtn.setTextSize(11);
+        torrentActionBtn.setTypeface(torrentActionBtn.getTypeface(), Typeface.BOLD);
+        torrentActionBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        torrentActionBtn.setBackground(pillBg(Color.WHITE, 10));
+        torrentActionBtn.setOnClickListener(v -> {
+            torrentPrepareCancelled.set(true);
+            torrentPreparing = false;
+            hideTorrentStatusBar();
+            cancelTorrentDownload();
+            if (!tryAnotherSource("No other working sources found.")) {
+                openSourceMenu();
+            }
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.leftMargin = dp(8);
+        torrentStatusBar.addView(torrentActionBtn, alp);
+
+        torrentCancelBtn = new TextView(this);
+        torrentCancelBtn.setText("Wait");
+        torrentCancelBtn.setTextColor(Color.WHITE);
+        torrentCancelBtn.setTextSize(11);
+        torrentCancelBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        torrentCancelBtn.setBackground(roundedStrokeBg(Color.argb(60, 255, 255, 255), Color.argb(90, 255, 255, 255), 10));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = dp(6);
+        torrentStatusBar.addView(torrentCancelBtn, clp);
+
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        blp.setMargins(dp(18), 0, dp(18), dp(26));
+        root.addView(torrentStatusBar, blp);
+    }
+
+    private void updateTorrentLiveBar(boolean preparing, boolean stall) {
+        if (torrentStatusBar == null || torrentStatusText == null) return;
+        String summary = "Finding peers…";
+        try {
+            Object msg = Class.forName("app.tubestream.extension.torrent.TorrentModule")
+                .getMethod("getStatusSummary", Context.class)
+                .invoke(null, getApplicationContext());
+            if (msg instanceof String && !((String) msg).isEmpty()) summary = (String) msg;
+        } catch (Throwable ignored) {}
+        torrentStatusText.setText(summary);
+        torrentCancelBtn.setText(preparing ? "Cancel" : "Wait");
+        torrentCancelBtn.setOnClickListener(v -> {
+            if (preparing) {
+                torrentPrepareCancelled.set(true);
+                torrentPreparing = false;
+                hideTorrentStatusBar();
+                cancelTorrentDownload();
+                finish();
+            } else {
+                torrentStallDismissed = true;
+                hideTorrentStatusBar();
+            }
+        });
+        torrentStatusBar.setVisibility(View.VISIBLE);
+    }
+
+    private void hideTorrentStatusBar() {
+        if (torrentStatusBar != null) torrentStatusBar.setVisibility(View.GONE);
+    }
+
+    private void prepareTorrentAndLoad(final String url, final long resumeMs) {
+        torrentPrepareCancelled.set(false);
+        torrentCancelledWhileBackgrounded = false;
+        torrentStallDismissed = false;
+        torrentPreparing = true;
+        setBuffering(true);
+        updateTorrentLiveBar(true, false);
+        main.removeCallbacks(torrentMonitorTick);
+        main.post(torrentMonitorTick);
+        executor.execute(() -> {
+            String err = null;
+            try {
+                Object res = Class.forName("app.tubestream.extension.torrent.TorrentModule")
+                    .getMethod("prepareStreamBlocking", Context.class, String.class, java.util.concurrent.atomic.AtomicBoolean.class)
+                    .invoke(null, getApplicationContext(), url, torrentPrepareCancelled);
+                err = res instanceof String ? (String) res : null;
+            } catch (Throwable t) {
+                err = "Native torrent engine is not available in this build.";
+            }
+            final String finalErr = err;
+            main.post(() -> {
+                torrentPreparing = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (torrentPrepareCancelled.get()) {
+                    hideBuffering();
+                    hideTorrentStatusBar();
+                    return;
+                }
+                if (finalErr != null) {
+                    hideBuffering();
+                    hideTorrentStatusBar();
+                    if (url != null) failedStreamUrls.add(url);
+                    if (!tryAnotherSource(finalErr)) showErrorOverlay(finalErr);
+                    return;
+                }
+                hideTorrentStatusBar();
+                loadMediaItem(url, null, resumeMs);
+                offerStartOver(resumeMs);
+            });
+        });
+    }
+
+    private boolean reportTorrentTickIfActive() {
+        if (!isTorrentStream() || player == null) return false;
+        try {
+            long fwdMs = Math.max(0L, player.getBufferedPosition() - player.getCurrentPosition());
+            long durMs = Math.max(0L, player.getDuration());
+            Class<?> mod = Class.forName("app.tubestream.extension.torrent.TorrentModule");
+            mod.getMethod("reportPlaybackTick", Context.class, String.class, long.class, long.class, boolean.class)
+                .invoke(null, getApplicationContext(), streamUrl, fwdMs, durMs, player.isPlaying());
+            return Boolean.TRUE.equals(
+                mod.getMethod("isStallWarningActive", Context.class).invoke(null, getApplicationContext())
+            );
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private void cancelTelegramDownload() {
         if (!isTelegramStream()) return;
         try {
@@ -2603,8 +2803,23 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         }
     }
 
+    /** Stops active torrent traffic ONLY on real player exit (preserves stream across PiP & rotation). */
+    private void cancelTorrentDownload() {
+        if (!isTorrentStream()) return;
+        if (isChangingConfigurations()) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) return;
+        torrentPrepareCancelled.set(true);
+        try {
+            Class.forName("app.tubestream.extension.torrent.TorrentDataSource")
+                .getMethod("cancelActiveStream", String.class)
+                .invoke(null, streamUrl);
+        } catch (Throwable ignored) {
+            // Built without Torrent module
+        }
+    }
+
     private boolean openInExternalPlayer() {
-        if (isTelegramStream()) return false;
+        if (isTelegramStream() || isTorrentStream()) return false;
         if (streamUrl == null || (!streamUrl.startsWith("https://") && !streamUrl.startsWith("http://"))) return false;
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW);
@@ -2905,6 +3120,8 @@ public final class YouTubeStyledPlayerActivity extends Activity {
     private void sortForPlayback(List<StremioClient.StreamCandidate> list) {
         boolean byPriority = "priority".equals(libraryStore.getStreamSort());
         list.sort((a, b) -> {
+            int p2p = Boolean.compare(StreamFilter.isTorrentStream(a), StreamFilter.isTorrentStream(b));
+            if (p2p != 0) return p2p;
             int c = byPriority ? Integer.compare(a.priority, b.priority) : 0;
             return c != 0 ? c : qualityRank(b.quality) - qualityRank(a.quality);
         });
@@ -2959,11 +3176,23 @@ public final class YouTubeStyledPlayerActivity extends Activity {
                     showErrorOverlay(giveUpMessage);
                     return;
                 }
+                // Prefer HTTP/Debrid/Telegram over another P2P torrent on automatic fallback.
+                List<StremioClient.StreamCandidate> nonTorrent = new ArrayList<>();
+                for (StremioClient.StreamCandidate sc : result) {
+                    if (!StreamFilter.isTorrentStream(sc)) nonTorrent.add(sc);
+                }
+                StremioClient.StreamCandidate next = closestStream(nonTorrent.isEmpty() ? result : nonTorrent);
                 // A broken subtitle file can be the culprit, so drop it after the second failure
                 String sub = fallback.failures() > 1 ? null : currentSubUrl;
-                useStream(closestStream(result));
+                useStream(next);
                 rebuildOverlayBar();
-                loadMediaItem(streamUrl, sub, pos);
+                if (isTorrentStream()) {
+                    prepareTorrentAndLoad(streamUrl, pos);
+                } else {
+                    main.removeCallbacks(torrentMonitorTick);
+                    hideTorrentStatusBar();
+                    loadMediaItem(streamUrl, sub, pos);
+                }
                 showHud("Now playing " + streamQuality + " · " + streamAddon);
             });
         });
@@ -3951,9 +4180,16 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         main.removeCallbacks(uiTick);
         main.removeCallbacks(progressSaver);
         main.removeCallbacks(nextCountdownTick);
+        if (torrentPreparing && !isChangingConfigurations()
+                && !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode())) {
+            torrentCancelledWhileBackgrounded = true;
+            torrentPreparing = false;
+        }
+        main.removeCallbacks(torrentMonitorTick);
         inForeground = false;
         if (player != null) player.pause();
         cancelTelegramDownload();
+        cancelTorrentDownload();
         if (mediaSession != null) mediaSession.setActive(false);
         if (pipExitPending) finish();
     }
@@ -3970,6 +4206,17 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         syncUiTicker();
         syncProgressSaver();
         syncNextCountdown();
+        if (isTorrentStream()) {
+            if (torrentCancelledWhileBackgrounded) {
+                torrentCancelledWhileBackgrounded = false;
+                hideBuffering();
+                hideTorrentStatusBar();
+                showErrorOverlay("Peer search paused when you left the app. Tap Retry to resume or Sources to switch.");
+            } else {
+                main.removeCallbacks(torrentMonitorTick);
+                main.post(torrentMonitorTick);
+            }
+        }
     }
 
     @Override
@@ -3996,6 +4243,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         main.removeCallbacks(uiTick);
         main.removeCallbacks(progressSaver);
         main.removeCallbacks(nextCountdownTick);
+        main.removeCallbacks(torrentMonitorTick);
         main.removeCallbacks(hideControlsRunnable);
         main.removeCallbacks(hideHudRunnable);
         main.removeCallbacks(hideGaugesRunnable);
@@ -4010,6 +4258,7 @@ public final class YouTubeStyledPlayerActivity extends Activity {
         saveCurrentPosition();
         scrobblePlayback("stop", -1.0);
         cancelTelegramDownload();
+        cancelTorrentDownload();
         if (pipReceiverOn) {
             pipReceiverOn = false;
             try { unregisterReceiver(pipReceiver); } catch (Throwable ignored) {}

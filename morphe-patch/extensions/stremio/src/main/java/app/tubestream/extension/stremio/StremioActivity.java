@@ -5476,6 +5476,7 @@ public final class StremioActivity extends Activity {
             case "nuvio_plugins": return "Plugins";
             case "pencarimovie": return "Built-in PencariMovie";
             case "telegram": return "Telegram";
+            case "torrent": return "P2P Torrents";
             case "account": return "Account & Backup";
             case "tracking": return "Tracking";
             case "playback": return "Playback & Player";
@@ -5543,6 +5544,7 @@ public final class StremioActivity extends Activity {
             case "nuvio_plugins": renderNuvioPluginsPage(); break;
             case "pencarimovie": renderPencariMoviePage(); break;
             case "telegram": renderTelegramPage(); break;
+            case "torrent": renderTorrentPage(); break;
             case "account": renderAccountPage(); break;
             case "tracking": renderTrackingPage(); break;
             case "playback": renderPlaybackPage(); break;
@@ -5871,6 +5873,12 @@ public final class StremioActivity extends Activity {
         sourceItems.add(new SettingsHubRow(
             "send", "Telegram",
             tgSubtitle, tgPill, tgTone, false, () -> openSettingsPage("telegram")
+        ));
+        sourceItems.add(new SettingsHubRow(
+            "zap", "P2P Torrents",
+            "Opt-in libtorrent streaming (HTTP always ranks first)",
+            torrentBadge(), libraryStore.getTorrentEnabled() ? "cyan" : "neutral", false,
+            () -> openSettingsPage("torrent")
         ));
         sections.add(new SettingsHubSection("Sources", sourceItems));
 
@@ -12268,6 +12276,47 @@ public final class StremioActivity extends Activity {
         }
     }
 
+    // ==================== OPTIONAL TORRENT REFLECTION HOOK ====================
+    private static final String TORRENT_MODULE_CLASS = "app.tubestream.extension.torrent.TorrentModule";
+
+    private String torrentBadge() {
+        try {
+            Class<?> cls = Class.forName(TORRENT_MODULE_CLASS);
+            Object badge = cls.getMethod("settingsBadge", Context.class).invoke(null, this);
+            return badge instanceof String ? (String) badge : "Off";
+        } catch (Throwable ignored) {
+            return "Unavailable";
+        }
+    }
+
+    private void renderTorrentPage() {
+        final boolean wasEnabled = libraryStore.getTorrentEnabled();
+        try {
+            Class<?> cls = Class.forName(TORRENT_MODULE_CLASS);
+            Runnable rerender = () -> {
+                boolean nowEnabled = libraryStore.getTorrentEnabled();
+                if (nowEnabled != wasEnabled) {
+                    Toast.makeText(this, "Re-open a title's streams to refresh P2P results.", Toast.LENGTH_SHORT).show();
+                }
+                renderActiveTab();
+            };
+            cls.getMethod(
+                "renderSettingsPage",
+                Activity.class,
+                LinearLayout.class,
+                int.class, int.class, int.class, int.class, int.class, int.class,
+                Runnable.class
+            ).invoke(null, this, bodyContainer, bgColor, surfaceColor, surface2Color, textPrimary, textSecondary, accentColor, rerender);
+        } catch (Throwable ignored) {
+            LinearLayout card = settingsCard();
+            card.addView(label("P2P Torrents unavailable", 15, true, textPrimary));
+            TextView msg = label("This build does not include TorrentModule.", 12, false, textSecondary);
+            msg.setPadding(0, dp(6), 0, 0);
+            card.addView(msg);
+            bodyContainer.addView(card, cardSpacing());
+        }
+    }
+
     private void renderTelegramTab() {
         try {
             Class<?> cls = Class.forName(TELEGRAM_MODULE_CLASS);
@@ -15988,6 +16037,8 @@ public final class StremioActivity extends Activity {
     ) {
         final String sortMode = libraryStore.getStreamSort();
         list.sort((a, b) -> {
+            int p2p = Boolean.compare(StreamFilter.isTorrentStream(a), StreamFilter.isTorrentStream(b));
+            if (p2p != 0) return p2p;
             int pa = instantPlayAddonPriority(a.addonName, preferredAddons);
             int pb = instantPlayAddonPriority(b.addonName, preferredAddons);
             if (pa != pb) return Integer.compare(pa, pb);
@@ -16562,6 +16613,21 @@ public final class StremioActivity extends Activity {
                     intent.putExtra("instant_play", true);
                     intent.putExtra("stream_addon", winner.addonName);
                     intent.putExtra("stream_quality", winner.quality);
+                    if (StreamFilter.isTorrentStream(winner)) {
+                        try {
+                            Class.forName(TORRENT_MODULE_CLASS)
+                                .getMethod("showConsentIfNeeded", Activity.class, Runnable.class)
+                                .invoke(null, this, (Runnable) () -> {
+                                    try { startActivity(intent); } catch (Throwable ignored) {}
+                                });
+                            return;
+                        } catch (Throwable ignored) {
+                            // Fall back to Details if TorrentModule is absent
+                            fallbackToDetailsFromInstantPlay(gen, "P2P module unavailable — opening Details.",
+                                metaId, type, fallbackName, fallbackPoster, preview, fVideoId, fEpLabel);
+                            return;
+                        }
+                    }
                     startActivity(intent);
                 } catch (Throwable t) {
                     fallbackToDetailsFromInstantPlay(
@@ -17713,6 +17779,8 @@ public final class StremioActivity extends Activity {
         } else {
             list.sort((a, b) -> Integer.compare(qualityRank(b.quality), qualityRank(a.quality)));
         }
+        // HTTP-first invariant: direct HTTP/Debrid & Telegram links always rank ahead of P2P torrents.
+        list.sort((a, b) -> Boolean.compare(StreamFilter.isTorrentStream(a), StreamFilter.isTorrentStream(b)));
     }
 
     private void showStreamFilterDialog(DetailsPageState st) {
@@ -18180,6 +18248,20 @@ public final class StremioActivity extends Activity {
     }
 
     private void launchStreamPlayer(DetailsPageState st, StremioClient.StreamCandidate sc) {
+        if (StreamFilter.isTorrentStream(sc)) {
+            try {
+                Class.forName(TORRENT_MODULE_CLASS)
+                    .getMethod("showConsentIfNeeded", Activity.class, Runnable.class)
+                    .invoke(null, this, (Runnable) () -> launchStreamPlayerNow(st, sc));
+                return;
+            } catch (Throwable ignored) {
+                // Fall through if TorrentModule is absent
+            }
+        }
+        launchStreamPlayerNow(st, sc);
+    }
+
+    private void launchStreamPlayerNow(DetailsPageState st, StremioClient.StreamCandidate sc) {
         Intent intent = new Intent(this, YouTubeStyledPlayerActivity.class);
         intent.putExtra("stream_url", sc.url);
         if (sc.proxyHeadersJson != null && !sc.proxyHeadersJson.isEmpty()) {
@@ -18236,23 +18318,38 @@ public final class StremioActivity extends Activity {
 
     private void showStreamActionDialog(String title, String episodeLabel, StremioClient.StreamCandidate sc) {
         if (sc == null || sc.url == null || sc.url.trim().isEmpty()) return;
-        boolean wifiOnly = libraryStore.getWifiOnlyDownloads();
-        String[] options = {
-            wifiOnly ? "Download (Wi-Fi only)" : "Download (Wi-Fi + mobile)",
-            "Copy stream link"
-        };
+        final boolean isTorrent = StreamFilter.isTorrentStream(sc);
+        final boolean wifiOnly = libraryStore.getWifiOnlyDownloads();
+        final String[] options = isTorrent
+            ? new String[]{ "Copy magnet link" }
+            : new String[]{
+                wifiOnly ? "Download (Wi-Fi only)" : "Download (Wi-Fi + mobile)",
+                "Copy stream link"
+            };
         String header = (sc.quality != null && !sc.quality.isEmpty() ? sc.quality + " · " : "") + sc.addonName;
         new AlertDialog.Builder(this)
             .setTitle(header)
             .setItems(options, (d, which) -> {
-                if (which == 0) {
+                if (!isTorrent && which == 0) {
                     enqueueStreamDownload(title, episodeLabel, sc);
                 } else {
+                    String toCopy = sc.url;
+                    if (isTorrent) {
+                        try {
+                            Object ref = Class.forName("app.tubestream.extension.torrent.TorrentUri")
+                                .getMethod("parse", String.class)
+                                .invoke(null, sc.url);
+                            if (ref != null) {
+                                Object magnet = ref.getClass().getMethod("toMagnetUri").invoke(ref);
+                                if (magnet instanceof String && !((String) magnet).isEmpty()) toCopy = (String) magnet;
+                            }
+                        } catch (Throwable ignored) {}
+                    }
                     try {
                         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                         if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("Stream URL", sc.url));
-                            Toast.makeText(this, "Copied stream link", Toast.LENGTH_SHORT).show();
+                            cm.setPrimaryClip(ClipData.newPlainText(isTorrent ? "Magnet link" : "Stream URL", toCopy));
+                            Toast.makeText(this, isTorrent ? "Copied magnet link" : "Copied stream link", Toast.LENGTH_SHORT).show();
                         }
                     } catch (Throwable ignored) {}
                 }

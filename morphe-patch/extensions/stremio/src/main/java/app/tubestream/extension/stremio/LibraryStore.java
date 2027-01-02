@@ -1250,6 +1250,75 @@ public final class LibraryStore {
     public synchronized int getBufferMode() { return Math.max(0, Math.min(2, prefs.getInt("pref_buffer", 1))); }
     public synchronized void setBufferMode(int m) { prefs.edit().putInt("pref_buffer", m).apply(); }
 
+    // ---- Opt-in P2P Torrent Streaming (v3 defaults: off, 512 MB cap, cellular warn on, keep-last off) ----
+    public synchronized boolean getTorrentEnabled() { return prefs.getBoolean("pref_torrent_enabled", false); }
+    public synchronized void setTorrentEnabled(boolean v) { prefs.edit().putBoolean("pref_torrent_enabled", v).apply(); }
+    public synchronized String getTorrentNetworkMode() {
+        String s = prefs.getString("pref_torrent_network_mode", "auto");
+        return "data_saver".equals(s) ? "data_saver" : "auto";
+    }
+    public synchronized void setTorrentNetworkMode(String mode) {
+        String safe = "data_saver".equals(mode) ? "data_saver" : "auto";
+        prefs.edit().putString("pref_torrent_network_mode", safe).apply();
+    }
+    public synchronized int getTorrentCacheCapMb() {
+        int v = prefs.getInt("pref_torrent_cache_mb", 512);
+        return (v == 1536 || v == 3072) ? v : 512;
+    }
+    public synchronized void setTorrentCacheCapMb(int mb) {
+        int safe = (mb == 1536 || mb == 3072) ? mb : 512;
+        prefs.edit().putInt("pref_torrent_cache_mb", safe).apply();
+    }
+    public synchronized boolean getTorrentCellularWarn() { return prefs.getBoolean("pref_torrent_cellular_warn", true); }
+    public synchronized void setTorrentCellularWarn(boolean v) { prefs.edit().putBoolean("pref_torrent_cellular_warn", v).apply(); }
+    public synchronized boolean getTorrentKeepLast() { return prefs.getBoolean("pref_torrent_keep_last", false); }
+    public synchronized void setTorrentKeepLast(boolean v) { prefs.edit().putBoolean("pref_torrent_keep_last", v).apply(); }
+    public synchronized boolean getTorrentConsentAccepted() { return prefs.getBoolean("pref_torrent_consent_accepted", false); }
+    public synchronized void setTorrentConsentAccepted(boolean v) { prefs.edit().putBoolean("pref_torrent_consent_accepted", v).apply(); }
+    // Advanced P2P tuning (-1/0 = Auto safe defaults; LOW_MEMORY tier still clamps upper bounds)
+    public synchronized int getTorrentUploadLimitKbps() {
+        int v = prefs.getInt("pref_torrent_upload_limit_kbps", -1);
+        return (v == -1 || v == 0 || v == 64 || v == 128 || v == 256 || v == 512) ? v : -1;
+    }
+    public synchronized void setTorrentUploadLimitKbps(int kbps) {
+        int safe = (kbps == -1 || kbps == 0 || kbps == 64 || kbps == 128 || kbps == 256 || kbps == 512) ? kbps : -1;
+        prefs.edit().putInt("pref_torrent_upload_limit_kbps", safe).apply();
+    }
+    public synchronized int getTorrentReadaheadMb() {
+        int v = prefs.getInt("pref_torrent_readahead_mb", 0);
+        return (v == 0 || v == 8 || v == 16 || v == 32 || v == 48) ? v : 0;
+    }
+    public synchronized void setTorrentReadaheadMb(int mb) {
+        int safe = (mb == 0 || mb == 8 || mb == 16 || mb == 32 || mb == 48) ? mb : 0;
+        prefs.edit().putInt("pref_torrent_readahead_mb", safe).apply();
+    }
+    public synchronized int getTorrentPreloadMb() {
+        int v = prefs.getInt("pref_torrent_preload_mb", 0);
+        return (v == 0 || v == 2 || v == 4 || v == 6) ? v : 0;
+    }
+    public synchronized void setTorrentPreloadMb(int mb) {
+        int safe = (mb == 0 || mb == 2 || mb == 4 || mb == 6) ? mb : 0;
+        prefs.edit().putInt("pref_torrent_preload_mb", safe).apply();
+    }
+    public synchronized int getTorrentMaxPeers() {
+        int v = prefs.getInt("pref_torrent_max_peers", 0);
+        return (v == 0 || v == 30 || v == 60 || v == 100) ? v : 0;
+    }
+    public synchronized void setTorrentMaxPeers(int peers) {
+        int safe = (peers == 0 || peers == 30 || peers == 60 || peers == 100) ? peers : 0;
+        prefs.edit().putInt("pref_torrent_max_peers", safe).apply();
+    }
+    public synchronized int getTorrentTimeoutSec() {
+        int v = prefs.getInt("pref_torrent_timeout_sec", 0);
+        return (v == 0 || v == 30 || v == 60 || v == 90) ? v : 0;
+    }
+    public synchronized void setTorrentTimeoutSec(int sec) {
+        int safe = (sec == 0 || sec == 30 || sec == 60 || sec == 90) ? sec : 0;
+        prefs.edit().putInt("pref_torrent_timeout_sec", safe).apply();
+    }
+    public synchronized boolean getTorrentPauseOnIdle() { return prefs.getBoolean("pref_torrent_pause_on_idle", true); }
+    public synchronized void setTorrentPauseOnIdle(boolean v) { prefs.edit().putBoolean("pref_torrent_pause_on_idle", v).apply(); }
+
     // ---- Instant Play (skip details page & auto-play first matching stream) ----
     public synchronized boolean getInstantPlayEnabled() { return prefs.getBoolean("pref_instant_play", false); }
     public synchronized void setInstantPlayEnabled(boolean v) { prefs.edit().putBoolean("pref_instant_play", v).apply(); }
@@ -1723,6 +1792,18 @@ public final class LibraryStore {
             settings.put("audioLang", getAudioLang());
             settings.put("aspect", getAspectMode());
             settings.put("buffer", getBufferMode());
+            settings.put("torrentEnabled", getTorrentEnabled());
+            settings.put("torrentNetworkMode", getTorrentNetworkMode());
+            settings.put("torrentCacheCapMb", getTorrentCacheCapMb());
+            settings.put("torrentCellularWarn", getTorrentCellularWarn());
+            settings.put("torrentKeepLast", getTorrentKeepLast());
+            settings.put("torrentConsentAccepted", getTorrentConsentAccepted());
+            settings.put("torrentUploadLimitKbps", getTorrentUploadLimitKbps());
+            settings.put("torrentReadaheadMb", getTorrentReadaheadMb());
+            settings.put("torrentPreloadMb", getTorrentPreloadMb());
+            settings.put("torrentMaxPeers", getTorrentMaxPeers());
+            settings.put("torrentTimeoutSec", getTorrentTimeoutSec());
+            settings.put("torrentPauseOnIdle", getTorrentPauseOnIdle());
             settings.put("instantPlayEnabled", getInstantPlayEnabled());
             settings.put("instantPlayScope", getInstantPlayScope());
             settings.put("instantPlayMinQuality", getInstantPlayMinQuality());
@@ -1933,6 +2014,18 @@ public final class LibraryStore {
                 setAudioLang(settings.optString("audioLang", ""));
                 setAspectMode(settings.has("aspect") ? settings.optInt("aspect", 0) : settings.optInt("aspectMode", 0));
                 setBufferMode(settings.has("buffer") ? settings.optInt("buffer", 1) : settings.optInt("bufferMode", 1));
+                if (settings.has("torrentEnabled")) setTorrentEnabled(settings.optBoolean("torrentEnabled", false));
+                if (settings.has("torrentNetworkMode")) setTorrentNetworkMode(settings.optString("torrentNetworkMode", "auto"));
+                if (settings.has("torrentCacheCapMb")) setTorrentCacheCapMb(settings.optInt("torrentCacheCapMb", 512));
+                if (settings.has("torrentCellularWarn")) setTorrentCellularWarn(settings.optBoolean("torrentCellularWarn", true));
+                if (settings.has("torrentKeepLast")) setTorrentKeepLast(settings.optBoolean("torrentKeepLast", false));
+                if (settings.has("torrentConsentAccepted")) setTorrentConsentAccepted(settings.optBoolean("torrentConsentAccepted", false));
+                if (settings.has("torrentUploadLimitKbps")) setTorrentUploadLimitKbps(settings.optInt("torrentUploadLimitKbps", -1));
+                if (settings.has("torrentReadaheadMb")) setTorrentReadaheadMb(settings.optInt("torrentReadaheadMb", 0));
+                if (settings.has("torrentPreloadMb")) setTorrentPreloadMb(settings.optInt("torrentPreloadMb", 0));
+                if (settings.has("torrentMaxPeers")) setTorrentMaxPeers(settings.optInt("torrentMaxPeers", 0));
+                if (settings.has("torrentTimeoutSec")) setTorrentTimeoutSec(settings.optInt("torrentTimeoutSec", 0));
+                if (settings.has("torrentPauseOnIdle")) setTorrentPauseOnIdle(settings.optBoolean("torrentPauseOnIdle", true));
                 setInstantPlayEnabled(settings.optBoolean("instantPlayEnabled", false));
                 setInstantPlayScope(settings.optString("instantPlayScope", "continue"));
                 setInstantPlayMinQuality(settings.optString("instantPlayMinQuality", "any"));

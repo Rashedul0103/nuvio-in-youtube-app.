@@ -181,4 +181,11 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+    // Embedded libtorrent4j (arm64-v8a only, 16 KB page-size aligned, NDK r29).
+    // Note: 2.1.0-39 targets API 28+; TorrentDevicePolicy runtime-guards P2P off on API 26–27
+    // so minSdk remains 26 without risking UnsatisfiedLinkError on Android 8.0/8.1 devices.
+    val libtorrent4jVersion = "2.1.0-39"
+    implementation("org.libtorrent4j:libtorrent4j:$libtorrent4jVersion")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrent4jVersion")
 }

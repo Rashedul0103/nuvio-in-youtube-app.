@@ -104,8 +104,12 @@ final class StreamFilter {
     private static final java.util.regex.Pattern ATMOS_HINT = java.util.regex.Pattern.compile("(?i)(?:atmos|truehd)");
     private static final java.util.regex.Pattern DD_HINT = java.util.regex.Pattern.compile("(?i)(?:ddp|dd\\+|eac3|dts|5\\.1|7\\.1)");
 
+    static boolean isTorrentStream(StremioClient.StreamCandidate sc) {
+        return sc != null && sc.url != null && sc.url.startsWith("torrent://stream/");
+    }
+
     static boolean isCachedOrInstant(StremioClient.StreamCandidate sc) {
-        if (sc == null) return false;
+        if (sc == null || isTorrentStream(sc)) return false;
         String blob = (sc.title != null ? sc.title : "") + " " + (sc.addonName != null ? sc.addonName : "");
         return CACHED_HINT.matcher(blob).find() || (sc.tags != null && sc.tags.contains("CACHED"));
     }
@@ -130,7 +134,8 @@ final class StreamFilter {
         else if ("720p".equals(q)) out.add(new Badge("720p", "neutral"));
         else if ("480p".equals(q)) out.add(new Badge("480p", "neutral"));
 
-        if (isCachedOrInstant(sc)) out.add(new Badge("INSTANT", "emerald"));
+        if (isTorrentStream(sc)) out.add(new Badge("P2P", "cyan"));
+        else if (isCachedOrInstant(sc)) out.add(new Badge("INSTANT", "emerald"));
 
         String tags = sc.tags != null ? sc.tags : "";
         String blob = (sc.title != null ? sc.title : "") + " " + tags;
@@ -217,6 +222,8 @@ final class StreamFilter {
                 return q != 0 ? q : Long.compare(b.sizeBytes, a.sizeBytes);
             });
         }
+        // HTTP-first invariant: direct HTTP/Debrid & Telegram links always rank ahead of raw P2P torrents.
+        java.util.Collections.sort(out, (a, b) -> Boolean.compare(isTorrentStream(a), isTorrentStream(b)));
         return out;
     }
 }
