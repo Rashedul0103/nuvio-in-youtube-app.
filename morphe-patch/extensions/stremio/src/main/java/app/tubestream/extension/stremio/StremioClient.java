@@ -692,7 +692,7 @@ public final class StremioClient {
     private boolean isTorrentEnabledSafe() {
         try {
             if (appContext == null) return false;
-            if (!new LibraryStore(appContext).getTorrentEnabled()) return false;
+            if (!LibraryStore.getInstance(appContext).getTorrentEnabled()) return false;
             Object ok = Class.forName("app.tubestream.extension.torrent.TorrentModule")
                 .getMethod("isSupportedOnDevice", Context.class)
                 .invoke(null, appContext);

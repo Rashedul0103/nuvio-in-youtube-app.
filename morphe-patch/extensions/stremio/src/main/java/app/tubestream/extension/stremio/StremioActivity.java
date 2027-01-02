@@ -16623,8 +16623,10 @@ public final class StremioActivity extends Activity {
                             return;
                         } catch (Throwable ignored) {
                             // Fall back to Details if TorrentModule is absent
-                            fallbackToDetailsFromInstantPlay(gen, "P2P module unavailable — opening Details.",
-                                metaId, type, fallbackName, fallbackPoster, preview, fVideoId, fEpLabel);
+                            fallbackToDetailsFromInstantPlay(
+                                gen, "P2P module unavailable — opening Details.",
+                                metaId, type, fallbackName, fallbackPoster, preview
+                            );
                             return;
                         }
                     }
