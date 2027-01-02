@@ -122,6 +122,15 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   navHideTelegram: false,
   navHideLibrary: false,
   navHideSearch: false,
+  trackingAutoSync: true,
+  trackingAutoSyncFreq: '1h',
+  trackingAutoSyncWifiOnly: true,
+  traktScrobbling: true,
+  traktSyncHistory: true,
+  traktSyncRatings: true,
+  simklScrobbling: true,
+  simklSyncHistory: true,
+  simklSyncRatings: true,
 };
 
 export const DEFAULT_PATCH_CONFIG: PatchConfig = {
@@ -467,6 +476,33 @@ export function sanitizeNuvioLayout(
       typeof saved.instantPlayWifiOnly === 'boolean'
         ? saved.instantPlayWifiOnly
         : base.instantPlayWifiOnly,
+    trackingAutoSync:
+      typeof saved.trackingAutoSync === 'boolean'
+        ? saved.trackingAutoSync
+        : base.trackingAutoSync,
+    trackingAutoSyncFreq:
+      saved.trackingAutoSyncFreq === '15m' ||
+      saved.trackingAutoSyncFreq === '1h' ||
+      saved.trackingAutoSyncFreq === '6h' ||
+      saved.trackingAutoSyncFreq === 'daily'
+        ? saved.trackingAutoSyncFreq
+        : base.trackingAutoSyncFreq,
+    trackingAutoSyncWifiOnly:
+      typeof saved.trackingAutoSyncWifiOnly === 'boolean'
+        ? saved.trackingAutoSyncWifiOnly
+        : base.trackingAutoSyncWifiOnly,
+    traktScrobbling:
+      typeof saved.traktScrobbling === 'boolean' ? saved.traktScrobbling : base.traktScrobbling,
+    traktSyncHistory:
+      typeof saved.traktSyncHistory === 'boolean' ? saved.traktSyncHistory : base.traktSyncHistory,
+    traktSyncRatings:
+      typeof saved.traktSyncRatings === 'boolean' ? saved.traktSyncRatings : base.traktSyncRatings,
+    simklScrobbling:
+      typeof saved.simklScrobbling === 'boolean' ? saved.simklScrobbling : base.simklScrobbling,
+    simklSyncHistory:
+      typeof saved.simklSyncHistory === 'boolean' ? saved.simklSyncHistory : base.simklSyncHistory,
+    simklSyncRatings:
+      typeof saved.simklSyncRatings === 'boolean' ? saved.simklSyncRatings : base.simklSyncRatings,
   };
 }
 

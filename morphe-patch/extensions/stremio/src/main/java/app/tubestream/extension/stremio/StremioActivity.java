@@ -22,6 +22,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.animation.PathInterpolator;
 import android.net.ConnectivityManager;
@@ -420,6 +421,7 @@ public final class StremioActivity extends Activity {
             libraryStore = LibraryStore.getInstance(this);
             app.tubestream.extension.account.BackupManager.initialize(getApplicationContext());
             app.tubestream.extension.tracking.TrackerSyncManager.initialize(getApplicationContext());
+            app.tubestream.extension.tracking.TrackerSyncManager.rescheduleAutoSync(getApplicationContext());
             streamFilter = new StreamFilter(this);
             client = new StremioClient(this);
             density = getResources().getDisplayMetrics().density;
@@ -739,6 +741,7 @@ public final class StremioActivity extends Activity {
             restartHeroTimer();
             PosterLoader.scheduleVisibilityCheck();
             app.tubestream.extension.tracking.TrackerSyncManager.flushQueueAsync();
+            app.tubestream.extension.tracking.TrackerSyncManager.runAutoSyncIfDueAsync(getApplicationContext());
         } catch (Throwable t) {
             showStartupError(t);
         }
@@ -5531,13 +5534,15 @@ public final class StremioActivity extends Activity {
         app.tubestream.extension.tracking.TrackerStatus simklSt =
             app.tubestream.extension.tracking.TrackerSyncManager.getStatus(app.tubestream.extension.tracking.TrackerId.SIMKL);
         boolean trackerConnected = traktSt.getConnected() || simklSt.getConnected();
-        boolean trackerNeedsAttention = (traktSt.getConnected() && (traktSt.getLastErrorCode() == 401 || !traktSt.getLastError().isEmpty()))
-            || (simklSt.getConnected() && (simklSt.getLastErrorCode() == 401 || !simklSt.getLastError().isEmpty()));
+        boolean traktIssue = traktSt.getConnected() && (traktSt.getLastErrorCode() != 0 || !traktSt.getLastError().isEmpty());
+        boolean simklIssue = simklSt.getConnected() && (simklSt.getLastErrorCode() != 0 || !simklSt.getLastError().isEmpty());
+        boolean trackerNeedsAttention = traktIssue || simklIssue;
+        int trackerIssueCode = traktIssue ? traktSt.getLastErrorCode() : (simklIssue ? simklSt.getLastErrorCode() : 0);
         String trackerVal = trackerNeedsAttention
-            ? "Check sign-in"
+            ? ((trackerIssueCode > 0 && trackerIssueCode != 401) ? ("HTTP " + trackerIssueCode) : "Check sign-in")
             : app.tubestream.extension.tracking.TrackerSyncManager.connectedSummary();
         TextView trackerValTv = label(trackerVal, 11, trackerNeedsAttention,
-            trackerNeedsAttention ? Color.parseColor("#F5C518")
+            trackerNeedsAttention ? Color.parseColor(darkMode ? "#FCA5A5" : "#DC2626")
                 : (trackerConnected ? Color.parseColor("#22C55E") : textSecondary));
         accountCard.addView(settingsNavRow(
             "sync", "Tracking", "Trakt & SIMKL two-way sync, scrobbling and ratings",
@@ -10678,70 +10683,520 @@ public final class StremioActivity extends Activity {
     }
 
     // ==================== TRAKT & SIMKL TRACKING ====================
+    private String trackingFreqLongLabel(String freq) {
+        if ("15m".equals(freq)) return "Every 15 min";
+        if ("6h".equals(freq)) return "Every 6 hours";
+        if ("daily".equals(freq)) return "Once daily";
+        return "Every 1 hour";
+    }
+
+    private View buildTrackingStatusPill(String text, int fgColor, int bgColor, int strokeColor) {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(10), dp(4), dp(10), dp(4));
+        pill.setBackground(roundedBg(bgColor, 999, strokeColor, 1));
+
+        View dot = new View(this);
+        dot.setBackground(roundedBg(fgColor, 999, 0, 0));
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+        dLp.setMargins(0, 0, dp(6), 0);
+        pill.addView(dot, dLp);
+
+        TextView tv = label(text, 10, true, fgColor);
+        tv.setIncludeFontPadding(false);
+        tv.setSingleLine(true);
+        tv.setFontFeatureSettings("tnum");
+        pill.addView(tv);
+        return pill;
+    }
+
+    private GradientDrawable buildTrackingCardSurface(int borderColor) {
+        GradientDrawable base = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {
+                darkMode ? HostUiBridge.blendTowards(surfaceColor, Color.WHITE, 0.05f) : surfaceColor,
+                surfaceColor
+            }
+        );
+        base.setCornerRadius(dp(22));
+        base.setStroke(dp(1), borderColor);
+        return base;
+    }
+
+    private Drawable buildTrackerServiceSurface(boolean isTrakt, int borderColor) {
+        GradientDrawable base = buildTrackingCardSurface(borderColor);
+        int tintRgb = isTrakt ? Color.rgb(237, 28, 36) : Color.rgb(34, 211, 238);
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(0.92f, 0.05f);
+        glow.setGradientRadius(dp(190));
+        glow.setColors(new int[] {
+            withAlpha(tintRgb, darkMode ? 36 : 24),
+            Color.TRANSPARENT
+        });
+        glow.setCornerRadius(dp(22));
+        return new LayerDrawable(new Drawable[] { base, glow });
+    }
+
     private void renderTrackingPage() {
-        bodyContainer.addView(sectionHeader("Media tracking"));
+        app.tubestream.extension.tracking.TrackerStatus traktSt =
+            app.tubestream.extension.tracking.TrackerSyncManager.getStatus(app.tubestream.extension.tracking.TrackerId.TRAKT);
+        app.tubestream.extension.tracking.TrackerStatus simklSt =
+            app.tubestream.extension.tracking.TrackerSyncManager.getStatus(app.tubestream.extension.tracking.TrackerId.SIMKL);
+
+        int connectedCount = (traktSt.getConnected() ? 1 : 0) + (simklSt.getConnected() ? 1 : 0);
+        boolean traktIssue = traktSt.getConnected() && (traktSt.getLastErrorCode() != 0 || !traktSt.getLastError().isEmpty());
+        boolean simklIssue = simklSt.getConnected() && (simklSt.getLastErrorCode() != 0 || !simklSt.getLastError().isEmpty());
+        int issueCount = (traktIssue ? 1 : 0) + (simklIssue ? 1 : 0);
+
+        final int okFg = Color.parseColor(darkMode ? "#6EE7B7" : "#047857");
+        final int okBg = Color.argb(darkMode ? 36 : 26, 52, 211, 153);
+        final int okStroke = Color.argb(darkMode ? 78 : 66, 52, 211, 153);
+        final int errFg = Color.parseColor(darkMode ? "#FCA5A5" : "#B91C1C");
+        final int errBg = Color.argb(darkMode ? 36 : 24, 248, 113, 113);
+        final int errStroke = Color.argb(darkMode ? 88 : 74, 248, 113, 113);
+
+        // Summary Header Row
+        LinearLayout summaryRow = new LinearLayout(this);
+        summaryRow.setOrientation(LinearLayout.HORIZONTAL);
+        summaryRow.setGravity(Gravity.CENTER_VERTICAL);
+        summaryRow.setPadding(dp(2), dp(6), dp(2), dp(10));
+
+        TextView headLbl = label("MEDIA TRACKING", 11, true, textSecondary);
+        headLbl.setLetterSpacing(0.06f);
+        headLbl.setIncludeFontPadding(false);
+        summaryRow.addView(headLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout pillsWrap = new LinearLayout(this);
+        pillsWrap.setOrientation(LinearLayout.HORIZONTAL);
+        pillsWrap.setGravity(Gravity.CENTER_VERTICAL);
+        pillsWrap.addView(buildTrackingStatusPill(
+            connectedCount + " connected",
+            connectedCount > 0 ? okFg : textSecondary,
+            connectedCount > 0 ? okBg : (darkMode ? Color.argb(18, 255, 255, 255) : surface2Color),
+            connectedCount > 0 ? okStroke : dividerColor
+        ));
+        if (issueCount > 0) {
+            View issuePill = buildTrackingStatusPill(issueCount + " issue", errFg, errBg, errStroke);
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            iLp.setMargins(dp(6), 0, 0, 0);
+            pillsWrap.addView(issuePill, iLp);
+        }
+        summaryRow.addView(pillsWrap);
+        bodyContainer.addView(summaryRow);
+
+        // Auto sync Card
+        bodyContainer.addView(buildAutoSyncCard());
+
+        // Trakt & SIMKL Cards
         bodyContainer.addView(buildTrackerCard(
             app.tubestream.extension.tracking.TrackerId.TRAKT,
-            "Movies & TV standard · real-time scrobbling, history, watchlist & 1–10 ratings. Note: free accounts have stricter list/app caps (HTTP 420) and 7-day tokens."
+            traktSt,
+            "Movies & TV standard · real-time scrobbling, history, watchlist & 1–10 ratings.",
+            "Free accounts have stricter list/app caps (HTTP 420) and 7-day tokens."
         ));
         bodyContainer.addView(buildTrackerCard(
             app.tubestream.extension.tracking.TrackerId.SIMKL,
-            "Movies, TV & Anime · cross-IDs (IMDb, TMDB, MAL, AniList), 500 API req/day free tier, scrobbling & ratings."
+            simklSt,
+            "Movies, TV & Anime · cross-IDs (IMDb, TMDB, MAL, AniList), 500 API req/day free tier, scrobbling & ratings.",
+            null
         ));
-        TextView foot = label(
-            "Tap Connect to sign in directly in your browser and return automatically—no codes to type. Tokens stay encrypted on this device and are never uploaded to Google Drive.",
-            11, false, textSecondary
-        );
-        foot.setPadding(dp(4), dp(6), dp(4), dp(8));
-        bodyContainer.addView(foot);
+
+        // Encrypted Sign-in Trust Footer Card
+        bodyContainer.addView(buildTrackingTrustCard());
     }
 
-    private View buildTrackerCard(app.tubestream.extension.tracking.TrackerId id, String description) {
-        app.tubestream.extension.tracking.TrackerStatus st =
-            app.tubestream.extension.tracking.TrackerSyncManager.getStatus(id);
-        LinearLayout card = settingsCard();
+    private View buildAutoSyncCard() {
+        final int cardBorder = darkMode ? Color.argb(30, 255, 255, 255) : dividerColor;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(buildTrackingCardSurface(cardBorder));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cardLp.bottomMargin = dp(14);
+        card.setLayoutParams(cardLp);
 
+        final boolean[] enabledRef = new boolean[] { libraryStore.getTrackingAutoSync() };
+        final String[] freqRef = new String[] { libraryStore.getTrackingAutoSyncFreq() };
+        final boolean[] wifiRef = new boolean[] { libraryStore.getTrackingAutoSyncWifiOnly() };
+
+        // Header row
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        int badgeFg = darkMode ? HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.35f) : accentColor;
+        FrameLayout badge = buildDataIconBadge(
+            "sync",
+            badgeFg,
+            withAlpha(accentColor, darkMode ? 46 : 26),
+            withAlpha(accentColor, darkMode ? 88 : 70)
+        );
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        bLp.setMargins(0, 0, dp(10), 0);
+        headerRow.addView(badge, bLp);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setPadding(0, 0, dp(10), 0);
+        TextView titleTv = label("Auto sync", 14, true, textPrimary);
+        titleTv.setLetterSpacing(-0.01f);
+        titleTv.setIncludeFontPadding(false);
+        titleCol.addView(titleTv);
+
+        final TextView summaryTv = label("", 11, false, textSecondary);
+        summaryTv.setPadding(0, dp(3), 0, 0);
+        summaryTv.setIncludeFontPadding(false);
+        summaryTv.setSingleLine(true);
+        summaryTv.setEllipsize(TextUtils.TruncateAt.END);
+        summaryTv.setFontFeatureSettings("tnum");
+        titleCol.addView(summaryTv);
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final FrameLayout masterSw = buildSwitch(enabledRef[0]);
+        headerRow.addView(masterSw, new LinearLayout.LayoutParams(dp(materialMode ? 46 : 44), dp(materialMode ? 28 : 26)));
+        card.addView(headerRow);
+
+        // Divider + Options Container
+        View sep = divider();
+        LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        sepLp.topMargin = dp(12);
+        sepLp.bottomMargin = dp(12);
+        card.addView(sep, sepLp);
+
+        final LinearLayout optionsBox = new LinearLayout(this);
+        optionsBox.setOrientation(LinearLayout.VERTICAL);
+
+        // Frequency segmented pills
+        LinearLayout freqRow = new LinearLayout(this);
+        freqRow.setOrientation(LinearLayout.HORIZONTAL);
+        freqRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView freqLbl = label("Frequency", 12, true, textSecondary);
+        freqLbl.setIncludeFontPadding(false);
+        freqRow.addView(freqLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout pillGroup = new LinearLayout(this);
+        pillGroup.setOrientation(LinearLayout.HORIZONTAL);
+        pillGroup.setGravity(Gravity.CENTER_VERTICAL);
+        pillGroup.setPadding(dp(3), dp(3), dp(3), dp(3));
+        pillGroup.setBackground(roundedBg(
+            darkMode ? Color.argb(62, 0, 0, 0) : surface2Color,
+            999, cardBorder, 1
+        ));
+
+        final String[] freqIds = new String[] { "15m", "1h", "6h", "daily" };
+        final String[] freqLabels = new String[] { "15m", "1h", "6h", "Daily" };
+        final TextView[] freqCells = new TextView[freqIds.length];
+
+        // Wi-Fi only nested toggle row
+        LinearLayout wifiBox = new LinearLayout(this);
+        wifiBox.setOrientation(LinearLayout.HORIZONTAL);
+        wifiBox.setGravity(Gravity.CENTER_VERTICAL);
+        wifiBox.setPadding(dp(11), dp(9), dp(11), dp(9));
+        wifiBox.setBackground(roundedBg(
+            darkMode ? Color.argb(46, 0, 0, 0) : surface2Color,
+            13, cardBorder, 1
+        ));
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        wLp.topMargin = dp(10);
+
+        LinearLayout wifiTexts = new LinearLayout(this);
+        wifiTexts.setOrientation(LinearLayout.VERTICAL);
+        wifiTexts.setPadding(0, 0, dp(10), 0);
+        TextView wifiTitle = label("Wi-Fi only", 12, true, textPrimary);
+        wifiTitle.setIncludeFontPadding(false);
+        wifiTexts.addView(wifiTitle);
+        TextView wifiSub = label("Pause background sync on mobile data", 10, false, textSecondary);
+        wifiSub.setPadding(0, dp(2), 0, 0);
+        wifiSub.setIncludeFontPadding(false);
+        wifiTexts.addView(wifiSub);
+        wifiBox.addView(wifiTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final FrameLayout wifiSw = buildSwitch(wifiRef[0]);
+        wifiBox.addView(wifiSw, new LinearLayout.LayoutParams(dp(materialMode ? 46 : 44), dp(materialMode ? 28 : 26)));
+
+        final Runnable refreshAutoSyncUi = () -> {
+            boolean on = enabledRef[0];
+            summaryTv.setText(on
+                ? (trackingFreqLongLabel(freqRef[0]) + " · " + (wifiRef[0] ? "Wi-Fi only" : "Any network"))
+                : "Off · Manual sync only");
+            setSwitchChecked(masterSw, on);
+            setSwitchChecked(wifiSw, wifiRef[0]);
+            optionsBox.setAlpha(on ? 1f : 0.45f);
+            wifiBox.setEnabled(on);
+            wifiBox.setClickable(on);
+            for (int i = 0; i < freqIds.length; i++) {
+                boolean active = freqIds[i].equals(freqRef[0]);
+                TextView cell = freqCells[i];
+                cell.setEnabled(on);
+                cell.setClickable(on);
+                cell.setTextColor(active ? onAccentColor : textSecondary);
+                if (active) {
+                    GradientDrawable g = new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {
+                            HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.16f),
+                            accentColor
+                        }
+                    );
+                    g.setCornerRadius(dp(999));
+                    cell.setBackground(pressable(g));
+                } else {
+                    cell.setBackground(pressable(roundedBg(Color.TRANSPARENT, 999, 0, 0)));
+                }
+            }
+        };
+
+        for (int i = 0; i < freqIds.length; i++) {
+            final int idx = i;
+            TextView cell = label(freqLabels[i], 11, true, textSecondary);
+            cell.setGravity(Gravity.CENTER);
+            cell.setIncludeFontPadding(false);
+            cell.setSingleLine(true);
+            cell.setMinHeight(dp(28));
+            cell.setPadding(dp(10), dp(4), dp(10), dp(4));
+            cell.setFontFeatureSettings("tnum");
+            cell.setOnClickListener(v -> {
+                if (!enabledRef[0] || freqIds[idx].equals(freqRef[0])) return;
+                freqRef[0] = freqIds[idx];
+                libraryStore.setTrackingAutoSyncFreq(freqIds[idx]);
+                app.tubestream.extension.tracking.TrackerSyncManager.rescheduleAutoSync(this);
+                refreshAutoSyncUi.run();
+                Toast.makeText(this, "Auto sync set to " + trackingFreqLongLabel(freqIds[idx]), Toast.LENGTH_SHORT).show();
+            });
+            freqCells[i] = cell;
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)
+            );
+            if (i > 0) cLp.setMargins(dp(2), 0, 0, 0);
+            pillGroup.addView(cell, cLp);
+        }
+        freqRow.addView(pillGroup);
+        optionsBox.addView(freqRow);
+
+        wifiBox.setOnClickListener(v -> {
+            if (!enabledRef[0]) return;
+            boolean next = !wifiRef[0];
+            wifiRef[0] = next;
+            libraryStore.setTrackingAutoSyncWifiOnly(next);
+            app.tubestream.extension.tracking.TrackerSyncManager.rescheduleAutoSync(this);
+            refreshAutoSyncUi.run();
+            Toast.makeText(
+                this,
+                next ? "Auto sync restricted to Wi-Fi" : "Auto sync allowed on any network",
+                Toast.LENGTH_SHORT
+            ).show();
+        });
+        optionsBox.addView(wifiBox, wLp);
+        card.addView(optionsBox);
+
+        headerRow.setOnClickListener(v -> {
+            boolean next = !enabledRef[0];
+            enabledRef[0] = next;
+            libraryStore.setTrackingAutoSync(next);
+            app.tubestream.extension.tracking.TrackerSyncManager.rescheduleAutoSync(this);
+            refreshAutoSyncUi.run();
+            Toast.makeText(
+                this,
+                next ? ("Auto sync on (" + trackingFreqLongLabel(freqRef[0]) + ")") : "Auto sync turned off",
+                Toast.LENGTH_SHORT
+            ).show();
+        });
+
+        refreshAutoSyncUi.run();
+        return card;
+    }
+
+    private View buildTrackerCard(
+        app.tubestream.extension.tracking.TrackerId id,
+        app.tubestream.extension.tracking.TrackerStatus st,
+        String description,
+        String capNote
+    ) {
+        final boolean isTrakt = id == app.tubestream.extension.tracking.TrackerId.TRAKT;
+        final boolean hasError = st.getConnected() && (st.getLastErrorCode() != 0 || !st.getLastError().isEmpty());
+        final int okFg = Color.parseColor(darkMode ? "#6EE7B7" : "#047857");
+        final int okBg = Color.argb(darkMode ? 36 : 26, 52, 211, 153);
+        final int okStroke = Color.argb(darkMode ? 78 : 66, 52, 211, 153);
+        final int errFg = Color.parseColor(darkMode ? "#FCA5A5" : "#B91C1C");
+        final int errBg = Color.argb(darkMode ? 36 : 24, 248, 113, 113);
+        final int errStroke = Color.argb(darkMode ? 88 : 74, 248, 113, 113);
+        final int cardBorder = hasError
+            ? errStroke
+            : (darkMode ? Color.argb(30, 255, 255, 255) : dividerColor);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(buildTrackerServiceSurface(isTrakt, cardBorder));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cardLp.bottomMargin = dp(14);
+        card.setLayoutParams(cardLp);
+
+        // Header: Brand Monogram + Name/Handle/Sync + Status Pill
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setGravity(Gravity.TOP);
+
+        int brandRgb = isTrakt ? Color.rgb(237, 28, 36) : Color.rgb(34, 211, 238);
+        int markColor = isTrakt
+            ? Color.parseColor(darkMode ? "#FF6B72" : "#DC2626")
+            : Color.parseColor(darkMode ? "#67E8F9" : "#0E7490");
+        GradientDrawable monogramBg = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] {
+                withAlpha(brandRgb, darkMode ? 56 : 42),
+                withAlpha(brandRgb, darkMode ? 20 : 14)
+            }
+        );
+        monogramBg.setCornerRadius(dp(13));
+        monogramBg.setStroke(dp(1), withAlpha(brandRgb, darkMode ? 96 : 74));
+
+        FrameLayout monogram = new FrameLayout(this);
+        monogram.setBackground(monogramBg);
+        TextView markTv = label(isTrakt ? "T" : "S", 16, true, markColor);
+        markTv.setIncludeFontPadding(false);
+        markTv.setGravity(Gravity.CENTER);
+        monogram.addView(markTv, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER
+        ));
+        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        mLp.setMargins(0, 0, dp(10), 0);
+        header.addView(monogram, mLp);
+
         LinearLayout titleWrap = new LinearLayout(this);
         titleWrap.setOrientation(LinearLayout.VERTICAL);
-        titleWrap.addView(label(id.getDisplayName(), 15, true, textPrimary));
-        String statusLine = st.getConnected()
-            ? ((st.getUsername().isEmpty() ? "Connected" : "@" + st.getUsername())
-                + " · Synced " + formatSyncTime(st.getLastSyncAtMs())
+        titleWrap.setPadding(0, 0, dp(8), 0);
+        TextView nameTv = label(id.getDisplayName(), 15, true, textPrimary);
+        nameTv.setLetterSpacing(-0.02f);
+        nameTv.setIncludeFontPadding(false);
+        titleWrap.addView(nameTv);
+
+        String handleText = st.getConnected()
+            ? (st.getUsername().isEmpty() ? "Connected" : "@" + st.getUsername())
+            : "Sign in to enable sync";
+        int handleColor = st.getConnected()
+            ? (darkMode ? HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.38f) : accentColor)
+            : textSecondary;
+        TextView handleTv = label(handleText, 11, true, handleColor);
+        handleTv.setPadding(0, dp(2), 0, 0);
+        handleTv.setIncludeFontPadding(false);
+        handleTv.setSingleLine(true);
+        handleTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleWrap.addView(handleTv);
+
+        String syncLine = st.getConnected()
+            ? ("Synced " + formatSyncTime(st.getLastSyncAtMs())
                 + (st.getPendingQueueCount() > 0 ? " · " + st.getPendingQueueCount() + " queued" : ""))
-            : (st.getConfigured() ? "Ready to connect" : "App client ID not built in");
-        titleWrap.addView(label(statusLine, 12, false, st.getConnected() ? accentColor : textSecondary));
+            : (st.getConfigured() ? "Ready to connect · Not synced" : "App client ID not built in");
+        TextView syncTv = label(syncLine, 10, false, textSecondary);
+        syncTv.setPadding(0, dp(2), 0, 0);
+        syncTv.setIncludeFontPadding(false);
+        syncTv.setSingleLine(true);
+        syncTv.setEllipsize(TextUtils.TruncateAt.END);
+        syncTv.setFontFeatureSettings("tnum");
+        titleWrap.addView(syncTv);
+
         header.addView(titleWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        String badgeText = !st.getConnected()
+            ? "Not connected"
+            : (hasError ? (st.getLastErrorCode() > 0 ? ("HTTP " + st.getLastErrorCode()) : "Issue") : "Connected");
+        View statusBadge = buildTrackingStatusPill(
+            badgeText,
+            !st.getConnected() ? textSecondary : (hasError ? errFg : okFg),
+            !st.getConnected() ? (darkMode ? Color.argb(18, 255, 255, 255) : surface2Color) : (hasError ? errBg : okBg),
+            !st.getConnected() ? dividerColor : (hasError ? errStroke : okStroke)
+        );
+        header.addView(statusBadge);
         card.addView(header);
 
+        // Description
         TextView desc = label(description, 11, false, textSecondary);
-        desc.setPadding(0, dp(6), 0, dp(10));
+        desc.setPadding(0, dp(10), 0, dp(capNote != null || hasError || st.getConnected() ? 10 : 12));
+        desc.setLineSpacing(dp(2), 1f);
         card.addView(desc);
 
-        if (!st.getLastError().isEmpty()) {
-            TextView errTv = label(st.getLastError(), 11, false, Color.parseColor("#FF8A80"));
-            errTv.setPadding(0, 0, 0, dp(8));
-            card.addView(errTv);
+        // Subtle Amber Cap Note (Trakt)
+        if (capNote != null && !capNote.isEmpty()) {
+            int amberFg = Color.parseColor(darkMode ? "#FDE68A" : "#92400E");
+            int amberBg = Color.argb(darkMode ? 32 : 22, 251, 191, 36);
+            int amberStroke = Color.argb(darkMode ? 68 : 60, 251, 191, 36);
+            LinearLayout noteBox = new LinearLayout(this);
+            noteBox.setOrientation(LinearLayout.HORIZONTAL);
+            noteBox.setGravity(Gravity.TOP);
+            noteBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+            noteBox.setBackground(roundedBg(amberBg, 12, amberStroke, 1));
+            LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            nLp.bottomMargin = dp(10);
+
+            ImageView infoIv = new ImageView(this);
+            infoIv.setImageDrawable(UiIcons.get("info", amberFg));
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+            iLp.setMargins(0, dp(2), dp(8), 0);
+            noteBox.addView(infoIv, iLp);
+
+            TextView noteTv = label(capNote, 11, false, amberFg);
+            noteTv.setLineSpacing(dp(1), 1f);
+            noteBox.addView(noteTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(noteBox, nLp);
         }
 
-        if (st.getConnected()) {
-            card.addView(toggleRow("Scrobbling", "Auto-send start, pause & stop progress", st.getScrobbleEnabled(),
-                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "scrobble", v)));
-            card.addView(divider());
-            card.addView(toggleRow("Two-way history & watchlist", "Sync watched items and saved list", st.getSyncHistoryEnabled(),
-                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "history", v)));
-            card.addView(divider());
-            card.addView(toggleRow("Sync 1–10 ratings", "Share ratings both ways", st.getSyncRatingsEnabled(),
-                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "ratings", v)));
-            card.addView(spacer(10));
+        // Inline Error Alert Banner + One-Tap Retry
+        if (hasError) {
+            LinearLayout errBox = new LinearLayout(this);
+            errBox.setOrientation(LinearLayout.HORIZONTAL);
+            errBox.setGravity(Gravity.CENTER_VERTICAL);
+            errBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+            errBox.setBackground(roundedBg(errBg, 12, errStroke, 1));
+            LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            eLp.bottomMargin = dp(10);
 
-            LinearLayout btnRow = new LinearLayout(this);
-            btnRow.setOrientation(LinearLayout.HORIZONTAL);
-            Button syncBtn = primaryRoundedButton("Sync now");
-            syncBtn.setOnClickListener(v -> {
-                Toast.makeText(this, "Syncing " + id.getDisplayName() + "…", Toast.LENGTH_SHORT).show();
+            ImageView alertIv = new ImageView(this);
+            alertIv.setImageDrawable(UiIcons.get("alert", errFg));
+            LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+            aLp.setMargins(0, 0, dp(7), 0);
+            errBox.addView(alertIv, aLp);
+
+            String errMsg = !st.getLastError().isEmpty()
+                ? st.getLastError()
+                : (id.getDisplayName() + " returned HTTP " + st.getLastErrorCode() + ".");
+            TextView errTv = label(errMsg, 11, true, errFg);
+            errTv.setMaxLines(2);
+            errTv.setEllipsize(TextUtils.TruncateAt.END);
+            errBox.addView(errTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final TextView retryBtn = label("Retry", 11, true, errFg);
+            retryBtn.setIncludeFontPadding(false);
+            retryBtn.setSingleLine(true);
+            retryBtn.setPadding(dp(11), dp(5), dp(11), dp(5));
+            retryBtn.setBackground(pressable(roundedBg(
+                withAlpha(errFg, darkMode ? 32 : 24),
+                999,
+                withAlpha(errFg, 96),
+                1
+            )));
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            rLp.setMargins(dp(8), 0, 0, 0);
+            retryBtn.setOnClickListener(v -> {
+                retryBtn.setEnabled(false);
+                retryBtn.setText("…");
                 safeExec(() -> {
                     app.tubestream.extension.tracking.TrackerSyncResult res =
                         app.tubestream.extension.tracking.TrackerSyncManager.syncNow(id);
@@ -10752,24 +11207,122 @@ public final class StremioActivity extends Activity {
                     });
                 });
             });
-            btnRow.addView(syncBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
-            btnRow.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
-            Button dcBtn = outlineButton("Disconnect");
-            dcBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Disconnect " + id.getDisplayName() + "?")
-                .setMessage("Local ratings and history stay on this device.")
-                .setPositiveButton("Disconnect", (d, w) -> {
-                    app.tubestream.extension.tracking.TrackerSyncManager.disconnect(id, true);
-                    renderActiveTab();
-                })
-                .setNegativeButton("Cancel", null)
-                .show());
-            btnRow.addView(dcBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
-            card.addView(btnRow);
-        } else {
+            errBox.addView(retryBtn, rLp);
+            card.addView(errBox, eLp);
+        }
+
+        if (st.getConnected()) {
+            // Grouped Toggle Box
+            LinearLayout toggleBox = new LinearLayout(this);
+            toggleBox.setOrientation(LinearLayout.VERTICAL);
+            toggleBox.setPadding(dp(12), dp(2), dp(12), dp(2));
+            toggleBox.setBackground(roundedBg(
+                darkMode ? Color.argb(46, 0, 0, 0) : surface2Color,
+                16,
+                darkMode ? Color.argb(28, 255, 255, 255) : dividerColor,
+                1
+            ));
+            toggleBox.addView(toggleRow("Scrobbling", "Auto-send start, pause & stop progress", st.getScrobbleEnabled(),
+                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "scrobble", v)));
+            toggleBox.addView(insetDivider(0));
+            toggleBox.addView(toggleRow("Two-way history & watchlist", "Sync watched items and saved list", st.getSyncHistoryEnabled(),
+                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "history", v)));
+            toggleBox.addView(insetDivider(0));
+            toggleBox.addView(toggleRow("Sync 1–10 ratings", "Share ratings both ways", st.getSyncRatingsEnabled(),
+                v -> app.tubestream.extension.tracking.TrackerSyncManager.setFeatureToggle(id, "ratings", v)));
+
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            tLp.bottomMargin = dp(12);
+            card.addView(toggleBox, tLp);
+
+            // Sync now + Disconnect 2-Button Row
             LinearLayout btnRow = new LinearLayout(this);
             btnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+            final LinearLayout syncBtn = new LinearLayout(this);
+            syncBtn.setOrientation(LinearLayout.HORIZONTAL);
+            syncBtn.setGravity(Gravity.CENTER);
+            syncBtn.setClickable(true);
+            syncBtn.setFocusable(true);
+            syncBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+            GradientDrawable syncGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {
+                    HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.16f),
+                    accentColor
+                }
+            );
+            syncGrad.setCornerRadius(dp(999));
+            syncBtn.setBackground(pressable(syncGrad));
+
+            ImageView syncIv = new ImageView(this);
+            syncIv.setImageDrawable(UiIcons.get("refresh", onAccentColor));
+            LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+            siLp.setMargins(0, 0, dp(6), 0);
+            syncBtn.addView(syncIv, siLp);
+
+            final TextView syncLabel = label("Sync now", 12, true, onAccentColor);
+            syncLabel.setIncludeFontPadding(false);
+            syncLabel.setSingleLine(true);
+            syncBtn.addView(syncLabel);
+
+            syncBtn.setOnClickListener(v -> {
+                syncBtn.setEnabled(false);
+                syncBtn.setAlpha(0.72f);
+                syncLabel.setText("Syncing…");
+                safeExec(() -> {
+                    app.tubestream.extension.tracking.TrackerSyncResult res =
+                        app.tubestream.extension.tracking.TrackerSyncManager.syncNow(id);
+                    main.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(this, res.getMessage(), Toast.LENGTH_LONG).show();
+                        renderActiveTab();
+                    });
+                });
+            });
+            LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            sbLp.setMargins(0, 0, dp(8), 0);
+            btnRow.addView(syncBtn, sbLp);
+
+            Button dcBtn = outlineButton("Disconnect");
+            dcBtn.setTextSize(12.5f);
+            dcBtn.setTypeface(resolveTypeface(true, false));
+            dcBtn.setBackground(pressable(roundedBg(
+                darkMode ? Color.argb(18, 255, 255, 255) : surface2Color,
+                999,
+                darkMode ? Color.argb(38, 255, 255, 255) : dividerColor,
+                1
+            )));
+            dcBtn.setOnClickListener(v -> showDataConfirmSheet(
+                "alert", errFg, errBg, errStroke,
+                "Disconnect " + id.getDisplayName() + "?",
+                "Removes your saved " + id.getDisplayName()
+                    + " tokens from this device. Your local library, watched history, and ratings remain intact.",
+                "Disconnect",
+                true,
+                () -> {
+                    app.tubestream.extension.tracking.TrackerSyncManager.disconnect(id, true);
+                    Toast.makeText(this, "Disconnected " + id.getDisplayName() + ".", Toast.LENGTH_SHORT).show();
+                    renderActiveTab();
+                }
+            ));
+            btnRow.addView(dcBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            card.addView(btnRow);
+        } else {
+            // Disconnected: Primary Connect CTA + Quiet Secondary Row (Use code · Custom API client ID)
             Button connectBtn = primaryRoundedButton("Connect " + id.getDisplayName());
+            connectBtn.setTextSize(13f);
+            GradientDrawable connectGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {
+                    HostUiBridge.blendTowards(accentColor, Color.WHITE, 0.16f),
+                    accentColor
+                }
+            );
+            connectGrad.setCornerRadius(dp(999));
+            connectBtn.setBackground(pressable(connectGrad));
             connectBtn.setOnClickListener(v -> {
                 if (!st.getConfigured()) {
                     showTrackerCredentialsDialog(id, true);
@@ -10777,28 +11330,88 @@ public final class StremioActivity extends Activity {
                     startBrowserTrackerAuth(id);
                 }
             });
-            btnRow.addView(connectBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
-            btnRow.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
-            Button codeBtn = outlineButton("Use code");
-            codeBtn.setOnClickListener(v -> {
+            card.addView(connectBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+            ));
+
+            LinearLayout quietRow = new LinearLayout(this);
+            quietRow.setOrientation(LinearLayout.HORIZONTAL);
+            quietRow.setGravity(Gravity.CENTER);
+            quietRow.setPadding(0, dp(10), 0, dp(2));
+
+            TextView codeLink = label("Use code", 11, true, textSecondary);
+            codeLink.setIncludeFontPadding(false);
+            codeLink.setPadding(dp(10), dp(6), dp(10), dp(6));
+            codeLink.setBackground(pressable(roundedBg(Color.TRANSPARENT, 999, 0, 0)));
+            codeLink.setOnClickListener(v -> {
                 if (!st.getConfigured()) {
                     showTrackerCredentialsDialog(id, false);
                 } else {
                     startTrackerPairingDialog(id);
                 }
             });
-            btnRow.addView(codeBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
-            card.addView(btnRow);
+            quietRow.addView(codeLink);
+
+            TextView sepDot = label("·", 11, false, withAlpha(textSecondary, 140));
+            sepDot.setIncludeFontPadding(false);
+            sepDot.setPadding(dp(2), 0, dp(2), 0);
+            quietRow.addView(sepDot);
 
             TextView customKeyLink = label(
                 st.getConfigured() ? "Use a different API client ID" : "Enter API client ID",
                 11, false, textSecondary
             );
-            customKeyLink.setPadding(dp(2), dp(8), dp(2), dp(2));
+            customKeyLink.setIncludeFontPadding(false);
+            customKeyLink.setPadding(dp(10), dp(6), dp(10), dp(6));
+            customKeyLink.setBackground(pressable(roundedBg(Color.TRANSPARENT, 999, 0, 0)));
             customKeyLink.setOnClickListener(v -> showTrackerCredentialsDialog(id, false));
-            card.addView(customKeyLink);
+            quietRow.addView(customKeyLink);
+
+            card.addView(quietRow);
         }
 
+        return card;
+    }
+
+    private View buildTrackingTrustCard() {
+        final int cardBorder = darkMode ? Color.argb(28, 255, 255, 255) : dividerColor;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.TOP);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(roundedBg(
+            darkMode ? Color.argb(42, 0, 0, 0) : surface2Color,
+            18, cardBorder, 1
+        ));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        lp.bottomMargin = dp(12);
+        card.setLayoutParams(lp);
+
+        int lockFg = Color.parseColor(darkMode ? "#34D399" : "#047857");
+        int lockBg = Color.argb(darkMode ? 36 : 26, 52, 211, 153);
+        int lockStroke = Color.argb(darkMode ? 78 : 66, 52, 211, 153);
+        FrameLayout badge = buildDataIconBadge("lock", lockFg, lockBg, lockStroke);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        bLp.setMargins(0, 0, dp(10), 0);
+        card.addView(badge, bLp);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView titleTv = label("Encrypted on-device sign-in", 12, true, textPrimary);
+        titleTv.setIncludeFontPadding(false);
+        texts.addView(titleTv);
+
+        TextView bodyTv = label(
+            "Tap Connect to sign in directly in your browser and return automatically—no codes to type. Tokens stay encrypted on this device and are never uploaded to Google Drive.",
+            11, false, textSecondary
+        );
+        bodyTv.setPadding(0, dp(4), 0, 0);
+        bodyTv.setLineSpacing(dp(2), 1f);
+        texts.addView(bodyTv);
+
+        card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return card;
     }
 

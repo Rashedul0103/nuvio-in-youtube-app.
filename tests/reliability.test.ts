@@ -706,4 +706,87 @@ test('Android and Web expose Appearance Type card and auto-discover assets/fonts
   }
 });
 
+test('Android and Web share redesigned Tracking settings, Auto sync defaults, and JobScheduler wiring', () => {
+  assert.equal(DEFAULT_NUVIO_LAYOUT.trackingAutoSync, true);
+  assert.equal(DEFAULT_NUVIO_LAYOUT.trackingAutoSyncFreq, '1h');
+  assert.equal(DEFAULT_NUVIO_LAYOUT.trackingAutoSyncWifiOnly, true);
+  assert.equal(
+    sanitizeNuvioLayout({ trackingAutoSyncFreq: 'bad' as '1h' }, DEFAULT_NUVIO_LAYOUT).trackingAutoSyncFreq,
+    '1h'
+  );
+  assert.equal(
+    sanitizeNuvioLayout({ trackingAutoSyncFreq: 'daily' }, DEFAULT_NUVIO_LAYOUT).trackingAutoSyncFreq,
+    'daily'
+  );
+
+  const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
+  const byName = (name: string) => {
+    const found = files.find((f) => f.path.endsWith(`/${name}`));
+    assert.ok(found, `${name} should exist`);
+    return found.content;
+  };
+
+  const store = byName('LibraryStore.java');
+  for (const fn of [
+    'getTrackingAutoSync',
+    'setTrackingAutoSync',
+    'getTrackingAutoSyncFreq',
+    'setTrackingAutoSyncFreq',
+    'getTrackingAutoSyncWifiOnly',
+    'setTrackingAutoSyncWifiOnly',
+    'getTrackingAutoSyncLastRunMs',
+    'setTrackingAutoSyncLastRunMs',
+  ]) {
+    assert.ok(store.includes(`${fn}(`), `LibraryStore.java should define ${fn}`);
+  }
+  for (const key of ['"trackingAutoSync"', '"trackingAutoSyncFreq"', '"trackingAutoSyncWifiOnly"']) {
+    assert.ok(store.includes(key), `LibraryStore.java backup JSON should include ${key}`);
+  }
+
+  const icons = byName('UiIcons.java');
+  assert.ok(icons.includes('case "alert":'), 'UiIcons.java should include alert triangle icon');
+
+  const activity = byName('StremioActivity.java');
+  assert.ok(activity.includes('buildAutoSyncCard()'), 'StremioActivity.java should render Auto sync card');
+  assert.ok(activity.includes('buildTrackingTrustCard()'), 'StremioActivity.java should render trust footer card');
+  assert.ok(activity.includes('showDataConfirmSheet('), 'StremioActivity.java should confirm disconnect via bottom sheet');
+  assert.ok(activity.includes('Use code'), 'StremioActivity.java should keep Use code fallback');
+  assert.ok(activity.includes('Use a different API client ID'), 'StremioActivity.java should keep custom client ID fallback');
+
+  const preview = readFileSync(join(process.cwd(), 'src/components/MobilePreview.tsx'), 'utf8');
+  for (const shared of [
+    'Auto sync',
+    'Frequency',
+    '15m',
+    '1h',
+    '6h',
+    'Daily',
+    'Wi-Fi only',
+    'Pause background sync on mobile data',
+    'Encrypted on-device sign-in',
+  ]) {
+    assert.ok(activity.includes(`"${shared}"`), `StremioActivity.java should expose "${shared}"`);
+    assert.ok(preview.includes(shared), `MobilePreview.tsx should expose "${shared}"`);
+  }
+
+  const syncMgr = readFileSync(
+    join(process.cwd(), 'app/src/main/java/app/tubestream/extension/tracking/TrackerSyncManager.kt'),
+    'utf8'
+  );
+  assert.ok(syncMgr.includes('rescheduleAutoSync'), 'TrackerSyncManager.kt should define rescheduleAutoSync');
+  assert.ok(syncMgr.includes('NETWORK_TYPE_UNMETERED'), 'TrackerSyncManager.kt should enforce Wi-Fi unmetered constraint');
+  assert.ok(syncMgr.includes('listOf(401, 403, 420)'), 'TrackerSyncManager.kt should back off on 401/403/420 errors');
+
+  const jobSvc = readFileSync(
+    join(process.cwd(), 'app/src/main/java/app/tubestream/extension/tracking/TrackerAutoSyncJobService.kt'),
+    'utf8'
+  );
+  assert.ok(jobSvc.includes('class TrackerAutoSyncJobService : JobService()'), 'TrackerAutoSyncJobService.kt should extend JobService');
+
+  const manifest = readFileSync(join(process.cwd(), 'app/src/main/AndroidManifest.xml'), 'utf8');
+  assert.ok(manifest.includes('TrackerAutoSyncJobService'), 'AndroidManifest.xml should register TrackerAutoSyncJobService');
+  assert.ok(manifest.includes('BIND_JOB_SERVICE'), 'AndroidManifest.xml should guard job service with BIND_JOB_SERVICE');
+});
+
+
 

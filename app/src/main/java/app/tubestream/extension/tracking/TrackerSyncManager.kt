@@ -1,8 +1,14 @@
 package app.tubestream.extension.tracking
 
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import app.tubestream.extension.account.SecureTokenStore
+import app.tubestream.extension.stremio.LibraryStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -16,6 +22,7 @@ object TrackerSyncManager {
     private const val KEY_QUEUE = "tracker_pending_queue_v1"
     private const val MAX_QUEUE_ITEMS = 200
     private const val MAX_RETRIES = 6
+    private const val AUTO_SYNC_JOB_ID = 4107
 
     private val worker = Executors.newSingleThreadExecutor()
 
@@ -137,20 +144,33 @@ object TrackerSyncManager {
     fun buildBrowserAuthUrl(id: TrackerId): String? = trackerOf(id).buildBrowserAuthUrl()
 
     @JvmStatic
-    fun completeBrowserAuth(id: TrackerId, code: String, state: String): PollOutcome =
-        trackerOf(id).completeBrowserAuth(code, state)
+    fun completeBrowserAuth(id: TrackerId, code: String, state: String): PollOutcome {
+        val out = trackerOf(id).completeBrowserAuth(code, state)
+        if (out.state == PollOutcome.State.AUTHORIZED) {
+            appContext?.let { rescheduleAutoSync(it) }
+        }
+        return out
+    }
 
     @JvmStatic
     fun startPairing(id: TrackerId): DeviceCodeSession? = trackerOf(id).startDevicePairing()
 
     @JvmStatic
-    fun pollPairing(session: DeviceCodeSession): PollOutcome = trackerOf(session.provider).pollDevicePairing(session)
+    fun pollPairing(session: DeviceCodeSession): PollOutcome {
+        val out = trackerOf(session.provider).pollDevicePairing(session)
+        if (out.state == PollOutcome.State.AUTHORIZED) {
+            appContext?.let { rescheduleAutoSync(it) }
+        }
+        return out
+    }
 
     @JvmStatic
     fun disconnect(id: TrackerId, clearCursor: Boolean) {
+        val ctx = ensure()
         trackerOf(id).disconnect(clearCursor)
-        Recommendations.clear(ensure(), id)
+        Recommendations.clear(ctx, id)
         clearQueueFor(id.key)
+        rescheduleAutoSync(ctx)
     }
 
     @JvmStatic
@@ -228,6 +248,102 @@ object TrackerSyncManager {
     fun syncNow(id: TrackerId): TrackerSyncResult {
         flushQueueInternal(id)
         return trackerOf(id).pullAndMerge()
+    }
+
+    @JvmStatic
+    fun rescheduleAutoSync(context: Context) {
+        val ctx = context.applicationContext
+        initialize(ctx)
+        val scheduler = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+        val store = LibraryStore.getInstance(ctx)
+        if (!store.getTrackingAutoSync() || !hasAnyConnected()) {
+            scheduler.cancel(AUTO_SYNC_JOB_ID)
+            return
+        }
+        val intervalMs = intervalMsFor(store.getTrackingAutoSyncFreq())
+        val flexMs = (intervalMs / 5L).coerceAtLeast(5L * 60L * 1000L)
+        val networkType = if (store.getTrackingAutoSyncWifiOnly()) {
+            JobInfo.NETWORK_TYPE_UNMETERED
+        } else {
+            JobInfo.NETWORK_TYPE_ANY
+        }
+        val job = JobInfo.Builder(AUTO_SYNC_JOB_ID, ComponentName(ctx, TrackerAutoSyncJobService::class.java))
+            .setRequiredNetworkType(networkType)
+            .setPeriodic(intervalMs, flexMs)
+            .setPersisted(false)
+            .build()
+        scheduler.schedule(job)
+    }
+
+    @JvmStatic
+    fun runAutoSyncIfDueAsync(context: Context) {
+        val ctx = context.applicationContext
+        initialize(ctx)
+        if (!hasAnyConnected()) return
+        worker.execute {
+            runAutoSyncInternal(ctx, respectSchedule = true)
+        }
+    }
+
+    internal fun runAutoSyncFromJob(context: Context, onDone: () -> Unit) {
+        val ctx = context.applicationContext
+        initialize(ctx)
+        worker.execute {
+            try {
+                runAutoSyncInternal(ctx, respectSchedule = false)
+            } finally {
+                onDone()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun runAutoSyncInternal(ctx: Context, respectSchedule: Boolean) {
+        val store = LibraryStore.getInstance(ctx)
+        if (!store.getTrackingAutoSync() || !hasAnyConnected()) return
+        if (!isNetworkSuitableForAutoSync(ctx, store.getTrackingAutoSyncWifiOnly())) return
+
+        val now = System.currentTimeMillis()
+        if (respectSchedule) {
+            val intervalMs = intervalMsFor(store.getTrackingAutoSyncFreq())
+            val lastRun = store.getTrackingAutoSyncLastRunMs()
+            if (lastRun > 0L && now - lastRun < intervalMs) return
+        }
+        store.setTrackingAutoSyncLastRunMs(now)
+
+        trakt?.takeIf { it.isConnected() }?.let { t ->
+            val err = t.getLastErrorCode()
+            if (err !in listOf(401, 403, 420)) {
+                runCatching {
+                    flushQueueInternal(TrackerId.TRAKT)
+                    t.pullAndMerge()
+                }.onFailure { Log.w(TAG, "Auto sync Trakt failed", it) }
+            }
+        }
+        simkl?.takeIf { it.isConnected() }?.let { s ->
+            val err = s.getLastErrorCode()
+            if (err !in listOf(401, 403, 420)) {
+                runCatching {
+                    flushQueueInternal(TrackerId.SIMKL)
+                    s.pullAndMerge()
+                }.onFailure { Log.w(TAG, "Auto sync SIMKL failed", it) }
+            }
+        }
+    }
+
+    private fun intervalMsFor(freq: String): Long = when (freq) {
+        "15m" -> 15L * 60L * 1000L
+        "6h" -> 6L * 60L * 60L * 1000L
+        "daily" -> 24L * 60L * 60L * 1000L
+        else -> 60L * 60L * 1000L
+    }
+
+    private fun isNetworkSuitableForAutoSync(ctx: Context, wifiOnly: Boolean): Boolean {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        return !wifiOnly || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     private fun activeTrackers(): List<MediaTracker> {

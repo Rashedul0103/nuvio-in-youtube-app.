@@ -1350,6 +1350,33 @@ public final class LibraryStore {
     public synchronized boolean getSkipIntro() { return prefs.getBoolean("pref_skip_intro", true); }
     public synchronized void setSkipIntro(boolean v) { prefs.edit().putBoolean("pref_skip_intro", v).apply(); }
 
+    public synchronized boolean getTrackingAutoSync() {
+        return prefs.getBoolean("pref_tracking_auto_sync", true);
+    }
+    public synchronized void setTrackingAutoSync(boolean v) {
+        prefs.edit().putBoolean("pref_tracking_auto_sync", v).apply();
+    }
+    public synchronized String getTrackingAutoSyncFreq() {
+        String v = prefs.getString("pref_tracking_auto_sync_freq", "1h");
+        return ("15m".equals(v) || "1h".equals(v) || "6h".equals(v) || "daily".equals(v)) ? v : "1h";
+    }
+    public synchronized void setTrackingAutoSyncFreq(String v) {
+        String clean = ("15m".equals(v) || "1h".equals(v) || "6h".equals(v) || "daily".equals(v)) ? v : "1h";
+        prefs.edit().putString("pref_tracking_auto_sync_freq", clean).apply();
+    }
+    public synchronized boolean getTrackingAutoSyncWifiOnly() {
+        return prefs.getBoolean("pref_tracking_auto_sync_wifi_only", true);
+    }
+    public synchronized void setTrackingAutoSyncWifiOnly(boolean v) {
+        prefs.edit().putBoolean("pref_tracking_auto_sync_wifi_only", v).apply();
+    }
+    public synchronized long getTrackingAutoSyncLastRunMs() {
+        return prefs.getLong("pref_tracking_auto_sync_last_run_ms", 0L);
+    }
+    public synchronized void setTrackingAutoSyncLastRunMs(long ms) {
+        prefs.edit().putLong("pref_tracking_auto_sync_last_run_ms", Math.max(0L, ms)).apply();
+    }
+
     public synchronized boolean isImportHintOff() { return prefs.getBoolean("pref_import_hint_off", false); }
     public synchronized void turnImportHintOff() { prefs.edit().putBoolean("pref_import_hint_off", true).apply(); }
 
@@ -1369,6 +1396,8 @@ public final class LibraryStore {
             .remove("pref_double_tap_seek").remove("pref_autoplay_next")
             .remove("pref_remember_progress").remove("pref_auto_external_error")
             .remove("pref_wifi_only_downloads")
+            .remove("pref_tracking_auto_sync").remove("pref_tracking_auto_sync_freq")
+            .remove("pref_tracking_auto_sync_wifi_only").remove("pref_tracking_auto_sync_last_run_ms")
             .remove("pref_sub_size").remove("pref_sub_bg").remove("pref_sub_lang")
             .remove("pref_audio_lang").remove("pref_aspect")
             .remove("pref_sub_color").remove("pref_sub_bold").remove("pref_buffer")
@@ -1484,6 +1513,9 @@ public final class LibraryStore {
             settings.put("hiddenCatalogs",
                 new JSONArray(getHiddenCatalogsInternal()));
             settings.put("skipIntro", getSkipIntro());
+            settings.put("trackingAutoSync", getTrackingAutoSync());
+            settings.put("trackingAutoSyncFreq", getTrackingAutoSyncFreq());
+            settings.put("trackingAutoSyncWifiOnly", getTrackingAutoSyncWifiOnly());
             settings.put("homeOrder", new JSONArray(getHomeOrder()));
             settings.put("removedRows",
                 new JSONArray(prefs.getStringSet("pref_removed_rows", new HashSet<>())));
@@ -1693,6 +1725,15 @@ public final class LibraryStore {
                 setInstantPlayTimeoutSec(settings.optInt("instantPlayTimeoutSec", 50));
                 setInstantPlayPreferredWaitSec(settings.optInt("instantPlayPreferredWaitSec", 12));
                 setSkipIntro(settings.optBoolean("skipIntro", true));
+                if (settings.has("trackingAutoSync")) {
+                    setTrackingAutoSync(settings.optBoolean("trackingAutoSync", true));
+                }
+                if (settings.has("trackingAutoSyncFreq")) {
+                    setTrackingAutoSyncFreq(settings.optString("trackingAutoSyncFreq", "1h"));
+                }
+                if (settings.has("trackingAutoSyncWifiOnly")) {
+                    setTrackingAutoSyncWifiOnly(settings.optBoolean("trackingAutoSyncWifiOnly", true));
+                }
                 JSONArray order = settings.optJSONArray("homeOrder");
                 if (order != null) prefs.edit().putString("pref_home_order", order.toString()).apply();
                 JSONArray removed = settings.optJSONArray("removedRows");

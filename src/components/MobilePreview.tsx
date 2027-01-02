@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowUpCircle,
   Bookmark,
@@ -90,6 +91,7 @@ import type {
   StremioMetaPreview,
   StremioSubtitleTrack,
   StremioVideoEpisode,
+  TrackingAutoSyncFreq,
   WatchProgressEntry,
 } from '../types/stremio';
 import {
@@ -627,6 +629,11 @@ export function MobilePreview({
   const [previewDriveAutoBackup, setPreviewDriveAutoBackup] = useState(true);
   const [previewTraktConnected, setPreviewTraktConnected] = useState(false);
   const [previewSimklConnected, setPreviewSimklConnected] = useState(false);
+  const [previewTraktSynced, setPreviewTraktSynced] = useState('Not synced');
+  const [previewSimklSynced, setPreviewSimklSynced] = useState('Not synced');
+  const [previewSyncingService, setPreviewSyncingService] = useState<null | 'trakt' | 'simkl'>(null);
+  const [previewSimklError, setPreviewSimklError] = useState(false);
+  const trackingSyncTimerRef = useRef<number | null>(null);
   const [previewAutoCheckUpdates, setPreviewAutoCheckUpdates] = useState(true);
   const [previewUpdateStatus, setPreviewUpdateStatus] = useState('');
   const [previewUpdateChecking, setPreviewUpdateChecking] = useState(false);
@@ -687,7 +694,14 @@ export function MobilePreview({
   const [copiedAddonUrl, setCopiedAddonUrl] = useState<string | null>(null);
   const [addonTestStatus, setAddonTestStatus] = useState<Record<string, { state: 'testing' | 'ok' | 'err'; message: string }>>({});
   const [confirmAction, setConfirmAction] = useState<
-    null | 'clear-cache' | 'clear-cw' | 'clear-watched' | 'reset-settings' | 'delete-row'
+    | null
+    | 'clear-cache'
+    | 'clear-cw'
+    | 'clear-watched'
+    | 'reset-settings'
+    | 'delete-row'
+    | 'disconnect-trakt'
+    | 'disconnect-simkl'
   >(null);
   const [pendingDeleteRow, setPendingDeleteRow] = useState<{ key: string; title: string; isCollection?: boolean; collectionId?: string } | null>(null);
 
@@ -978,6 +992,14 @@ export function MobilePreview({
       return () => window.clearTimeout(id);
     }
   }, [ptrRefreshing, anyCatalogLoading, selectedPreview]);
+
+  useEffect(() => {
+    return () => {
+      if (trackingSyncTimerRef.current) {
+        window.clearTimeout(trackingSyncTimerRef.current);
+      }
+    };
+  }, []);
 
   const triggerPullRefresh = () => {
     if (!ptrEnabled || ptrRefreshing) return;
@@ -6555,52 +6577,571 @@ export function MobilePreview({
                   )}
 
                   {/* SUB-PAGE: TRACKING (Trakt & SIMKL) */}
-                  {settingsPage === 'tracking' && (
-                    <>
-                      <SettingsSectionHeader title="Media tracking" />
-                      {[
-                        {
-                          name: 'Trakt',
-                          desc: 'Movies & TV standard · real-time scrobbling, history, watchlist & 1–10 ratings.',
-                          connected: previewTraktConnected,
-                          toggle: () => setPreviewTraktConnected((v) => !v),
-                        },
-                        {
-                          name: 'SIMKL',
-                          desc: 'Movies, TV & Anime · cross-IDs (IMDb, TMDB, MAL, AniList), scrobbling & ratings.',
-                          connected: previewSimklConnected,
-                          toggle: () => setPreviewSimklConnected((v) => !v),
-                        },
-                      ].map((tracker) => (
-                        <SettingsCard key={tracker.name} className="p-3.5 space-y-2 mb-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-[14px] font-bold">{tracker.name}</p>
+                  {settingsPage === 'tracking' && (() => {
+                    const autoSyncEnabled = layoutPrefs.trackingAutoSync !== false;
+                    const autoSyncFreq: TrackingAutoSyncFreq = layoutPrefs.trackingAutoSyncFreq ?? '1h';
+                    const autoSyncWifiOnly = Boolean(layoutPrefs.trackingAutoSyncWifiOnly);
+                    const freqOptions: ReadonlyArray<{
+                      id: TrackingAutoSyncFreq;
+                      short: string;
+                      long: string;
+                    }> = [
+                      { id: '15m', short: '15m', long: 'Every 15 min' },
+                      { id: '1h', short: '1h', long: 'Every 1 hour' },
+                      { id: '6h', short: '6h', long: 'Every 6 hours' },
+                      { id: 'daily', short: 'Daily', long: 'Once daily' },
+                    ];
+                    const activeFreqLabel =
+                      freqOptions.find((f) => f.id === autoSyncFreq)?.long ?? 'Every 1 hour';
+                    const connectedCount =
+                      (previewTraktConnected ? 1 : 0) + (previewSimklConnected ? 1 : 0);
+                    const issueCount = previewSimklConnected && previewSimklError ? 1 : 0;
+
+                    const syncPreviewService = (id: 'trakt' | 'simkl') => {
+                      const isConnected =
+                        id === 'trakt' ? previewTraktConnected : previewSimklConnected;
+                      if (!isConnected || previewSyncingService !== null) return;
+                      if (trackingSyncTimerRef.current) {
+                        window.clearTimeout(trackingSyncTimerRef.current);
+                      }
+                      setPreviewSyncingService(id);
+                      trackingSyncTimerRef.current = window.setTimeout(() => {
+                        if (id === 'trakt') {
+                          setPreviewTraktSynced('Synced just now');
+                        } else {
+                          setPreviewSimklSynced('Synced just now');
+                          setPreviewSimklError(false);
+                        }
+                        setPreviewSyncingService(null);
+                        showNotice(`${id === 'trakt' ? 'Trakt' : 'SIMKL'} synced successfully`);
+                      }, 850);
+                    };
+
+                    const connectPreviewService = (id: 'trakt' | 'simkl') => {
+                      if (id === 'trakt') {
+                        setPreviewTraktConnected(true);
+                        setPreviewTraktSynced('Synced just now');
+                        showNotice('Trakt connected');
+                      } else {
+                        setPreviewSimklConnected(true);
+                        setPreviewSimklSynced('Synced just now');
+                        setPreviewSimklError(false);
+                        showNotice('SIMKL connected');
+                      }
+                    };
+
+                    const services = [
+                      {
+                        id: 'trakt' as const,
+                        name: 'Trakt',
+                        mark: 'T',
+                        connected: previewTraktConnected,
+                        handle: previewTraktConnected
+                          ? '@tubestream_user'
+                          : 'Sign in to enable sync',
+                        synced: previewTraktConnected ? previewTraktSynced : 'Not synced',
+                        hasError: false,
+                        desc: 'Movies & TV standard · real-time scrobbling, history, watchlist & 1–10 ratings.',
+                        note: 'Free accounts have stricter list/app caps (HTTP 420) and 7-day tokens.',
+                        toggles: [
+                          {
+                            key: 'traktScrobbling' as const,
+                            title: 'Scrobbling',
+                            sub: 'Auto-send start, pause & stop progress',
+                            checked: layoutPrefs.traktScrobbling !== false,
+                          },
+                          {
+                            key: 'traktSyncHistory' as const,
+                            title: 'Two-way history & watchlist',
+                            sub: 'Sync watched items and saved list',
+                            checked: layoutPrefs.traktSyncHistory !== false,
+                          },
+                          {
+                            key: 'traktSyncRatings' as const,
+                            title: 'Sync 1–10 ratings',
+                            sub: 'Share ratings both ways',
+                            checked: layoutPrefs.traktSyncRatings !== false,
+                          },
+                        ],
+                      },
+                      {
+                        id: 'simkl' as const,
+                        name: 'SIMKL',
+                        mark: 'S',
+                        connected: previewSimklConnected,
+                        handle: previewSimklConnected ? 'Connected' : 'Sign in to enable sync',
+                        synced: previewSimklConnected ? previewSimklSynced : 'Not synced',
+                        hasError: previewSimklConnected && previewSimklError,
+                        desc: 'Movies, TV & Anime · cross-IDs (IMDb, TMDB, MAL, AniList), 500 API req/day free tier, scrobbling & ratings.',
+                        note: null,
+                        toggles: [
+                          {
+                            key: 'simklScrobbling' as const,
+                            title: 'Scrobbling',
+                            sub: 'Auto-send start, pause & stop progress',
+                            checked: layoutPrefs.simklScrobbling !== false,
+                          },
+                          {
+                            key: 'simklSyncHistory' as const,
+                            title: 'Two-way history & watchlist',
+                            sub: 'Sync watched items and saved list',
+                            checked: layoutPrefs.simklSyncHistory !== false,
+                          },
+                          {
+                            key: 'simklSyncRatings' as const,
+                            title: 'Sync 1–10 ratings',
+                            sub: 'Share ratings both ways',
+                            checked: layoutPrefs.simklSyncRatings !== false,
+                          },
+                        ],
+                      },
+                    ];
+
+                    return (
+                      <div className="space-y-3.5 pt-1 pb-2">
+                        {/* Summary Header Row */}
+                        <div className="flex items-center justify-between gap-2 px-0.5">
+                          <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                            Media tracking
+                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
                             <span
-                              className={`text-[11px] font-semibold ${
-                                tracker.connected ? 'text-emerald-500' : 'text-[var(--yt-muted)]'
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold border whitespace-nowrap ${
+                                connectedCount > 0
+                                  ? isDarkPreview
+                                    ? 'bg-[#34D399]/14 text-[#6EE7B7] border-[#34D399]/30'
+                                    : 'bg-emerald-500/12 text-emerald-700 border-emerald-600/25'
+                                  : 'bg-[var(--yt-surface-2)] text-[var(--yt-muted)] border-[var(--yt-border)]'
                               }`}
                             >
-                              {tracker.connected ? 'Connected' : 'Not connected'}
+                              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                              {connectedCount} connected
                             </span>
+                            {issueCount > 0 && (
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold border whitespace-nowrap ${
+                                  isDarkPreview
+                                    ? 'bg-[#F87171]/14 text-[#FCA5A5] border-[#F87171]/30'
+                                    : 'bg-red-500/12 text-red-700 border-red-600/25'
+                                }`}
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                                {issueCount} issue
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[11.5px] text-[var(--yt-muted)] leading-relaxed">
-                            {tracker.desc}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={tracker.toggle}
-                            className={`m3-pill w-full h-9 rounded-[10px] text-[12px] font-semibold ${
-                              tracker.connected
-                                ? 'border border-[var(--yt-border)] text-[var(--yt-text)]'
-                                : 'bg-[var(--yt-accent)] text-white'
+                        </div>
+
+                        {/* Auto Sync Card */}
+                        <section
+                          aria-label="Auto sync settings"
+                          className="rounded-[22px] border border-[var(--yt-border)] p-3.5 shadow-[0_14px_30px_-18px_rgba(0,0,0,0.4)]"
+                          style={{
+                            background: isDarkPreview
+                              ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface) 92%, white 8%) 0%, var(--yt-surface) 100%)'
+                              : 'var(--yt-surface)',
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div
+                                className="h-9 w-9 rounded-[12px] border grid place-items-center shrink-0"
+                                style={{
+                                  backgroundColor:
+                                    'color-mix(in srgb, var(--yt-accent) 18%, transparent)',
+                                  borderColor:
+                                    'color-mix(in srgb, var(--yt-accent) 34%, transparent)',
+                                  color: isDarkPreview
+                                    ? 'color-mix(in srgb, var(--yt-accent) 45%, white)'
+                                    : 'var(--yt-accent)',
+                                }}
+                              >
+                                <RefreshCw className="h-4 w-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-bold tracking-[-0.01em] leading-tight">
+                                  Auto sync
+                                </div>
+                                <div className="text-[11px] text-[var(--yt-muted)] mt-0.5 tabular-nums truncate">
+                                  {autoSyncEnabled
+                                    ? `${activeFreqLabel} · ${autoSyncWifiOnly ? 'Wi-Fi only' : 'Any network'}`
+                                    : 'Off · Manual sync only'}
+                                </div>
+                              </div>
+                            </div>
+                            <SettingsToggleSwitch
+                              checked={autoSyncEnabled}
+                              label="Auto sync"
+                              onChange={(next) => {
+                                setLayoutPrefs((p) => ({ ...p, trackingAutoSync: next }));
+                                showNotice(
+                                  next
+                                    ? `Auto sync on (${activeFreqLabel})`
+                                    : 'Auto sync turned off'
+                                );
+                              }}
+                            />
+                          </div>
+
+                          <div
+                            className={`mt-3 pt-3 border-t border-[var(--yt-border)] space-y-2.5 transition-opacity ${
+                              autoSyncEnabled ? '' : 'opacity-45 pointer-events-none'
                             }`}
                           >
-                            {tracker.connected ? `Disconnect ${tracker.name}` : `Connect ${tracker.name}`}
-                          </button>
-                        </SettingsCard>
-                      ))}
-                    </>
-                  )}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11.5px] font-semibold text-[var(--yt-muted)]">
+                                Frequency
+                              </span>
+                              <div
+                                role="group"
+                                aria-label="Auto sync frequency"
+                                className="inline-flex items-center gap-0.5 rounded-full border border-[var(--yt-border)] p-[3px]"
+                                style={{
+                                  background: isDarkPreview
+                                    ? 'rgba(0, 0, 0, 0.24)'
+                                    : 'var(--yt-surface-2)',
+                                }}
+                              >
+                                {freqOptions.map((opt) => {
+                                  const active = autoSyncFreq === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setLayoutPrefs((p) => ({
+                                          ...p,
+                                          trackingAutoSyncFreq: opt.id,
+                                        }));
+                                        showNotice(`Auto sync set to ${opt.long}`);
+                                      }}
+                                      className={`min-h-[28px] px-2.5 rounded-full text-[11px] font-bold tabular-nums whitespace-nowrap transition-all ${
+                                        active
+                                          ? 'text-white shadow-sm'
+                                          : 'text-[var(--yt-muted)] hover:text-[var(--yt-text)]'
+                                      }`}
+                                      style={
+                                        active
+                                          ? {
+                                              background:
+                                                'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                            }
+                                          : undefined
+                                      }
+                                    >
+                                      {opt.short}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div
+                              className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[13px] border border-[var(--yt-border)]"
+                              style={{
+                                background: isDarkPreview
+                                  ? 'rgba(0, 0, 0, 0.18)'
+                                  : 'var(--yt-surface-2)',
+                              }}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold leading-tight">
+                                  Wi-Fi only
+                                </div>
+                                <div className="text-[10.5px] text-[var(--yt-muted)] mt-0.5">
+                                  Pause background sync on mobile data
+                                </div>
+                              </div>
+                              <SettingsToggleSwitch
+                                checked={autoSyncWifiOnly}
+                                label="Auto sync on Wi-Fi only"
+                                onChange={(next) => {
+                                  setLayoutPrefs((p) => ({
+                                    ...p,
+                                    trackingAutoSyncWifiOnly: next,
+                                  }));
+                                  showNotice(
+                                    next
+                                      ? 'Auto sync restricted to Wi-Fi'
+                                      : 'Auto sync allowed on any network'
+                                  );
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </section>
+
+                        {/* Trakt & SIMKL Service Cards */}
+                        {services.map((svc) => {
+                          const isTrakt = svc.id === 'trakt';
+                          const isSyncing = previewSyncingService === svc.id;
+                          return (
+                            <section
+                              key={svc.id}
+                              aria-label={`${svc.name} tracking`}
+                              className={`relative overflow-hidden rounded-[22px] border p-3.5 shadow-[0_14px_30px_-18px_rgba(0,0,0,0.4)] transition-colors ${
+                                svc.hasError
+                                  ? 'border-[#F87171]/40'
+                                  : 'border-[var(--yt-border)]'
+                              }`}
+                              style={{
+                                background: isDarkPreview
+                                  ? 'linear-gradient(180deg, color-mix(in srgb, var(--yt-surface) 92%, white 8%) 0%, var(--yt-surface) 100%)'
+                                  : 'var(--yt-surface)',
+                              }}
+                            >
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0"
+                                style={{
+                                  background: isTrakt
+                                    ? 'radial-gradient(ellipse 75% 42% at 92% 0%, rgba(237, 28, 36, 0.14), transparent 68%)'
+                                    : 'radial-gradient(ellipse 75% 42% at 92% 0%, rgba(34, 211, 238, 0.13), transparent 68%)',
+                                }}
+                              />
+
+                              {/* Card Header */}
+                              <div className="relative flex items-start justify-between gap-2.5 mb-2.5">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div
+                                    aria-hidden="true"
+                                    className={`h-10 w-10 rounded-[13px] border flex items-center justify-center font-extrabold text-[15px] tracking-[-0.04em] shrink-0 ${
+                                      isTrakt
+                                        ? isDarkPreview
+                                          ? 'border-[#ED1C24]/40 text-[#FF6B72]'
+                                          : 'border-red-600/30 text-red-600'
+                                        : isDarkPreview
+                                        ? 'border-[#22D3EE]/35 text-[#67E8F9]'
+                                        : 'border-cyan-600/30 text-cyan-700'
+                                    }`}
+                                    style={{
+                                      background: isTrakt
+                                        ? 'linear-gradient(145deg, rgba(237, 28, 36, 0.22), rgba(237, 28, 36, 0.08))'
+                                        : 'linear-gradient(145deg, rgba(34, 211, 238, 0.20), rgba(34, 211, 238, 0.07))',
+                                    }}
+                                  >
+                                    {svc.mark}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <h3 className="text-[15.5px] font-bold tracking-[-0.02em] leading-tight">
+                                      {svc.name}
+                                    </h3>
+                                    <div
+                                      className={`text-[11px] font-semibold mt-0.5 truncate ${
+                                        svc.connected
+                                          ? isDarkPreview
+                                            ? 'text-[#C4B5FD]'
+                                            : 'text-[var(--yt-accent)]'
+                                          : 'text-[var(--yt-muted)]'
+                                      }`}
+                                    >
+                                      {svc.handle}
+                                    </div>
+                                    <div className="text-[10.5px] text-[var(--yt-muted)] tabular-nums mt-0.5">
+                                      {svc.synced}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold border shrink-0 whitespace-nowrap ${
+                                    !svc.connected
+                                      ? 'bg-[var(--yt-surface-2)] text-[var(--yt-muted)] border-[var(--yt-border)]'
+                                      : svc.hasError
+                                      ? isDarkPreview
+                                        ? 'bg-[#F87171]/14 text-[#FCA5A5] border-[#F87171]/30'
+                                        : 'bg-red-500/12 text-red-700 border-red-600/25'
+                                      : isDarkPreview
+                                      ? 'bg-[#34D399]/14 text-[#6EE7B7] border-[#34D399]/30'
+                                      : 'bg-emerald-500/12 text-emerald-700 border-emerald-600/25'
+                                  }`}
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                                  {!svc.connected
+                                    ? 'Not connected'
+                                    : svc.hasError
+                                    ? 'HTTP 403'
+                                    : 'Connected'}
+                                </span>
+                              </div>
+
+                              {/* Description */}
+                              <p className="relative text-[11.5px] leading-relaxed text-[var(--yt-muted)] mb-2.5">
+                                {svc.desc}
+                              </p>
+
+                              {/* Subtle Amber Cap Note (Trakt) */}
+                              {svc.note && (
+                                <div
+                                  className={`relative flex items-start gap-2 px-2.5 py-2 rounded-[12px] text-[10.8px] leading-snug mb-3 border ${
+                                    isDarkPreview
+                                      ? 'bg-[#FBBF24]/12 border-[#FBBF24]/25 text-[#FDE68A]'
+                                      : 'bg-amber-500/10 border-amber-600/25 text-amber-900'
+                                  }`}
+                                >
+                                  <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                  <span>{svc.note}</span>
+                                </div>
+                              )}
+
+                              {/* Inline Error Banner (SIMKL HTTP 403) */}
+                              {svc.hasError && (
+                                <div
+                                  role="alert"
+                                  className={`relative flex items-center justify-between gap-2 px-2.5 py-2 rounded-[12px] text-[11px] mb-3 border ${
+                                    isDarkPreview
+                                      ? 'bg-[#F87171]/14 border-[#F87171]/35 text-[#FECACA]'
+                                      : 'bg-red-500/10 border-red-600/30 text-red-800'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-1.5 font-semibold min-w-0">
+                                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="truncate">SIMKL returned HTTP 403.</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => syncPreviewService('simkl')}
+                                    className="px-2.5 py-1 rounded-full text-[10.5px] font-bold border border-current/35 bg-current/10 shrink-0 whitespace-nowrap"
+                                  >
+                                    Retry
+                                  </button>
+                                </div>
+                              )}
+
+                              {/* Grouped Toggles (when connected) */}
+                              {svc.connected && (
+                                <div
+                                  className="relative rounded-[16px] border border-[var(--yt-border)] px-3 py-0.5 mb-3"
+                                  style={{
+                                    background: isDarkPreview
+                                      ? 'rgba(0, 0, 0, 0.18)'
+                                      : 'var(--yt-surface-2)',
+                                  }}
+                                >
+                                  {svc.toggles.map((tog, idx) => (
+                                    <div key={tog.key}>
+                                      {idx > 0 && <div className="h-px bg-[var(--yt-border)]" />}
+                                      <div
+                                        onClick={() => {
+                                          const next = !tog.checked;
+                                          setLayoutPrefs((p) => ({ ...p, [tog.key]: next }));
+                                          showNotice(
+                                            `${svc.name} ${tog.title}: ${next ? 'On' : 'Off'}`
+                                          );
+                                        }}
+                                        className="flex items-center justify-between gap-2.5 py-2.5 cursor-pointer active:opacity-80"
+                                      >
+                                        <div className="min-w-0">
+                                          <div className="text-[12.5px] font-semibold tracking-[-0.01em] leading-tight">
+                                            {tog.title}
+                                          </div>
+                                          <div className="text-[10.5px] text-[var(--yt-muted)] mt-0.5">
+                                            {tog.sub}
+                                          </div>
+                                        </div>
+                                        <div onClick={(e) => e.stopPropagation()}>
+                                          <SettingsToggleSwitch
+                                            checked={tog.checked}
+                                            label={`${svc.name} ${tog.title}`}
+                                            onChange={(next) => {
+                                              setLayoutPrefs((p) => ({ ...p, [tog.key]: next }));
+                                              showNotice(
+                                                `${svc.name} ${tog.title}: ${next ? 'On' : 'Off'}`
+                                              );
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Card Action Buttons */}
+                              {svc.connected ? (
+                                <div className="relative grid grid-cols-2 gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={previewSyncingService !== null}
+                                    onClick={() => syncPreviewService(svc.id)}
+                                    className="min-h-[44px] h-11 rounded-full text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-65 whitespace-nowrap"
+                                    style={{
+                                      background:
+                                        'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                      boxShadow:
+                                        '0 10px 22px -10px color-mix(in srgb, var(--yt-accent) 70%, transparent)',
+                                    }}
+                                  >
+                                    <RefreshCw
+                                      className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                                    />
+                                    <span>{isSyncing ? 'Syncing…' : 'Sync now'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmAction(
+                                        isTrakt ? 'disconnect-trakt' : 'disconnect-simkl'
+                                      )
+                                    }
+                                    className="min-h-[44px] h-11 rounded-full border border-[var(--yt-border)] bg-white/[0.055] hover:bg-white/[0.11] text-[12.5px] font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap"
+                                  >
+                                    Disconnect
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => connectPreviewService(svc.id)}
+                                  className="relative w-full min-h-[44px] h-11 rounded-full text-white text-[13px] font-bold inline-flex items-center justify-center transition-all active:scale-[0.98] whitespace-nowrap"
+                                  style={{
+                                    background:
+                                      'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                    boxShadow:
+                                      '0 10px 22px -10px color-mix(in srgb, var(--yt-accent) 70%, transparent)',
+                                  }}
+                                >
+                                  Connect {svc.name}
+                                </button>
+                              )}
+                            </section>
+                          );
+                        })}
+
+                        {/* Trust & Privacy Footer Card */}
+                        <section
+                          aria-label="Sign-in and privacy"
+                          className="flex items-start gap-2.5 rounded-[18px] border border-[var(--yt-border)] p-3.5"
+                          style={{
+                            background: isDarkPreview
+                              ? 'rgba(0, 0, 0, 0.16)'
+                              : 'var(--yt-surface-2)',
+                          }}
+                        >
+                          <div
+                            aria-hidden="true"
+                            className={`h-8.5 w-8.5 rounded-[11px] border grid place-items-center shrink-0 ${
+                              isDarkPreview
+                                ? 'bg-[#34D399]/14 border-[#34D399]/30 text-[#34D399]'
+                                : 'bg-emerald-500/12 border-emerald-600/25 text-emerald-700'
+                            }`}
+                          >
+                            <Lock className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-bold leading-tight mb-1">
+                              Encrypted on-device sign-in
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-[var(--yt-muted)]">
+                              Tap Connect to sign in directly in your browser and return
+                              automatically—no codes to type. Tokens stay encrypted on this device
+                              and are never uploaded to Google Drive.
+                            </p>
+                          </div>
+                        </section>
+                      </div>
+                    );
+                  })()}
 
                   {/* SUB-PAGE: ABOUT & UPDATES */}
                   {settingsPage === 'updates' && (() => {
@@ -8113,6 +8654,24 @@ export function MobilePreview({
                 badgeClass: 'border-[#38BDF8]/30 bg-[#38BDF8]/15 text-[#38BDF8]',
                 icon: <History className="h-4.5 w-4.5" />,
               }
+            : confirmAction === 'disconnect-trakt'
+            ? {
+                title: 'Disconnect Trakt?',
+                body: 'Removes saved Trakt sign-in tokens from this device. Your local library and watch history stay intact.',
+                confirmLabel: 'Disconnect',
+                danger: true,
+                badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
+                icon: <RefreshCw className="h-4.5 w-4.5" />,
+              }
+            : confirmAction === 'disconnect-simkl'
+            ? {
+                title: 'Disconnect SIMKL?',
+                body: 'Removes saved SIMKL sign-in tokens from this device. Your local library and watch history stay intact.',
+                confirmLabel: 'Disconnect',
+                danger: true,
+                badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
+                icon: <RefreshCw className="h-4.5 w-4.5" />,
+              }
             : {
                 title: 'Reset settings to defaults?',
                 body: 'Restores theme, layout, and playback settings to default values. Your addons and saved library remain intact.',
@@ -8175,6 +8734,15 @@ export function MobilePreview({
                     } else if (confirmAction === 'clear-watched') {
                       onWatchedChange({});
                       showNotice('Watched history cleared');
+                    } else if (confirmAction === 'disconnect-trakt') {
+                      setPreviewTraktConnected(false);
+                      setPreviewTraktSynced('Not synced');
+                      showNotice('Trakt disconnected');
+                    } else if (confirmAction === 'disconnect-simkl') {
+                      setPreviewSimklConnected(false);
+                      setPreviewSimklSynced('Not synced');
+                      setPreviewSimklError(false);
+                      showNotice('SIMKL disconnected');
                     } else {
                       setLayoutPrefs(DEFAULT_NUVIO_LAYOUT);
                       setHomeRowOrder([]);

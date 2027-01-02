@@ -186,6 +186,7 @@ export type NavOpacityMode = 'subtle' | 'balanced' | 'solid';
 export type NavLabelMode = 'show' | 'active' | 'hide';
 export type AppFontStyle = 'embedded' | 'geometric' | 'system';
 export type AppFontScope = 'app' | 'titles';
+export type TrackingAutoSyncFreq = '15m' | '1h' | '6h' | 'daily';
 export type HeroStylePreset =
   | 'centered-peek'
   | 'portrait-fade'
@@ -249,6 +250,15 @@ export interface NuvioLayoutPrefs {
   navHideTelegram?: boolean;
   navHideLibrary?: boolean;
   navHideSearch?: boolean;
+  trackingAutoSync?: boolean;
+  trackingAutoSyncFreq?: TrackingAutoSyncFreq;
+  trackingAutoSyncWifiOnly?: boolean;
+  traktScrobbling?: boolean;
+  traktSyncHistory?: boolean;
+  traktSyncRatings?: boolean;
+  simklScrobbling?: boolean;
+  simklSyncHistory?: boolean;
+  simklSyncRatings?: boolean;
 }
 
 export interface PatchConfig {

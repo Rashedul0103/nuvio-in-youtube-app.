@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tracking</title>
+<style>
+  :root {
+    --font-sans: "Google Sans", "Plus Jakarta Sans", "Segoe UI Variable Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+    /* Matches the user's custom theme (#39394A background + #7C4DEE accent) */
+    --studio-bg: #1e1e28;
+    --background: #2f2f3d;
+    --background-deep: #262632;
+    --foreground: #f4f4f8;
+    --card: #3b3b4c;
+    --card-elevated: #454559;
+    --primary: #7c4dee;
+    --primary-bright: #956ef5;
+    --primary-foreground: #ffffff;
+    --primary-rgb: 124, 77, 238;
+    --muted: #323241;
+    --muted-foreground: #b2b3c7;
+    --secondary: #48485e;
+    --success: #34d399;
+    --success-soft: rgba(52, 211, 153, 0.14);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.13);
+    --danger: #f87171;
+    --danger-strong: #ef4444;
+    --danger-soft: rgba(248, 113, 113, 0.14);
+    --trakt: #ed1c24;
+    --simkl: #22d3ee;
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--studio-bg);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 65% 45% at 20% 0%, rgba(124, 77, 238, 0.18), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 88% 100%, rgba(56, 48, 92, 0.22), transparent 65%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  button { font-family: inherit; }
+
+  .phone-shell {
+    width: 100%;
+    max-width: 400px;
+    border-radius: 44px;
+    padding: 10px;
+    background: linear-gradient(155deg, #434354 0%, #23232e 55%, #323242 100%);
+    box-shadow:
+      0 30px 70px -20px rgba(0, 0, 0, 0.78),
+      0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  }
+
+  .phone-frame {
+    position: relative;
+    width: 100%;
+    height: 820px;
+    border-radius: 35px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 90% 38% at 50% 0%, rgba(124, 77, 238, 0.2), transparent 68%),
+      linear-gradient(180deg, var(--background) 0%, var(--background-deep) 100%);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-camera {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 10px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #121218;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    z-index: 10;
+  }
+
+  .android-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 22px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    opacity: 0.92;
+    flex-shrink: 0;
+  }
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Top Bar */
+  .app-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px 12px;
+    flex-shrink: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--foreground);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.1); }
+  .icon-btn:active { transform: scale(0.94); }
+  .app-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  /* Scroll Area */
+  .screen-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 14px 30px;
+    scrollbar-width: none;
+  }
+  .screen-scroll::-webkit-scrollbar { display: none; }
+
+  /* Summary Row */
+  .summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 2px 12px;
+  }
+  .section-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .summary-pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .pill-ok {
+    background: var(--success-soft);
+    color: #6ee7b7;
+    border: 1px solid rgba(52, 211, 153, 0.28);
+  }
+  .pill-err {
+    background: var(--danger-soft);
+    color: #fca5a5;
+    border: 1px solid rgba(248, 113, 113, 0.3);
+  }
+  .pill-muted {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--muted-foreground);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+
+  /* Auto Sync Card */
+  .autosync-card {
+    background: linear-gradient(180deg, rgba(69, 69, 89, 0.8) 0%, rgba(55, 55, 72, 0.9) 100%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 14px 15px;
+    margin-bottom: 13px;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.08) inset,
+      0 14px 32px -18px rgba(0, 0, 0, 0.55);
+  }
+  .autosync-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .autosync-left {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+  }
+  .autosync-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    background: rgba(124, 77, 238, 0.18);
+    color: #c8b3ff;
+    border: 1px solid rgba(124, 77, 238, 0.34);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .autosync-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .autosync-sub {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+  }
+  .autosync-options {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    transition: opacity 0.2s ease;
+  }
+  .autosync-options.is-disabled {
+    opacity: 0.42;
+    pointer-events: none;
+  }
+  .freq-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .freq-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+  .freq-pills {
+    display: inline-flex;
+    background: rgba(24, 24, 34, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .freq-pill {
+    border: none;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+  .freq-pill.active {
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    color: #ffffff;
+    box-shadow: 0 4px 10px -4px rgba(124, 77, 238, 0.8);
+  }
+  .wifi-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 11px;
+    border-radius: 13px;
+    background: rgba(30, 30, 42, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .wifi-title {
+    font-size: 12.2px;
+    font-weight: 600;
+  }
+  .wifi-sub {
+    font-size: 10.5px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+  }
+  .switch-sm {
+    width: 40px;
+    height: 23px;
+  }
+  .switch-sm .slider::before {
+    width: 17px;
+    height: 17px;
+  }
+  .switch-sm input:checked + .slider::before {
+    transform: translateX(17px);
+  }
+
+  /* Service Card */
+  .service-card {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(180deg, rgba(69, 69, 89, 0.8) 0%, rgba(55, 55, 72, 0.9) 100%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 15px;
+    margin-bottom: 13px;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.08) inset,
+      0 14px 32px -18px rgba(0, 0, 0, 0.55);
+    transition: border-color 0.2s ease, opacity 0.2s ease;
+  }
+  .service-card.has-error {
+    border-color: rgba(248, 113, 113, 0.36);
+  }
+  .service-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .service-card.trakt-card::before {
+    background: radial-gradient(ellipse 75% 42% at 92% 0%, rgba(237, 28, 36, 0.16), transparent 68%);
+  }
+  .service-card.simkl-card::before {
+    background: radial-gradient(ellipse 75% 42% at 92% 0%, rgba(34, 211, 238, 0.14), transparent 68%);
+  }
+
+  .service-head {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .service-identity {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 16px;
+    letter-spacing: -0.04em;
+    flex-shrink: 0;
+  }
+  .mark-trakt {
+    background: linear-gradient(145deg, rgba(237, 28, 36, 0.24), rgba(237, 28, 36, 0.1));
+    color: #ff6b72;
+    border: 1px solid rgba(237, 28, 36, 0.38);
+  }
+  .mark-simkl {
+    background: linear-gradient(145deg, rgba(34, 211, 238, 0.22), rgba(34, 211, 238, 0.08));
+    color: #67e8f9;
+    border: 1px solid rgba(34, 211, 238, 0.35);
+  }
+  .service-name-wrap { min-width: 0; }
+  .service-name {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .service-handle {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #c4b5fd;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .service-synced {
+    font-size: 10.5px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .service-desc {
+    position: relative;
+    margin: 0 0 10px;
+    font-size: 11.8px;
+    line-height: 1.42;
+    color: var(--muted-foreground);
+  }
+
+  /* Subtle Note / Error Callouts */
+  .note-chip {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    line-height: 1.38;
+    margin-bottom: 12px;
+  }
+  .note-amber {
+    background: var(--amber-soft);
+    border: 1px solid rgba(251, 191, 36, 0.25);
+    color: #fde68a;
+  }
+  .note-error {
+    background: var(--danger-soft);
+    border: 1px solid rgba(248, 113, 113, 0.34);
+    color: #fecaca;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .note-error-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+  }
+  .inline-retry {
+    border: 1px solid rgba(248, 113, 113, 0.42);
+    background: rgba(248, 113, 113, 0.16);
+    color: #fee2e2;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .inline-retry:hover { background: rgba(248, 113, 113, 0.26); }
+
+  /* Grouped Toggle List inside Card */
+  .toggle-group {
+    position: relative;
+    background: rgba(30, 30, 42, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 16px;
+    padding: 2px 12px;
+    margin-bottom: 13px;
+  }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 0;
+  }
+  .toggle-row + .toggle-row {
+    border-top: 1px solid rgba(255, 255, 255, 0.065);
+  }
+  .toggle-title {
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .toggle-sub {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+  }
+
+  /* Material-style Switch */
+  .switch {
+    position: relative;
+    width: 44px;
+    height: 26px;
+    flex-shrink: 0;
+    display: inline-block;
+  }
+  .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    left: 2px;
+    top: 2px;
+    border-radius: 50%;
+    background: #e5e7eb;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+    transition: transform 0.22s var(--motion-ease), background 0.2s ease;
+  }
+  .switch input:checked + .slider {
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(18px);
+    background: #ffffff;
+  }
+
+  /* Action Buttons */
+  .service-actions {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+  .service-actions.single {
+    grid-template-columns: 1fr;
+  }
+  .btn-primary {
+    height: 43px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    box-shadow:
+      0 10px 22px -10px rgba(124, 77, 238, 0.72),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    transition: transform 0.14s ease, filter 0.16s ease, opacity 0.16s ease;
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary:disabled { opacity: 0.65; cursor: wait; }
+
+  .btn-secondary {
+    height: 43px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.055);
+    color: var(--foreground);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .btn-secondary:hover { background: rgba(255, 255, 255, 0.11); }
+  .btn-secondary:active { transform: scale(0.98); }
+
+  .spin {
+    animation: spin 0.85s linear infinite;
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* Security Footer Card */
+  .trust-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    background: rgba(42, 42, 56, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 18px;
+    padding: 13px 14px;
+    margin-top: 4px;
+  }
+  .trust-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    background: rgba(52, 211, 153, 0.14);
+    color: var(--success);
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .trust-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  .trust-text {
+    font-size: 11.2px;
+    line-height: 1.44;
+    color: var(--muted-foreground);
+  }
+
+  /* Hidden Utility */
+  .hidden { display: none !important; }
+
+  /* Confirmation Bottom Sheet */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(14, 14, 20, 0.64);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    display: flex;
+    align-items: flex-end;
+    padding: 14px;
+    z-index: 40;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+  .sheet-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .confirm-sheet {
+    width: 100%;
+    background: linear-gradient(180deg, #434357 0%, #303040 100%);
+    border: 1px solid var(--border-strong);
+    border-radius: 26px;
+    padding: 18px 16px 16px;
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
+    transform: translateY(22px);
+    transition: transform 0.26s var(--motion-ease);
+  }
+  .sheet-backdrop.open .confirm-sheet {
+    transform: translateY(0);
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    margin: 0 auto 14px;
+  }
+  .sheet-title {
+    margin: 0 0 8px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .sheet-body {
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.48;
+    color: var(--muted-foreground);
+  }
+  .sheet-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+  .btn-confirm-danger {
+    height: 44px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #f87171 0%, var(--danger-strong) 100%);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 10px 22px -10px rgba(239, 68, 68, 0.7);
+  }
+
+  /* Toast */
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    transform: translate(-50%, 10px);
+    background: rgba(24, 24, 34, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    padding: 9px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 50;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+    transition: opacity 0.2s ease, transform 0.22s var(--motion-ease);
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spin { animation: none; }
+    .confirm-sheet, .sheet-backdrop, .toast, .slider, .slider::before { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<!--
+  DEV NOTE — TRACKING SCREEN (TubeStream Android Redesign)
+  ========================================================
+  - Theme Tokens: Matches the user's custom theme (#39394A background + #7C4DEE accent).
+  - Scope: Standalone redesigned Tracking screen only (Media tracking).
+  - Key UX upgrades over Screenshot_2027_0102_093238.jpg:
+    1) Top health summary pills ("2 connected · 1 issue") for instant status scan.
+    2) Branded monogram badges + status pill on each service card.
+    3) SIMKL HTTP 403 elevated into an actionable inline error banner with "Retry".
+    4) Trakt free-tier cap / 7-day token caveat moved into a subtle amber info chip.
+    5) Clean Disconnect confirmation sheet that toggles card into Connected <-> Connect state
+       so developers can inspect both OAuth states directly.
+-->
+
+<div class="phone-shell">
+  <div class="phone-frame">
+    <div class="status-camera" aria-hidden="true"></div>
+
+    <!-- Android Status Bar -->
+    <div class="android-status">
+      <span>9:32</span>
+      <div class="status-icons">
+        <span>0.7 KB/s</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="3" height="6" rx="1"/><rect x="7" y="10" width="3" height="10" rx="1"/><rect x="12" y="6" width="3" height="14" rx="1"/><rect x="17" y="3" width="3" height="17" rx="1"/></svg>
+        <span>9%</span>
+      </div>
+    </div>
+
+    <!-- App Top Bar -->
+    <header class="app-topbar">
+      <div class="topbar-left">
+        <button class="icon-btn" type="button" aria-label="Back" onclick="showToast('Returning to Settings')">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        </button>
+        <h1 class="app-title">Tracking</h1>
+      </div>
+    </header>
+
+    <!-- Scrollable Content -->
+    <main class="screen-scroll">
+      <div class="summary-row">
+        <span class="section-label">Media tracking</span>
+        <div class="summary-pills" id="summaryPills"></div>
+      </div>
+
+
+      <!--
+        DEV NOTE — AUTO SYNC (NEW FEATURE, NOT IN ORIGINAL SCREENSHOT)
+        ==============================================================
+        - Controls background two-way history, watchlist & ratings sync across ALL
+          connected services (real-time playback scrobbling stays controlled per service).
+        - Persist under DataStore keys:
+          * tracking_auto_sync_enabled (Boolean, default: true)
+          * tracking_auto_sync_interval_minutes (Int: 15 | 60 | 360 | 1440, default: 60)
+          * tracking_auto_sync_wifi_only (Boolean, default: false)
+        - Schedule with WorkManager PeriodicWorkRequest (minimum interval = 15 min):
+          * Use NetworkType.UNMETERED when "Wi-Fi only" is ON, else NetworkType.CONNECTED.
+          * Use ExistingPeriodicWorkPolicy.UPDATE when the user changes interval or Wi-Fi.
+          * Cancel the periodic work immediately when Auto sync is toggled OFF.
+        - Skip services returning HTTP 403/420 with backoff so free-tier caps are respected.
+      -->
+      <section class="autosync-card" aria-label="Auto sync settings">
+        <div class="autosync-head">
+          <div class="autosync-left">
+            <div class="autosync-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            </div>
+            <div>
+              <div class="autosync-title">Auto sync</div>
+              <div class="autosync-sub" id="autoSyncSummary">Every 1 hour · Any network</div>
+            </div>
+          </div>
+          <label class="switch" aria-label="Auto sync">
+            <input type="checkbox" id="autoSyncToggle" checked onchange="toggleAutoSync(this.checked)" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="autosync-options" id="autoSyncOptions">
+          <div class="freq-row">
+            <span class="freq-label">Frequency</span>
+            <div class="freq-pills" role="group" aria-label="Auto sync frequency">
+              <button class="freq-pill" type="button" data-freq="15m" data-label="Every 15 min" onclick="setAutoSyncFreq('15m')">15m</button>
+              <button class="freq-pill active" type="button" data-freq="1h" data-label="Every 1 hour" onclick="setAutoSyncFreq('1h')">1h</button>
+              <button class="freq-pill" type="button" data-freq="6h" data-label="Every 6 hours" onclick="setAutoSyncFreq('6h')">6h</button>
+              <button class="freq-pill" type="button" data-freq="daily" data-label="Once daily" onclick="setAutoSyncFreq('daily')">Daily</button>
+            </div>
+          </div>
+          <div class="wifi-row">
+            <div>
+              <div class="wifi-title">Wi-Fi only</div>
+              <div class="wifi-sub">Pause background sync on mobile data</div>
+            </div>
+            <label class="switch switch-sm" aria-label="Auto sync on Wi-Fi only">
+              <input type="checkbox" id="autoSyncWifi" onchange="toggleAutoSyncWifi(this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!--
+        DEV NOTE — TRAKT SERVICE CARD
+        =============================
+        - Persist toggles independently under DataStore keys, e.g.:
+          * trakt_scrobbling_enabled (default: true)
+          * trakt_sync_history_watchlist (default: true)
+          * trakt_sync_ratings (default: true)
+        - Free-account cap note: Handle HTTP 420 (account limit exceeded) gracefully
+          with a clear banner and avoid aggressive retry loops.
+        - Trakt access tokens expire every 7 days — refresh silently using refresh_token
+          in WorkManager / OkHttp Authenticator before showing disconnected state.
+        - Disconnect should confirm first, revoke token (best-effort), and clear local
+          encrypted credentials while keeping local library & history intact.
+      -->
+      <section class="service-card trakt-card" id="card-trakt" aria-label="Trakt tracking">
+        <div class="service-head">
+          <div class="service-identity">
+            <div class="brand-mark mark-trakt" aria-hidden="true">T</div>
+            <div class="service-name-wrap">
+              <h2 class="service-name">Trakt</h2>
+              <div class="service-handle" id="trakt-handle">@md_rashedul_islam_12952c</div>
+              <div class="service-synced" id="trakt-synced">Synced Jan 2, 00:03</div>
+            </div>
+          </div>
+          <span class="status-pill pill-ok" id="trakt-pill">
+            <span class="status-dot"></span><span>Connected</span>
+          </span>
+        </div>
+
+        <p class="service-desc">
+          Movies &amp; TV standard · real-time scrobbling, history, watchlist &amp; 1–10 ratings.
+        </p>
+
+        <div class="note-chip note-amber">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span>Free accounts have stricter list/app caps (HTTP 420) and 7-day tokens.</span>
+        </div>
+
+        <div class="toggle-group" id="trakt-toggles">
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-title">Scrobbling</div>
+              <div class="toggle-sub">Auto-send start, pause &amp; stop progress</div>
+            </div>
+            <label class="switch" aria-label="Trakt Scrobbling">
+              <input type="checkbox" checked onchange="onToggle('Trakt', 'Scrobbling', this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-title">Two-way history &amp; watchlist</div>
+              <div class="toggle-sub">Sync watched items and saved list</div>
+            </div>
+            <label class="switch" aria-label="Trakt Two-way history and watchlist">
+              <input type="checkbox" checked onchange="onToggle('Trakt', 'Two-way sync', this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-title">Sync 1–10 ratings</div>
+              <div class="toggle-sub">Share ratings both ways</div>
+            </div>
+            <label class="switch" aria-label="Trakt Sync 1–10 ratings">
+              <input type="checkbox" checked onchange="onToggle('Trakt', '1–10 ratings', this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="service-actions" id="trakt-connected-actions">
+          <button class="btn-primary" id="trakt-sync-btn" type="button" onclick="syncService('trakt')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span>Sync now</span>
+          </button>
+          <button class="btn-secondary" type="button" onclick="openDisconnect('trakt')">Disconnect</button>
+        </div>
+        <div class="service-actions single hidden" id="trakt-disconnected-actions">
+          <button class="btn-primary" type="button" onclick="connectService('trakt')">Connect Trakt</button>
+        </div>
+      </section>
+
+      <!--
+        DEV NOTE — SIMKL SERVICE CARD
+        =============================
+        - Persist toggles independently under DataStore keys, e.g.:
+          * simkl_scrobbling_enabled (default: true)
+          * simkl_sync_history_watchlist (default: true)
+          * simkl_sync_ratings (default: true)
+        - Error state (HTTP 403): Typically indicates an expired/revoked token, missing
+          app scope, or invalid client header. Surface the exact HTTP code cleanly in the
+          inline banner and let the user Retry or Reconnect via browser OAuth.
+        - Cross-IDs supported: IMDb, TMDB, MAL, AniList (500 API req/day free tier).
+      -->
+      <section class="service-card simkl-card has-error" id="card-simkl" aria-label="SIMKL tracking">
+        <div class="service-head">
+          <div class="service-identity">
+            <div class="brand-mark mark-simkl" aria-hidden="true">S</div>
+            <div class="service-name-wrap">
+              <h2 class="service-name">SIMKL</h2>
+              <div class="service-handle" id="simkl-handle">Connected</div>
+              <div class="service-synced" id="simkl-synced">Synced Jan 2, 00:03</div>
+            </div>
+          </div>
+          <span class="status-pill pill-err" id="simkl-pill">
+            <span class="status-dot"></span><span>HTTP 403</span>
+          </span>
+        </div>
+
+        <p class="service-desc">
+          Movies, TV &amp; Anime · cross-IDs (IMDb, TMDB, MAL, AniList), 500 API req/day free tier, scrobbling &amp; ratings.
+        </p>
+
+        <div class="note-chip note-error" id="simkl-error-banner" role="alert">
+          <div class="note-error-left">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" style="flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>SIMKL returned HTTP 403.</span>
+          </div>
+          <button class="inline-retry" type="button" onclick="syncService('simkl')">Retry</button>
+        </div>
+
+        <div class="toggle-group" id="simkl-toggles">
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-title">Scrobbling</div>
+              <div class="toggle-sub">Auto-send start, pause &amp; stop progress</div>
+            </div>
+            <label class="switch" aria-label="SIMKL Scrobbling">
+              <input type="checkbox" checked onchange="onToggle('SIMKL', 'Scrobbling', this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-title">Two-way history &amp; watchlist</div>
+              <div class="toggle-sub">Sync watched items and saved list</div>
+            </div>
+            <label class="switch" aria-label="SIMKL Two-way history and watchlist">
+              <input type="checkbox" checked onchange="onToggle('SIMKL', 'Two-way sync', this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-title">Sync 1–10 ratings</div>
+              <div class="toggle-sub">Share ratings both ways</div>
+            </div>
+            <label class="switch" aria-label="SIMKL Sync 1–10 ratings">
+              <input type="checkbox" checked onchange="onToggle('SIMKL', '1–10 ratings', this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="service-actions" id="simkl-connected-actions">
+          <button class="btn-primary" id="simkl-sync-btn" type="button" onclick="syncService('simkl')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span>Sync now</span>
+          </button>
+          <button class="btn-secondary" type="button" onclick="openDisconnect('simkl')">Disconnect</button>
+        </div>
+        <div class="service-actions single hidden" id="simkl-disconnected-actions">
+          <button class="btn-primary" type="button" onclick="connectService('simkl')">Connect SIMKL</button>
+        </div>
+      </section>
+
+      <!--
+        DEV NOTE — OAUTH & TOKEN PRIVACY FOOTER
+        =======================================
+        - Use Chrome Custom Tabs + App Link / custom scheme redirect URI so users
+          sign in directly in the browser and return automatically (no device code entry).
+        - Store OAuth access/refresh tokens in EncryptedSharedPreferences / Android Keystore.
+        - Exclude token files from Android Auto Backup (fullBackupContent / dataExtractionRules)
+          so tokens are never uploaded to Google Drive.
+      -->
+      <section class="trust-card" aria-label="Sign-in and privacy">
+        <div class="trust-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </div>
+        <div>
+          <div class="trust-title">Encrypted on-device sign-in</div>
+          <div class="trust-text">
+            Tap Connect to sign in directly in your browser and return automatically—no codes to type. Tokens stay encrypted on this device and are never uploaded to Google Drive.
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Disconnect Confirmation Bottom Sheet -->
+    <div class="sheet-backdrop" id="sheetBackdrop" onclick="handleBackdropClick(event)">
+      <div class="confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <h2 class="sheet-title" id="sheetTitle">Disconnect service?</h2>
+        <p class="sheet-body" id="sheetBody"></p>
+        <div class="sheet-actions">
+          <button class="btn-secondary" type="button" onclick="closeSheet()">Cancel</button>
+          <button class="btn-confirm-danger" type="button" onclick="confirmDisconnect()">Disconnect</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<script>
+  const state = {
+    trakt: { name: "Trakt", connected: true, handle: "@md_rashedul_islam_12952c", synced: "Synced Jan 2, 00:03", error: false },
+    simkl: { name: "SIMKL", connected: true, handle: "Connected", synced: "Synced Jan 2, 00:03", error: true },
+    pendingDisconnect: null
+  };
+
+  let toastTimer = null;
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2300);
+  }
+
+  function renderSummary() {
+    const services = [state.trakt, state.simkl];
+    const connectedCount = services.filter(s => s.connected).length;
+    const errorCount = services.filter(s => s.connected && s.error).length;
+    const wrap = document.getElementById("summaryPills");
+
+    let html = `<span class="status-pill ${connectedCount > 0 ? "pill-ok" : "pill-muted"}"><span class="status-dot"></span>${connectedCount} connected</span>`;
+    if (errorCount > 0) {
+      html += `<span class="status-pill pill-err"><span class="status-dot"></span>${errorCount} issue</span>`;
+    }
+    wrap.innerHTML = html;
+  }
+
+  function renderService(id) {
+    const s = state[id];
+    const card = document.getElementById(`card-${id}`);
+    const pill = document.getElementById(`${id}-pill`);
+    const handle = document.getElementById(`${id}-handle`);
+    const synced = document.getElementById(`${id}-synced`);
+    const toggles = document.getElementById(`${id}-toggles`);
+    const connectedActions = document.getElementById(`${id}-connected-actions`);
+    const disconnectedActions = document.getElementById(`${id}-disconnected-actions`);
+
+    card.classList.toggle("has-error", s.connected && s.error);
+
+    if (!s.connected) {
+      pill.className = "status-pill pill-muted";
+      pill.innerHTML = `<span class="status-dot"></span><span>Not connected</span>`;
+      handle.textContent = "Sign in to enable sync";
+      synced.textContent = "Not synced";
+      toggles.classList.add("hidden");
+      connectedActions.classList.add("hidden");
+      disconnectedActions.classList.remove("hidden");
+      if (id === "simkl") document.getElementById("simkl-error-banner").classList.add("hidden");
+    } else {
+      toggles.classList.remove("hidden");
+      connectedActions.classList.remove("hidden");
+      disconnectedActions.classList.add("hidden");
+      handle.textContent = s.handle;
+      synced.textContent = s.synced;
+
+      if (s.error) {
+        pill.className = "status-pill pill-err";
+        pill.innerHTML = `<span class="status-dot"></span><span>HTTP 403</span>`;
+        if (id === "simkl") document.getElementById("simkl-error-banner").classList.remove("hidden");
+      } else {
+        pill.className = "status-pill pill-ok";
+        pill.innerHTML = `<span class="status-dot"></span><span>Connected</span>`;
+        if (id === "simkl") document.getElementById("simkl-error-banner").classList.add("hidden");
+      }
+    }
+
+    renderSummary();
+  }
+
+  function onToggle(serviceName, label, enabled) {
+    showToast(`${serviceName} ${label}: ${enabled ? "On" : "Off"}`);
+  }
+
+  function syncService(id) {
+    const s = state[id];
+    const btn = document.getElementById(`${id}-sync-btn`);
+    if (!s.connected || btn.disabled) return;
+
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = `<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>Syncing…</span>`;
+
+    setTimeout(() => {
+      s.synced = "Synced just now";
+      s.error = false;
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      renderService(id);
+      showToast(`${s.name} synced successfully`);
+    }, 950);
+  }
+
+  function openDisconnect(id) {
+    state.pendingDisconnect = id;
+    const s = state[id];
+    document.getElementById("sheetTitle").textContent = `Disconnect ${s.name}?`;
+    document.getElementById("sheetBody").textContent = `Removes saved ${s.name} sign-in tokens from this device. Your local library and watch history stay intact.`;
+    document.getElementById("sheetBackdrop").classList.add("open");
+  }
+
+  function closeSheet() {
+    document.getElementById("sheetBackdrop").classList.remove("open");
+    state.pendingDisconnect = null;
+  }
+
+  function handleBackdropClick(e) {
+    if (e.target.id === "sheetBackdrop") closeSheet();
+  }
+
+  function confirmDisconnect() {
+    const id = state.pendingDisconnect;
+    if (!id) return;
+    state[id].connected = false;
+    state[id].error = false;
+    renderService(id);
+    showToast(`${state[id].name} disconnected`);
+    closeSheet();
+  }
+
+  function connectService(id) {
+    const s = state[id];
+    s.connected = true;
+    s.synced = "Synced just now";
+    s.error = false;
+    renderService(id);
+    showToast(`Opening browser sign-in for ${s.name}…`);
+  }
+
+
+  const autoSync = {
+    enabled: true,
+    freq: "1h",
+    wifiOnly: false,
+    labels: { "15m": "Every 15 min", "1h": "Every 1 hour", "6h": "Every 6 hours", "daily": "Once daily" }
+  };
+
+  function renderAutoSync() {
+    const opts = document.getElementById("autoSyncOptions");
+    const summary = document.getElementById("autoSyncSummary");
+    opts.classList.toggle("is-disabled", !autoSync.enabled);
+    if (!autoSync.enabled) {
+      summary.textContent = "Off · Manual sync only";
+    } else {
+      const net = autoSync.wifiOnly ? "Wi-Fi only" : "Any network";
+      summary.textContent = `${autoSync.labels[autoSync.freq]} · ${net}`;
+    }
+    document.querySelectorAll(".freq-pill").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.freq === autoSync.freq);
+    });
+  }
+
+  function toggleAutoSync(enabled) {
+    autoSync.enabled = enabled;
+    renderAutoSync();
+    showToast(enabled ? `Auto sync on (${autoSync.labels[autoSync.freq]})` : "Auto sync turned off");
+  }
+
+  function setAutoSyncFreq(freq) {
+    autoSync.freq = freq;
+    renderAutoSync();
+    showToast(`Auto sync set to ${autoSync.labels[freq]}`);
+  }
+
+  function toggleAutoSyncWifi(wifiOnly) {
+    autoSync.wifiOnly = wifiOnly;
+    renderAutoSync();
+    showToast(wifiOnly ? "Auto sync restricted to Wi-Fi" : "Auto sync allowed on any network");
+  }
+
+  renderAutoSync();
+  renderService("trakt");
+  renderService("simkl");
+</script>
+</body>
+</html>
