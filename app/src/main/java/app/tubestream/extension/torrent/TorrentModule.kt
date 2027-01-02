@@ -33,7 +33,7 @@ object TorrentModule {
 
     @JvmStatic
     fun settingsBadge(context: Context): String {
-        val store = LibraryStore(context)
+        val store = LibraryStore.getInstance(context)
         val tier = TorrentDevicePolicy.classifyDevice(context)
         if (tier == DeviceTier.UNSUPPORTED_API) return "Android 9+"
         if (tier == DeviceTier.DISABLED_LOW_RAM) return "Low RAM"
@@ -58,13 +58,13 @@ object TorrentModule {
 
     @JvmStatic
     fun shouldWarnCellular(context: Context): Boolean {
-        val store = LibraryStore(context)
+        val store = LibraryStore.getInstance(context)
         return store.getTorrentCellularWarn() && TorrentSessionManager.getInstance(context).isDeviceMetered()
     }
 
     @JvmStatic
     fun showConsentIfNeeded(activity: Activity, onApproved: Runnable) {
-        val store = LibraryStore(activity)
+        val store = LibraryStore.getInstance(activity)
         if (store.getTorrentConsentAccepted()) {
             proceedWithCellularCheck(activity, onApproved)
             return
@@ -135,7 +135,7 @@ object TorrentModule {
         onChanged: Runnable
     ) {
         container.removeAllViews()
-        val store = LibraryStore(activity)
+        val store = LibraryStore.getInstance(activity)
         val mgr = TorrentSessionManager.getInstance(activity)
         val tier = TorrentDevicePolicy.classifyDevice(activity)
         val supported = tier == DeviceTier.STANDARD || tier == DeviceTier.LOW_MEMORY

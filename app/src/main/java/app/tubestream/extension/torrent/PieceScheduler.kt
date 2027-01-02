@@ -88,14 +88,14 @@ class PieceScheduler(
         val headEnd = min(lastPiece, firstPiece + headPieces - 1)
         for (p in firstPiece..headEnd) {
             if (!handle.havePiece(p)) {
-                handle.setPiecePriority(p, Priority.TOP_PRIORITY)
+                handle.piecePriority(p, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(p, 0)
             }
         }
         val tailStart = max(headEnd + 1, lastPiece - tailPieces + 1)
         for (p in tailStart..lastPiece) {
             if (!handle.havePiece(p)) {
-                handle.setPiecePriority(p, Priority.TOP_PRIORITY)
+                handle.piecePriority(p, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(p, 150)
             }
         }
@@ -160,7 +160,7 @@ class PieceScheduler(
         for (p in anchorPiece..end) {
             if (!handle.havePiece(p)) {
                 val prio = if (deadlineMs <= 150) Priority.TOP_PRIORITY else Priority.SIX
-                handle.setPiecePriority(p, prio)
+                handle.piecePriority(p, prio)
                 handle.setPieceDeadline(p, deadlineMs)
                 deadlineMs += 50
             }

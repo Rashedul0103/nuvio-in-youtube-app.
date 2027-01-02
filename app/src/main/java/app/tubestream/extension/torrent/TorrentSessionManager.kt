@@ -75,7 +75,7 @@ class TorrentSessionManager private constructor(private val appContext: Context)
 
     val cacheDir: File = File(appContext.filesDir, CACHE_DIR_NAME).apply { mkdirs() }
 
-    private val libraryStore by lazy { LibraryStore(appContext) }
+    private val libraryStore by lazy { LibraryStore.getInstance(appContext) }
     private val sessionLock = Any()
     private val alertExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "torrent-alert-consumer").apply { isDaemon = true }
@@ -303,10 +303,11 @@ class TorrentSessionManager private constructor(private val appContext: Context)
             }
             is FileErrorAlert -> {
                 val hash = alert.handle().infoHash().toHex().lowercase(Locale.US)
-                val msg = alert.error().message().orEmpty()
+                val err = alert.error()
+                val msg = err?.message.orEmpty()
                 val isDiskFull = msg.contains("No space", ignoreCase = true) ||
                     msg.contains("ENOSPC", ignoreCase = true) ||
-                    alert.error().value() == 28
+                    err?.value == 28
                 if (isDiskFull) {
                     updatePhase(TorrentPhase.ERROR, TorrentErrorCode.DISK_FULL)
                 }
@@ -314,10 +315,11 @@ class TorrentSessionManager private constructor(private val appContext: Context)
             }
             is TorrentErrorAlert -> {
                 val hash = alert.handle().infoHash().toHex().lowercase(Locale.US)
-                val msg = alert.error().message().orEmpty()
+                val err = alert.error()
+                val msg = err?.message.orEmpty()
                 val isDiskFull = msg.contains("No space", ignoreCase = true) ||
                     msg.contains("ENOSPC", ignoreCase = true) ||
-                    alert.error().value() == 28
+                    err?.value == 28
                 for (l in listeners) l.onStorageError(hash, msg, isDiskFull)
             }
         }
@@ -377,12 +379,28 @@ class TorrentSessionManager private constructor(private val appContext: Context)
 
         val handle = try {
             handlesByHash[ref.infoHash] ?: run {
-                val existing = mgr.find(org.libtorrent4j.Sha1Hash(ref.infoHash))
+                val sha1 = org.libtorrent4j.Sha1Hash.parseHex(ref.infoHash)
+                val existing = mgr.find(sha1)
                 val h = if (existing != null && existing.isValid) {
                     existing
                 } else {
-                    mgr.download(magnet, cacheDir)
-                    mgr.find(org.libtorrent4j.Sha1Hash(ref.infoHash))
+                    mgr.download(magnet, cacheDir, org.libtorrent4j.TorrentFlags.AUTO_MANAGED)
+                    // async_add_torrent registers the handle asynchronously on libtorrent's network thread.
+                    var added: TorrentHandle? = null
+                    val findDeadline = System.currentTimeMillis() + 2_000L
+                    while (!cancelled.get() && System.currentTimeMillis() < findDeadline) {
+                        val candidate = mgr.find(sha1)
+                        if (candidate != null && candidate.isValid) {
+                            added = candidate
+                            break
+                        }
+                        try {
+                            Thread.sleep(50L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                    added
                 }
                 if (h != null && h.isValid) {
                     handlesByHash[ref.infoHash] = h
