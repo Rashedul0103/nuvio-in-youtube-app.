@@ -323,6 +323,20 @@ public final class UiIcons {
                 c.drawPath(poly(false, 9f, 12.2f, 11.2f, 14.4f, 15.2f, 10f), p);
                 break;
             }
+            case "upload":
+                c.drawLine(12f, 15f, 12f, 4f, p);
+                c.drawPath(poly(false, 7.5f, 8.5f, 12f, 4f, 16.5f, 8.5f), p);
+                c.drawPath(poly(false, 4.5f, 16.5f, 4.5f, 20f, 19.5f, 20f, 19.5f, 16.5f), p);
+                break;
+            case "clock":
+                c.drawCircle(12f, 12f, 8.5f, p);
+                c.drawPath(poly(false, 12f, 7.2f, 12f, 12f, 15.6f, 14f), p);
+                break;
+            case "history":
+                c.drawArc(new RectF(4f, 4f, 20f, 20f), -135f, 275f, false, p);
+                c.drawPath(poly(false, 4f, 4f, 4f, 9f, 9f, 9f), p);
+                c.drawPath(poly(false, 12f, 7.5f, 12f, 12f, 15.3f, 13.8f), p);
+                break;
             default: // "movie"
                 c.drawRoundRect(new RectF(3.5f, 5f, 20.5f, 19f), 2.5f, 2.5f, p);
                 fill(c, p, poly(true, 10f, 9f, 15f, 12f, 10f, 15f));

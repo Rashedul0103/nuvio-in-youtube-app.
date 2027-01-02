@@ -184,6 +184,8 @@ export type NavPillStyle = 'glass' | 'accent';
 export type NavTintMode = 'auto' | 'dark';
 export type NavOpacityMode = 'subtle' | 'balanced' | 'solid';
 export type NavLabelMode = 'show' | 'active' | 'hide';
+export type AppFontStyle = 'embedded' | 'geometric' | 'system';
+export type AppFontScope = 'app' | 'titles';
 export type HeroStylePreset =
   | 'centered-peek'
   | 'portrait-fade'
@@ -203,6 +205,8 @@ export interface NuvioLayoutPrefs {
   themeMode?: AppThemeMode;
   customAccent?: string;
   customBackground?: string;
+  fontStyle?: AppFontStyle;
+  fontScope?: AppFontScope;
   posterSize: 'compact' | 'normal';
   hideWatched: boolean;
   autoplayNext: boolean;

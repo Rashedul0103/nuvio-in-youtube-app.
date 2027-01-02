@@ -90,6 +90,8 @@ export const DEFAULT_NUVIO_LAYOUT: NuvioLayoutPrefs = {
   themeMode: 'auto',
   customAccent: '#7C4DFF',
   customBackground: '#101014',
+  fontStyle: 'embedded',
+  fontScope: 'app',
   folderView: 'auto',
   bufferMode: 1,
   skipIntro: true,
@@ -311,6 +313,14 @@ export function sanitizeNuvioLayout(
       /^#[0-9a-fA-F]{6}$/.test(saved.customBackground.trim())
         ? saved.customBackground.trim().toUpperCase()
         : base.customBackground,
+    fontStyle:
+      saved.fontStyle === 'embedded' || saved.fontStyle === 'geometric' || saved.fontStyle === 'system'
+        ? saved.fontStyle
+        : base.fontStyle ?? 'embedded',
+    fontScope:
+      saved.fontScope === 'app' || saved.fontScope === 'titles'
+        ? saved.fontScope
+        : base.fontScope ?? 'app',
     navPillStyle:
       saved.navPillStyle === 'glass' || saved.navPillStyle === 'accent'
         ? saved.navPillStyle

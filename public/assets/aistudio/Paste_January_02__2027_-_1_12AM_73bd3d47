@@ -1,0 +1,1104 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Data &amp; Storage</title>
+<style>
+  :root {
+    --font-sans: "Google Sans", "Plus Jakarta Sans", "Segoe UI Variable Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+    /* Matches the user's custom theme (#39394A background + #7C4DEE accent) */
+    --studio-bg: #1e1e28;
+    --background: #2f2f3d;
+    --background-deep: #262632;
+    --foreground: #f4f4f8;
+    --card: #3b3b4c;
+    --card-elevated: #454559;
+    --primary: #7c4dee;
+    --primary-bright: #956ef5;
+    --primary-foreground: #ffffff;
+    --primary-rgb: 124, 77, 238;
+    --accent-cyan: #38bdf8;
+    --accent-cyan-soft: rgba(56, 189, 248, 0.14);
+    --muted: #323241;
+    --muted-foreground: #b2b3c7;
+    --secondary: #48485e;
+    --success: #34d399;
+    --success-soft: rgba(52, 211, 153, 0.14);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.14);
+    --danger: #f87171;
+    --danger-strong: #ef4444;
+    --danger-soft: rgba(248, 113, 113, 0.14);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--studio-bg);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 65% 45% at 20% 0%, rgba(124, 77, 238, 0.18), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 88% 100%, rgba(56, 48, 92, 0.22), transparent 65%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  button { font-family: inherit; }
+
+  .phone-shell {
+    width: 100%;
+    max-width: 400px;
+    border-radius: 44px;
+    padding: 10px;
+    background: linear-gradient(155deg, #434354 0%, #23232e 55%, #323242 100%);
+    box-shadow:
+      0 30px 70px -20px rgba(0, 0, 0, 0.78),
+      0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  }
+
+  .phone-frame {
+    position: relative;
+    width: 100%;
+    height: 820px;
+    border-radius: 35px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 90% 38% at 50% 0%, rgba(124, 77, 238, 0.2), transparent 68%),
+      linear-gradient(180deg, var(--background) 0%, var(--background-deep) 100%);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-camera {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 10px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #121218;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    z-index: 10;
+  }
+
+  .android-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 22px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    opacity: 0.92;
+    flex-shrink: 0;
+  }
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Top Bar */
+  .app-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px 12px;
+    flex-shrink: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--foreground);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.1); }
+  .icon-btn:active { transform: scale(0.94); }
+  .app-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  /* Scroll Area */
+  .screen-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 14px 112px;
+    scrollbar-width: none;
+  }
+  .screen-scroll::-webkit-scrollbar { display: none; }
+
+  .section-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin: 18px 4px 8px;
+  }
+  .section-label:first-child { margin-top: 2px; }
+
+  /* Card Base */
+  .card {
+    background: linear-gradient(180deg, rgba(69, 69, 89, 0.78) 0%, rgba(55, 55, 72, 0.88) 100%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 16px;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.08) inset,
+      0 14px 32px -18px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Cache Usage Hero Card */
+  .cache-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .cache-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 80% 55% at 88% 0%, rgba(124, 77, 238, 0.22), transparent 65%);
+    pointer-events: none;
+  }
+  .cache-top {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .cache-eyebrow {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    margin-bottom: 4px;
+  }
+  .cache-total {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    line-height: 1;
+  }
+  .cache-total-num {
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+  .cache-total-unit {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--muted-foreground);
+  }
+  .file-count-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(124, 77, 238, 0.18);
+    color: #d9cbff;
+    border: 1px solid rgba(124, 77, 238, 0.35);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Segmented Storage Bar */
+  .storage-bar-wrap {
+    position: relative;
+    margin: 14px 0 12px;
+  }
+  .storage-bar {
+    height: 10px;
+    border-radius: 999px;
+    background: rgba(18, 18, 26, 0.52);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    display: flex;
+    gap: 2px;
+    padding: 1px;
+  }
+  .bar-seg {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.55s var(--motion-ease), opacity 0.3s ease;
+  }
+  .bar-posters {
+    background: linear-gradient(90deg, var(--primary) 0%, var(--primary-bright) 100%);
+    box-shadow: 0 0 12px rgba(124, 77, 238, 0.45);
+  }
+  .bar-catalog {
+    background: linear-gradient(90deg, #0ea5e9 0%, var(--accent-cyan) 100%);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+  }
+
+  /* Breakdown Rows */
+  .breakdown-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .breakdown-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 13px;
+    background: rgba(30, 30, 42, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .breakdown-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot-posters { background: var(--primary-bright); box-shadow: 0 0 8px rgba(124, 77, 238, 0.65); }
+  .dot-catalog { background: var(--accent-cyan); box-shadow: 0 0 8px rgba(56, 189, 248, 0.55); }
+  .breakdown-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  .breakdown-files {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin-top: 1px;
+    font-variant-numeric: tabular-nums;
+  }
+  .breakdown-size {
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Buttons */
+  .btn-primary {
+    width: 100%;
+    height: 46px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    box-shadow:
+      0 10px 24px -10px rgba(124, 77, 238, 0.72),
+      0 1px 0 rgba(255, 255, 255, 0.25) inset;
+    transition: transform 0.14s ease, filter 0.16s ease, opacity 0.18s ease;
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-primary:active { transform: scale(0.98); }
+
+  .btn-secondary {
+    width: 100%;
+    height: 44px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--foreground);
+    font-size: 13.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s ease, opacity 0.18s ease;
+  }
+  .btn-secondary:hover { background: rgba(255, 255, 255, 0.11); }
+  .btn-secondary:active { transform: scale(0.98); }
+  .btn-secondary:disabled,
+  .btn-primary:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Backup & Restore Card */
+  .backup-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 13px;
+  }
+  .icon-badge {
+    width: 38px;
+    height: 38px;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .badge-violet {
+    background: rgba(124, 77, 238, 0.18);
+    color: #c8b3ff;
+    border: 1px solid rgba(124, 77, 238, 0.34);
+  }
+  .badge-amber {
+    background: var(--amber-soft);
+    color: var(--amber);
+    border: 1px solid rgba(251, 191, 36, 0.28);
+  }
+  .badge-cyan {
+    background: var(--accent-cyan-soft);
+    color: var(--accent-cyan);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+  }
+  .badge-danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border: 1px solid rgba(248, 113, 113, 0.3);
+  }
+
+  .backup-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .backup-sub {
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    margin-top: 2px;
+    line-height: 1.35;
+  }
+  .backup-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin-bottom: 12px;
+  }
+  .backup-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .tag-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(30, 30, 42, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--muted-foreground);
+  }
+
+  /* Cleanup Action Rows */
+  .cleanup-card {
+    padding: 6px;
+  }
+  .action-row {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--foreground);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 10px;
+    border-radius: 16px;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s ease, transform 0.12s ease;
+  }
+  .action-row:hover { background: rgba(255, 255, 255, 0.055); }
+  .action-row:active { transform: scale(0.99); }
+  .action-divider {
+    height: 1px;
+    margin: 0 12px;
+    background: rgba(255, 255, 255, 0.07);
+  }
+  .action-left {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+  }
+  .action-title {
+    font-size: 13.5px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .action-desc {
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    margin-top: 2px;
+    line-height: 1.3;
+  }
+  .action-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+  }
+  .count-chip {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    color: #bae6fd;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    font-variant-numeric: tabular-nums;
+  }
+  .count-chip.is-empty {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--muted-foreground);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  .action-row.is-danger .action-title { color: #fca5a5; }
+
+  /* Floating Frosted Bottom Dock */
+  .dock-wrap {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .dock-pill {
+    flex: 1;
+    height: 60px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(60, 60, 78, 0.72) 0%, rgba(36, 36, 48, 0.82) 100%);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 14px 30px -10px rgba(0, 0, 0, 0.65),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: center;
+    padding: 5px;
+    pointer-events: auto;
+  }
+  .dock-item {
+    height: 100%;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: rgba(244, 244, 248, 0.74);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease;
+  }
+  .dock-item.active {
+    background: linear-gradient(180deg, rgba(162, 134, 246, 0.34) 0%, rgba(124, 77, 238, 0.28) 100%);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 0 18px rgba(124, 77, 238, 0.36);
+  }
+  .dock-search {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(60, 60, 78, 0.76) 0%, rgba(36, 36, 48, 0.86) 100%);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 14px 30px -10px rgba(0, 0, 0, 0.65),
+      0 1px 0 rgba(255, 255, 255, 0.22) inset;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    flex-shrink: 0;
+  }
+
+  /* Confirmation Bottom Sheet */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(14, 14, 20, 0.64);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    display: flex;
+    align-items: flex-end;
+    padding: 14px;
+    z-index: 40;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+  .sheet-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .confirm-sheet {
+    width: 100%;
+    background: linear-gradient(180deg, #434357 0%, #303040 100%);
+    border: 1px solid var(--border-strong);
+    border-radius: 26px;
+    padding: 18px 16px 16px;
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
+    transform: translateY(22px);
+    transition: transform 0.26s var(--motion-ease);
+  }
+  .sheet-backdrop.open .confirm-sheet {
+    transform: translateY(0);
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    margin: 0 auto 14px;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 10px;
+  }
+  .sheet-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .sheet-body {
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.48;
+    color: var(--muted-foreground);
+  }
+  .sheet-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+  .btn-confirm-danger {
+    height: 44px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #f87171 0%, var(--danger-strong) 100%);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 10px 22px -10px rgba(239, 68, 68, 0.7);
+  }
+  .btn-confirm-primary {
+    height: 44px;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #8b5cf6 0%, var(--primary) 100%);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 10px 22px -10px rgba(124, 77, 238, 0.7);
+  }
+
+  /* Toast */
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 90px;
+    transform: translate(-50%, 10px);
+    background: rgba(24, 24, 34, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    padding: 9px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 50;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+    transition: opacity 0.2s ease, transform 0.22s var(--motion-ease);
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bar-seg, .confirm-sheet, .sheet-backdrop, .toast { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<!--
+  DEV NOTE — DATA & STORAGE SCREEN (TubeStream Android Redesign)
+  ================================================================
+  - Theme Tokens: Matches the user's active custom theme:
+    * Background: #39394A (rendered as --background: #2f2f3d / --card: #3b3b4c)
+    * Accent:     #7C4DEE (--primary)
+  - Scope: Standalone redesigned screen only (Data & Storage).
+  - Keep all existing functionality intact; visual redesign only:
+    1) Cache usage hero card with total size, file count badge, and proportional bar.
+    2) Backup & Restore card using Android Storage Access Framework (SAF).
+    3) Cleanup card with distinct warning accents and confirmation bottom sheet.
+-->
+
+<div class="phone-shell">
+  <div class="phone-frame">
+    <div class="status-camera" aria-hidden="true"></div>
+
+    <!-- Android Status Bar -->
+    <div class="android-status">
+      <span>1:07</span>
+      <div class="status-icons">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="3" height="6" rx="1"/><rect x="7" y="10" width="3" height="10" rx="1"/><rect x="12" y="6" width="3" height="14" rx="1"/><rect x="17" y="3" width="3" height="17" rx="1"/></svg>
+        <span>17%</span>
+      </div>
+    </div>
+
+    <!-- App Top Bar -->
+    <header class="app-topbar">
+      <div class="topbar-left">
+        <button class="icon-btn" type="button" aria-label="Back" onclick="showToast('Returning to Settings')">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        </button>
+        <h1 class="app-title">Data &amp; Storage</h1>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="screen-scroll">
+
+      <!--
+        DEV NOTE — SECTION 1: CACHE USAGE
+        =================================
+        - Calculate total cache asynchronously on Dispatchers.IO when screen opens:
+          * Posters cache: image loader disk cache dir (e.g. Coil/Glide cacheDir/image_cache).
+          * Catalog & metadata cache: cached addon catalog JSON / Room responses.
+        - Total MB and total file count shown at top are the sum of both caches.
+        - Segmented progress bar widths = (cacheBytes / totalBytes) * 100%.
+          When totalBytes == 0, set both segments to 0% width.
+        - "Clear image & catalog cache" should open a confirmation sheet, then delete
+          both directories/tables off the main thread and refresh the UI to 0 files / 0.0 MB.
+        - Disable the button while totalBytes == 0.
+      -->
+      <div class="section-label">Cache usage</div>
+      <section class="card cache-card" aria-label="Cache usage">
+        <div class="cache-top">
+          <div>
+            <div class="cache-eyebrow">Total cached data</div>
+            <div class="cache-total">
+              <span class="cache-total-num" id="totalSizeNum">68.4</span>
+              <span class="cache-total-unit">MB</span>
+            </div>
+          </div>
+          <span class="file-count-pill" id="totalFilesPill">741 files</span>
+        </div>
+
+        <div class="storage-bar-wrap">
+          <div class="storage-bar" role="progressbar" aria-label="Cache storage breakdown">
+            <div class="bar-seg bar-posters" id="barPosters" style="width: 67.3%;"></div>
+            <div class="bar-seg bar-catalog" id="barCatalog" style="width: 32.7%;"></div>
+          </div>
+        </div>
+
+        <div class="breakdown-list">
+          <div class="breakdown-row">
+            <div class="breakdown-left">
+              <span class="dot dot-posters" aria-hidden="true"></span>
+              <div>
+                <div class="breakdown-name">Posters cache</div>
+                <div class="breakdown-files" id="postersFiles">519 files</div>
+              </div>
+            </div>
+            <span class="breakdown-size" id="postersSize">46.0 MB</span>
+          </div>
+
+          <div class="breakdown-row">
+            <div class="breakdown-left">
+              <span class="dot dot-catalog" aria-hidden="true"></span>
+              <div>
+                <div class="breakdown-name">Catalog &amp; metadata cache</div>
+                <div class="breakdown-files" id="catalogFiles">222 files</div>
+              </div>
+            </div>
+            <span class="breakdown-size" id="catalogSize">22.4 MB</span>
+          </div>
+        </div>
+
+        <button class="btn-secondary" id="clearCacheBtn" type="button" onclick="openConfirm('cache')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          <span>Clear image &amp; catalog cache</span>
+        </button>
+      </section>
+
+      <!--
+        DEV NOTE — SECTION 2: BACKUP & RESTORE
+        ======================================
+        - Export backup: Launch Android SAF ActivityResultContracts.CreateDocument("application/json").
+          Suggested filename: tubestream-backup-YYYY-MM-DD.json
+        - Import backup: Launch ActivityResultContracts.OpenDocument() filtered to application/json.
+          Validate schema version & JSON integrity BEFORE overwriting local data/preferences.
+          Show a toast or error banner if the file is invalid/corrupted.
+        - Backup payload includes:
+          * Installed addons list & enabled states
+          * Saved library items
+          * Home row layout & ordering
+          * Continue watching / watch progress & watched history
+          * App settings (including custom theme hex codes & font preferences)
+      -->
+      <div class="section-label">Backup &amp; Restore</div>
+      <section class="card" aria-label="Backup and Restore">
+        <div class="backup-head">
+          <div class="icon-badge badge-violet" aria-hidden="true">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </div>
+          <div>
+            <div class="backup-title">Portable JSON backup</div>
+            <div class="backup-sub">Uses Android's built-in file picker to save or restore everything below.</div>
+          </div>
+        </div>
+
+        <div class="backup-actions">
+          <button class="btn-primary" type="button" onclick="simulateBackup('export')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Export backup</span>
+          </button>
+          <button class="btn-secondary" type="button" onclick="simulateBackup('import')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Import backup</span>
+          </button>
+        </div>
+
+        <div class="backup-tags" aria-label="Included in backup">
+          <span class="tag-pill">Addons</span>
+          <span class="tag-pill">Library</span>
+          <span class="tag-pill">Home rows</span>
+          <span class="tag-pill">Progress</span>
+          <span class="tag-pill">Settings &amp; theme</span>
+        </div>
+      </section>
+
+      <!--
+        DEV NOTE — SECTION 3: CLEANUP
+        =============================
+        - Every row here modifies or deletes user data, so ALWAYS show a confirmation
+          bottom sheet/dialog before executing.
+        - Clear continue watching: Removes saved resume timestamps only (keeps watched history & library).
+        - Clear watched history: Clears watched status markers (update live count chip dynamically from DB).
+        - Reset settings to defaults: Resets SharedPreferences/DataStore settings (theme, layout, playback)
+          to default values. MUST preserve installed addons and saved library intact.
+      -->
+      <div class="section-label">Cleanup</div>
+      <section class="card cleanup-card" aria-label="Cleanup actions">
+        <button class="action-row" type="button" onclick="openConfirm('continue')">
+          <div class="action-left">
+            <div class="icon-badge badge-amber" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <div>
+              <div class="action-title">Clear continue watching</div>
+              <div class="action-desc" id="continueDesc">Removes saved resume timestamps</div>
+            </div>
+          </div>
+          <div class="action-right">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </div>
+        </button>
+
+        <div class="action-divider" aria-hidden="true"></div>
+
+        <button class="action-row" type="button" onclick="openConfirm('history')">
+          <div class="action-left">
+            <div class="icon-badge badge-cyan" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+            </div>
+            <div>
+              <div class="action-title">Clear watched history</div>
+              <div class="action-desc" id="historyDesc">Watched items: 43</div>
+            </div>
+          </div>
+          <div class="action-right">
+            <span class="count-chip" id="historyBadge">43</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </div>
+        </button>
+
+        <div class="action-divider" aria-hidden="true"></div>
+
+        <button class="action-row is-danger" type="button" onclick="openConfirm('reset')">
+          <div class="action-left">
+            <div class="icon-badge badge-danger" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9"/><path d="M3 3v6h6"/></svg>
+            </div>
+            <div>
+              <div class="action-title">Reset settings to defaults</div>
+              <div class="action-desc">Keeps addons &amp; saved library intact</div>
+            </div>
+          </div>
+          <div class="action-right">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </div>
+        </button>
+      </section>
+    </main>
+
+    <!-- Floating Frosted Bottom Navigation Dock -->
+    <div class="dock-wrap" aria-label="Bottom navigation">
+      <div class="dock-pill">
+        <button class="dock-item" type="button" aria-label="Home" onclick="showToast('Home')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        </button>
+        <button class="dock-item" type="button" aria-label="Library" onclick="showToast('Library')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button class="dock-item active" type="button" aria-label="Settings" aria-current="page">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+        </button>
+      </div>
+      <button class="dock-search" type="button" aria-label="Search" onclick="showToast('Search')">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      </button>
+    </div>
+
+    <!--
+      DEV NOTE — CONFIRMATION BOTTOM SHEET
+      ====================================
+      - Replace with ModalBottomSheet (Material 3) or AlertDialog on Android.
+      - Tapping the scrim or Cancel dismisses without modifying any data.
+    -->
+    <div class="sheet-backdrop" id="sheetBackdrop" onclick="handleBackdropClick(event)">
+      <div class="confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <div class="icon-badge badge-danger" id="sheetIcon"></div>
+          <h2 class="sheet-title" id="sheetTitle">Confirm action</h2>
+        </div>
+        <p class="sheet-body" id="sheetBody"></p>
+        <div class="sheet-actions">
+          <button class="btn-secondary" type="button" onclick="closeConfirm()">Cancel</button>
+          <button class="btn-confirm-danger" id="sheetConfirmBtn" type="button" onclick="executeConfirm()">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<script>
+  // Initial state mirrors Screenshot_20270102_010743.jpg verbatim
+  const state = {
+    postersFiles: 519,
+    postersMB: 46.0,
+    catalogFiles: 222,
+    catalogMB: 22.4,
+    watchedCount: 43,
+    continueCleared: false,
+    pendingAction: null
+  };
+
+  let toastTimer = null;
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2300);
+  }
+
+  function renderCache() {
+    const totalFiles = state.postersFiles + state.catalogFiles;
+    const totalMB = state.postersMB + state.catalogMB;
+
+    document.getElementById("totalSizeNum").textContent = totalMB.toFixed(1);
+    document.getElementById("totalFilesPill").textContent = `${totalFiles} ${totalFiles === 1 ? "file" : "files"}`;
+    document.getElementById("postersFiles").textContent = `${state.postersFiles} files`;
+    document.getElementById("postersSize").textContent = `${state.postersMB.toFixed(1)} MB`;
+    document.getElementById("catalogFiles").textContent = `${state.catalogFiles} files`;
+    document.getElementById("catalogSize").textContent = `${state.catalogMB.toFixed(1)} MB`;
+
+    const postersPct = totalMB > 0 ? (state.postersMB / totalMB) * 100 : 0;
+    const catalogPct = totalMB > 0 ? (state.catalogMB / totalMB) * 100 : 0;
+    document.getElementById("barPosters").style.width = `${postersPct.toFixed(1)}%`;
+    document.getElementById("barCatalog").style.width = `${catalogPct.toFixed(1)}%`;
+
+    document.getElementById("clearCacheBtn").disabled = totalMB === 0;
+  }
+
+  function renderHistory() {
+    document.getElementById("historyDesc").textContent = `Watched items: ${state.watchedCount}`;
+    const badge = document.getElementById("historyBadge");
+    badge.textContent = state.watchedCount;
+    badge.classList.toggle("is-empty", state.watchedCount === 0);
+  }
+
+  function simulateBackup(mode) {
+    if (mode === "export") {
+      showToast("Opening file picker to export backup JSON…");
+    } else {
+      showToast("Opening file picker to select backup JSON…");
+    }
+  }
+
+  const SHEET_CONFIG = {
+    cache: {
+      title: "Clear image & catalog cache?",
+      body: () => {
+        const total = (state.postersMB + state.catalogMB).toFixed(1);
+        const files = state.postersFiles + state.catalogFiles;
+        return `Frees ${total} MB across ${files} cached files. Posters and catalog info will re-download automatically as you browse.`;
+      },
+      confirmText: "Clear cache",
+      btnClass: "btn-confirm-primary",
+      badgeClass: "badge-violet",
+      icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`
+    },
+    continue: {
+      title: "Clear continue watching?",
+      body: () => "Removes all saved resume timestamps. Your library and watched history won't be affected.",
+      confirmText: "Clear list",
+      btnClass: "btn-confirm-danger",
+      badgeClass: "badge-amber",
+      icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`
+    },
+    history: {
+      title: "Clear watched history?",
+      body: () => `Removes ${state.watchedCount} watched items from your history. Saved library items stay intact.`,
+      confirmText: "Clear history",
+      btnClass: "btn-confirm-danger",
+      badgeClass: "badge-cyan",
+      icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>`
+    },
+    reset: {
+      title: "Reset settings to defaults?",
+      body: () => "Restores theme, layout, and playback settings to default values. Your addons and saved library remain intact.",
+      confirmText: "Reset settings",
+      btnClass: "btn-confirm-danger",
+      badgeClass: "badge-danger",
+      icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9"/><path d="M3 3v6h6"/></svg>`
+    }
+  };
+
+  function openConfirm(action) {
+    const cfg = SHEET_CONFIG[action];
+    if (!cfg) return;
+    state.pendingAction = action;
+
+    document.getElementById("sheetTitle").textContent = cfg.title;
+    document.getElementById("sheetBody").textContent = cfg.body();
+    const iconEl = document.getElementById("sheetIcon");
+    iconEl.className = `icon-badge ${cfg.badgeClass}`;
+    iconEl.innerHTML = cfg.icon;
+
+    const btn = document.getElementById("sheetConfirmBtn");
+    btn.className = cfg.btnClass;
+    btn.textContent = cfg.confirmText;
+
+    document.getElementById("sheetBackdrop").classList.add("open");
+  }
+
+  function closeConfirm() {
+    document.getElementById("sheetBackdrop").classList.remove("open");
+    state.pendingAction = null;
+  }
+
+  function handleBackdropClick(e) {
+    if (e.target.id === "sheetBackdrop") closeConfirm();
+  }
+
+  function executeConfirm() {
+    const action = state.pendingAction;
+    if (!action) return;
+
+    if (action === "cache") {
+      const freed = (state.postersMB + state.catalogMB).toFixed(1);
+      const files = state.postersFiles + state.catalogFiles;
+      state.postersFiles = 0;
+      state.postersMB = 0;
+      state.catalogFiles = 0;
+      state.catalogMB = 0;
+      renderCache();
+      showToast(`Cleared ${freed} MB (${files} files)`);
+    } else if (action === "continue") {
+      state.continueCleared = true;
+      document.getElementById("continueDesc").textContent = "No saved resume timestamps";
+      showToast("Continue watching cleared");
+    } else if (action === "history") {
+      state.watchedCount = 0;
+      renderHistory();
+      showToast("Watched history cleared");
+    } else if (action === "reset") {
+      showToast("Settings reset to defaults");
+    }
+
+    closeConfirm();
+  }
+
+  renderCache();
+  renderHistory();
+</script>
+</body>
+</html>
+```

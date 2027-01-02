@@ -881,24 +881,6 @@ public final class LibraryStore {
     }
     public synchronized void setThemeMode(String v) { prefs.edit().putString("pref_theme_mode", v != null ? v : "auto").apply(); }
 
-    public synchronized String getFontFamily() { return prefs.getString("pref_font_family", "system"); }
-    public synchronized void setFontFamily(String v) {
-        String clean = "geometric".equals(v) || "rounded".equals(v) || "serif".equals(v)
-            || "netflix".equals(v) || "custom".equals(v) ? v : "system";
-        prefs.edit().putString("pref_font_family", clean).apply();
-    }
-    /** The custom font's label: a file name, or "system:" and the name of a phone font. */
-    public synchronized String getFontName() { return prefs.getString("pref_font_name", ""); }
-    public synchronized void setFontName(String v) { prefs.edit().putString("pref_font_name", v != null ? v : "").apply(); }
-    public synchronized int getFontScale() { return Math.max(85, Math.min(125, prefs.getInt("pref_font_scale", 100))); }
-    public synchronized void setFontScale(int v) { prefs.edit().putInt("pref_font_scale", Math.max(85, Math.min(125, v))).apply(); }
-    public synchronized int getFontWeight() { return Math.max(300, Math.min(700, prefs.getInt("pref_font_weight", 400))); }
-    public synchronized void setFontWeight(int v) { prefs.edit().putInt("pref_font_weight", Math.max(300, Math.min(700, v))).apply(); }
-    public synchronized void resetFontPrefs() {
-        prefs.edit().remove("pref_font_family").remove("pref_font_name")
-            .remove("pref_font_scale").remove("pref_font_weight").apply();
-    }
-
     public synchronized String getCustomAccent() { return prefs.getString("pref_custom_accent", CustomColors.DEFAULT_ACCENT); }
     public synchronized void setCustomAccent(String v) {
         String hex = CustomColors.normalize(v);
@@ -908,6 +890,49 @@ public final class LibraryStore {
     public synchronized void setCustomBackground(String v) {
         String hex = CustomColors.normalize(v);
         if (hex != null) prefs.edit().putString("pref_custom_bg", hex).apply();
+    }
+
+    public synchronized String getFontStyle() {
+        String v = prefs.getString("pref_font_style", "embedded");
+        return ("geometric".equals(v) || "system".equals(v)) ? v : "embedded";
+    }
+    public synchronized void setFontStyle(String v) {
+        String clean = ("geometric".equals(v) || "system".equals(v)) ? v : "embedded";
+        prefs.edit().putString("pref_font_style", clean).apply();
+    }
+    public synchronized String getFontScope() {
+        String v = prefs.getString("pref_font_scope", "app");
+        return "titles".equals(v) ? "titles" : "app";
+    }
+    public synchronized void setFontScope(String v) {
+        prefs.edit().putString("pref_font_scope", "titles".equals(v) ? "titles" : "app").apply();
+    }
+    public synchronized String getFontFamily() {
+        String v = prefs.getString("pref_font_family", "system");
+        return (v == null || v.trim().isEmpty()) ? "system" : v.trim();
+    }
+    public synchronized void setFontFamily(String v) {
+        String clean = (v == null || v.trim().isEmpty()) ? "system" : v.trim();
+        prefs.edit().putString("pref_font_family", clean).apply();
+    }
+    public synchronized String getFontName() {
+        String v = prefs.getString("pref_font_name", "");
+        return v != null ? v : "";
+    }
+    public synchronized void setFontName(String v) {
+        prefs.edit().putString("pref_font_name", v != null ? v : "").apply();
+    }
+    public synchronized int getFontScale() {
+        return Math.max(75, Math.min(150, prefs.getInt("pref_font_scale", 100)));
+    }
+    public synchronized void setFontScale(int scale) {
+        prefs.edit().putInt("pref_font_scale", Math.max(75, Math.min(150, scale))).apply();
+    }
+    public synchronized int getFontWeight() {
+        return Math.max(300, Math.min(700, prefs.getInt("pref_font_weight", 400)));
+    }
+    public synchronized void setFontWeight(int weight) {
+        prefs.edit().putInt("pref_font_weight", Math.max(300, Math.min(700, weight))).apply();
     }
 
     // ---- Liquid Glass & Morphe-style Navigation Bar tweaks ----
@@ -1332,6 +1357,7 @@ public final class LibraryStore {
         cachedHiddenCatalogs = new HashSet<>();
         prefs.edit()
             .remove("pref_theme_mode").remove("pref_folder_view")
+            .remove("pref_font_style").remove("pref_font_scope")
             .remove("pref_font_family").remove("pref_font_name")
             .remove("pref_font_scale").remove("pref_font_weight")
             .remove("pref_shelf_rows").remove("pref_auto_rotate_hero").remove("pref_hero_rotate")
@@ -1395,6 +1421,8 @@ public final class LibraryStore {
             settings.put("themeMode", getThemeMode());
             settings.put("customAccent", getCustomAccent());
             settings.put("customBackground", getCustomBackground());
+            settings.put("fontStyle", getFontStyle());
+            settings.put("fontScope", getFontScope());
             settings.put("navPillStyle", getNavPillStyle());
             settings.put("navTintMode", getNavTintMode());
             settings.put("navOpacity", getNavOpacity());
@@ -1402,9 +1430,6 @@ public final class LibraryStore {
             settings.put("navBlur", getNavBlur());
             settings.put("navBlurStrength", getNavBlurStrength());
             settings.put("navGloss", getNavGloss());
-            settings.put("fontFamily", getFontFamily());
-            settings.put("fontScale", getFontScale());
-            settings.put("fontWeight", getFontWeight());
             settings.put("navGlow", getNavGlow());
             settings.put("navMotion", getNavMotion());
             settings.put("navLabelMode", getNavLabelMode());
@@ -1572,6 +1597,8 @@ public final class LibraryStore {
                 setThemeMode(settings.optString("themeMode", "auto"));
                 setCustomAccent(settings.optString("customAccent", ""));
                 setCustomBackground(settings.optString("customBackground", ""));
+                if (settings.has("fontStyle")) setFontStyle(settings.optString("fontStyle", "embedded"));
+                if (settings.has("fontScope")) setFontScope(settings.optString("fontScope", "app"));
                 if (settings.has("navPillStyle")) setNavPillStyle(settings.optString("navPillStyle", "glass"));
                 if (settings.has("navTintMode")) setNavTintMode(settings.optString("navTintMode", "auto"));
                 if (settings.has("navOpacity")) setNavOpacity(settings.optString("navOpacity", "balanced"));
@@ -1579,9 +1606,6 @@ public final class LibraryStore {
                 if (settings.has("navBlur")) setNavBlur(settings.optBoolean("navBlur", true));
                 if (settings.has("navBlurStrength")) setNavBlurStrength(settings.optString("navBlurStrength", "medium"));
                 if (settings.has("navGloss")) setNavGloss(settings.optString("navGloss", "soft"));
-                if (settings.has("fontFamily")) setFontFamily(settings.optString("fontFamily", "system"));
-                if (settings.has("fontScale")) setFontScale(settings.optInt("fontScale", 100));
-                if (settings.has("fontWeight")) setFontWeight(settings.optInt("fontWeight", 400));
                 if (settings.has("navGlow")) setNavGlow(settings.optBoolean("navGlow", true));
                 if (settings.has("navMotion")) setNavMotion(settings.optBoolean("navMotion", true));
                 if (settings.has("navLabelMode")) setNavLabelMode(settings.optString("navLabelMode", "show"));

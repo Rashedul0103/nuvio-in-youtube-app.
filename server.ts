@@ -5,6 +5,8 @@ import https from 'node:https';
 import type { RequestOptions } from 'node:http';
 import { Readable } from 'node:stream';
 import net from 'node:net';
+import fsSync from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -596,6 +598,93 @@ async function startServer() {
       res.status(502).json({
         error: err instanceof Error ? err.message : 'Could not reach Cloudstream repository.',
       });
+    }
+  });
+
+  const EMBEDDED_FONT_DIRS = [
+    path.resolve(__dirname, 'app/src/main/assets/fonts'),
+    path.resolve(__dirname, 'public/fonts'),
+  ];
+  const MAX_EMBEDDED_FONT_BYTES = 10 * 1024 * 1024;
+
+  const findEmbeddedFont = async (): Promise<{
+    fileName: string;
+    fullPath: string;
+    format: 'opentype' | 'truetype';
+    mimeType: string;
+    sizeBytes: number;
+  } | null> => {
+    for (const dir of EMBEDDED_FONT_DIRS) {
+      let entries: fsSync.Dirent[];
+      try {
+        entries = await fsPromises.readdir(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      const candidates = entries
+        .filter((d) => {
+          if (!d.isFile() || d.name.startsWith('.')) return false;
+          const lower = d.name.toLowerCase();
+          return lower.endsWith('.otf') || lower.endsWith('.ttf');
+        })
+        .map((d) => d.name)
+        .sort((a, b) => a.localeCompare(b));
+
+      for (const name of candidates) {
+        const safeName = path.basename(name);
+        if (safeName !== name) continue;
+        const fullPath = path.resolve(dir, safeName);
+        if (!fullPath.startsWith(dir + path.sep)) continue;
+        try {
+          const stat = await fsPromises.lstat(fullPath);
+          if (!stat.isFile() || stat.isSymbolicLink()) continue;
+          if (stat.size <= 0 || stat.size > MAX_EMBEDDED_FONT_BYTES) continue;
+          const isOtf = safeName.toLowerCase().endsWith('.otf');
+          return {
+            fileName: safeName,
+            fullPath,
+            format: isOtf ? 'opentype' : 'truetype',
+            mimeType: isOtf ? 'font/otf' : 'font/ttf',
+            sizeBytes: stat.size,
+          };
+        } catch {
+          // Skip unreadable files.
+        }
+      }
+    }
+    return null;
+  };
+
+  app.get('/api/embedded-font/meta', async (_req, res) => {
+    const found = await findEmbeddedFont();
+    res.setHeader('Cache-Control', 'no-store');
+    if (!found) {
+      res.json({ available: false, fileName: null, format: null, familyLabel: null });
+      return;
+    }
+    const familyLabel = found.fileName.replace(/\.(otf|ttf)$/i, '').replace(/[_-]+/g, ' ').trim();
+    res.json({
+      available: true,
+      fileName: found.fileName,
+      format: found.format,
+      familyLabel: familyLabel || found.fileName,
+    });
+  });
+
+  app.get('/api/embedded-font', async (_req, res) => {
+    const found = await findEmbeddedFont();
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!found) {
+      res.status(404).json({ error: 'No .otf or .ttf font file found in app/src/main/assets/fonts.' });
+      return;
+    }
+    try {
+      const data = await fsPromises.readFile(found.fullPath);
+      res.setHeader('Content-Type', found.mimeType);
+      res.send(data);
+    } catch {
+      res.status(500).json({ error: 'Unable to read embedded font file.' });
     }
   });
 

@@ -559,15 +559,12 @@ test('all user-facing settings are exposed on Android and Web', () => {
     assert.ok(store.includes(`${fn}(`), `LibraryStore.java should define ${fn}`);
   }
 
-  // The web preview still words the dock switches as "Hide"; the app words them as "Show".
   const shared = ['Active pill style', 'Glass tint', 'Frost opacity', 'Translucent navigation bar',
-    'Backdrop blur', 'Navigation bar labels', 'Auto-hide on scroll'];
-  for (const label of [...shared, 'Compact height', 'Show Telegram button', 'Show Library button',
-    'Show floating Search button', 'Reset Navigation Bar']) {
+    'Backdrop blur', 'Navigation bar labels', 'Auto-hide on scroll',
+    'Narrow navigation bar', 'Hide Telegram button', 'Hide Library button',
+    'Hide Search button', 'Reset navigation bar'];
+  for (const label of shared) {
     assert.ok(activity.includes(label), `StremioActivity.java should expose "${label}"`);
-  }
-  for (const label of [...shared, 'Narrow navigation bar', 'Hide Telegram button', 'Hide Library button',
-    'Hide Search button', 'Reset navigation bar']) {
     assert.ok(preview.includes(label), `MobilePreview.tsx should expose "${label}"`);
   }
 });
@@ -670,4 +667,43 @@ test('Android and Web share 4 demo hero presets, 55%/60% height caps, and 5 elem
     assert.ok(preview.includes(label), `MobilePreview.tsx should expose "${label}"`);
   }
 });
+
+test('Android and Web expose Appearance Type card and auto-discover assets/fonts', () => {
+  const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
+  const byName = (name: string) => {
+    const found = files.find((f) => f.path.endsWith(`/${name}`));
+    assert.ok(found, `${name} should exist`);
+    return found.content;
+  };
+
+  const store = byName('LibraryStore.java');
+  for (const fn of [
+    'getFontStyle',
+    'setFontStyle',
+    'getFontScope',
+    'setFontScope',
+    'getFontFamily',
+    'getFontName',
+    'getFontScale',
+    'getFontWeight',
+  ]) {
+    assert.ok(store.includes(`${fn}(`), `LibraryStore.java should define ${fn}`);
+  }
+  assert.ok(byName('FontKit.java').includes('class FontKit'), 'FontKit.java should be synced');
+  assert.ok(store.includes('"fontStyle"'), 'LibraryStore.java backup JSON should include fontStyle');
+  assert.ok(store.includes('"fontScope"'), 'LibraryStore.java backup JSON should include fontScope');
+
+  const activity = byName('StremioActivity.java');
+  assert.ok(activity.includes('getAssets().list("fonts")'), 'StremioActivity.java should discover fonts in assets/fonts');
+  assert.ok(activity.includes('Typeface.createFromAsset('), 'StremioActivity.java should load asset .otf/.ttf fonts');
+
+  const preview = readFileSync(join(process.cwd(), 'src/components/MobilePreview.tsx'), 'utf8');
+  assert.ok(preview.includes('/api/embedded-font/meta'), 'MobilePreview.tsx should probe /api/embedded-font/meta');
+
+  for (const label of ['Type', 'Embedded', 'Geometric', 'System', 'Whole app', 'Titles & cards']) {
+    assert.ok(activity.includes(`"${label}"`), `StremioActivity.java should expose "${label}"`);
+    assert.ok(preview.includes(label), `MobilePreview.tsx should expose "${label}"`);
+  }
+});
+
 

@@ -12,12 +12,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
   Cloud,
   Copy,
   Download,
   Film,
   Folder,
   HardDrive,
+  History,
   Home,
   Info,
   Library,
@@ -30,12 +32,14 @@ import {
   Plus,
   Puzzle,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
   Star,
   Trash2,
   Tv,
+  Upload,
   User,
   Volume2,
   WifiOff,
@@ -71,6 +75,8 @@ import {
   saveRecentSearches,
 } from '../lib/storage';
 import type {
+  AppFontScope,
+  AppFontStyle,
   CollectionFolder,
   HeroStylePreset,
   InstalledAddon,
@@ -680,7 +686,9 @@ export function MobilePreview({
   const [addonInstallError, setAddonInstallError] = useState<string | null>(null);
   const [copiedAddonUrl, setCopiedAddonUrl] = useState<string | null>(null);
   const [addonTestStatus, setAddonTestStatus] = useState<Record<string, { state: 'testing' | 'ok' | 'err'; message: string }>>({});
-  const [confirmAction, setConfirmAction] = useState<null | 'clear-cw' | 'clear-watched' | 'reset-settings' | 'delete-row'>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    null | 'clear-cache' | 'clear-cw' | 'clear-watched' | 'reset-settings' | 'delete-row'
+  >(null);
   const [pendingDeleteRow, setPendingDeleteRow] = useState<{ key: string; title: string; isCollection?: boolean; collectionId?: string } | null>(null);
 
   // Android-matched Settings navigation & subpage states
@@ -697,6 +705,12 @@ export function MobilePreview({
   const [customMaxSizeError, setCustomMaxSizeError] = useState<string | null>(null);
   const [addingInstantPlayAddon, setAddingInstantPlayAddon] = useState(false);
   const [addingInstantPlayLang, setAddingInstantPlayLang] = useState(false);
+  const [embeddedFontMeta, setEmbeddedFontMeta] = useState<{
+    available: boolean;
+    fileName: string | null;
+    format: string | null;
+    familyLabel: string | null;
+  }>({ available: false, fileName: null, format: null, familyLabel: null });
   const importBackupInputRef = useRef<HTMLInputElement | null>(null);
   const importCollectionsInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -749,6 +763,53 @@ export function MobilePreview({
   useEffect(() => {
     saveNuvioLayout(layoutPrefs);
   }, [layoutPrefs]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let addedFace: FontFace | null = null;
+    (async () => {
+      try {
+        const res = await fetch('/api/embedded-font/meta');
+        if (!res.ok) return;
+        const meta = (await res.json()) as {
+          available?: boolean;
+          fileName?: string | null;
+          format?: string | null;
+          familyLabel?: string | null;
+        };
+        if (cancelled) return;
+        setEmbeddedFontMeta({
+          available: Boolean(meta.available),
+          fileName: meta.fileName ?? null,
+          format: meta.format ?? null,
+          familyLabel: meta.familyLabel ?? null,
+        });
+        if (meta.available && meta.fileName && typeof FontFace !== 'undefined') {
+          const face = new FontFace(
+            'TubeStreamEmbedded',
+            `url(/api/embedded-font?v=${encodeURIComponent(meta.fileName)})`
+          );
+          const loaded = await face.load();
+          if (!cancelled) {
+            document.fonts.add(loaded);
+            addedFace = loaded;
+          }
+        }
+      } catch {
+        // Offline or static environment; geometric sans fallback stays active.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (addedFace && typeof document !== 'undefined') {
+        try {
+          document.fonts.delete(addedFace);
+        } catch {
+          // Ignore cleanup errors.
+        }
+      }
+    };
+  }, []);
 
   useEffect(() => {
     saveRecentSearches(recentSearches);
@@ -2336,8 +2397,25 @@ export function MobilePreview({
   const customBgHex = normalizeHex(layoutPrefs.customBackground, '#101014');
   const customAccentHex = normalizeHex(layoutPrefs.customAccent, '#7C4DFF');
   const isCustomDark = isColorDarkHex(customBgHex);
-  const customThemeStyle: React.CSSProperties | undefined =
-    effectiveTheme === 'custom'
+  const activeFontStyle: AppFontStyle =
+    layoutPrefs.fontStyle === 'geometric' || layoutPrefs.fontStyle === 'system'
+      ? layoutPrefs.fontStyle
+      : 'embedded';
+  const activeFontScope: AppFontScope = layoutPrefs.fontScope === 'titles' ? 'titles' : 'app';
+  const geometricFontStack = `'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif`;
+  const systemFontStack = `system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
+  const embeddedFontStack = embeddedFontMeta.available
+    ? `'TubeStreamEmbedded', ${geometricFontStack}`
+    : geometricFontStack;
+  const resolvedFontStack =
+    activeFontStyle === 'system'
+      ? systemFontStack
+      : activeFontStyle === 'geometric'
+      ? geometricFontStack
+      : embeddedFontStack;
+
+  const customThemeStyle: React.CSSProperties = {
+    ...(effectiveTheme === 'custom'
       ? (() => {
           const toward = isCustomDark ? '#FFFFFF' : '#000000';
           const [tr, tg, tb] = parseHexRgb(toward);
@@ -2354,7 +2432,10 @@ export function MobilePreview({
             ['--yt-on-accent-container' as string]: mixHex(customAccentHex, toward, 0.42),
           };
         })()
-      : undefined;
+      : {}),
+    ['--font-display' as string]: resolvedFontStack,
+    ...(activeFontScope === 'app' ? { fontFamily: resolvedFontStack } : {}),
+  };
 
   const isDarkPreview =
     effectiveTheme === 'custom'
@@ -2460,26 +2541,58 @@ export function MobilePreview({
   };
 
   const cacheStats = useMemo(() => {
-    void cacheClearedAt;
-    let totalBytes = 0;
+    let catalogBytes = 0;
+    let catalogFileCount = 0;
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i) || '';
         const v = localStorage.getItem(k) || '';
         if (k.includes('tubestream') || k.includes('nuvio') || k.includes('catalog')) {
-          totalBytes += (k.length + v.length) * 2;
+          catalogBytes += (k.length + v.length) * 2;
+          catalogFileCount += 1;
         }
       }
     } catch {
       // Ignore storage access errors in private mode.
     }
-    const mb = totalBytes / (1024 * 1024);
-    const catalogCount = catalogRows.length;
-    const posterCount = catalogRows.reduce((acc, r) => acc + r.items.length, 0);
+    const posterCount = cacheClearedAt > 0
+      ? 0
+      : catalogRows.reduce((acc, r) => acc + r.items.length, 0);
+    const effectiveCatalogFiles = cacheClearedAt > 0 ? 0 : Math.max(catalogRows.length, catalogFileCount);
+    const effectiveCatalogBytes = cacheClearedAt > 0 ? 0 : catalogBytes;
+    const posterBytes = posterCount * 42 * 1024;
+    const totalBytes = posterBytes + effectiveCatalogBytes;
+    const totalFiles = posterCount + effectiveCatalogFiles;
+
+    const formatParts = (bytes: number) => {
+      if (bytes <= 0) return { num: '0.0', unit: 'MB', label: '0 B' };
+      if (bytes < 1024) return { num: String(bytes), unit: 'B', label: `${bytes} B` };
+      const kb = bytes / 1024;
+      if (kb < 1024) return { num: String(Math.round(kb)), unit: 'KB', label: `${Math.round(kb)} KB` };
+      const mb = kb / 1024;
+      return { num: mb.toFixed(1), unit: 'MB', label: `${mb.toFixed(1)} MB` };
+    };
+
+    const totalFmt = formatParts(totalBytes);
+    const posterFmt = formatParts(posterBytes);
+    const catalogFmt = formatParts(effectiveCatalogBytes);
+
     return {
-      summary: mb < 0.05 ? `${Math.max(1, Math.round(totalBytes / 1024))} KB` : `${mb.toFixed(1)} MB`,
+      summary: totalFmt.label,
+      totalNum: totalFmt.num,
+      totalUnit: totalFmt.unit,
+      totalBytes,
+      totalFiles,
+      posterFiles: posterCount,
+      posterBytes,
+      posterSize: posterFmt.label,
+      catalogFiles: effectiveCatalogFiles,
+      catalogBytes: effectiveCatalogBytes,
+      catalogSize: catalogFmt.label,
+      postersPct: totalBytes > 0 ? (posterBytes / totalBytes) * 100 : 0,
+      catalogPct: totalBytes > 0 ? (effectiveCatalogBytes / totalBytes) * 100 : 0,
       posters: `${posterCount} cached posters in session`,
-      catalogs: `${catalogCount} catalog${catalogCount === 1 ? '' : 's'} · ${Math.max(1, Math.round(totalBytes / 1024))} KB stored`,
+      catalogs: `${effectiveCatalogFiles} catalog${effectiveCatalogFiles === 1 ? '' : 's'} · ${catalogFmt.label} stored`,
     };
   }, [catalogRows, cacheClearedAt]);
 
@@ -3053,7 +3166,7 @@ export function MobilePreview({
                                   />
                                 </div>
                                 {(layoutPrefs.showPosterTitles ?? true) && (
-                                  <p className="text-[11px] font-medium leading-tight truncate">{item.name}</p>
+                                  <p className="font-display text-[11px] font-medium leading-tight truncate">{item.name}</p>
                                 )}
                               </button>
                             ))}
@@ -3074,7 +3187,7 @@ export function MobilePreview({
                                   />
                                 </div>
                                 {(layoutPrefs.showPosterTitles ?? true) && (
-                                  <p className="text-[11px] font-medium leading-tight truncate">{item.name}</p>
+                                  <p className="font-display text-[11px] font-medium leading-tight truncate">{item.name}</p>
                                 )}
                               </button>
                             ))}
@@ -3116,7 +3229,7 @@ export function MobilePreview({
                                 />
                               </div>
                               {(layoutPrefs.showPosterTitles ?? true) && (
-                                <p className="text-[11px] font-medium leading-tight truncate">{item.name}</p>
+                                <p className="font-display text-[11px] font-medium leading-tight truncate">{item.name}</p>
                               )}
                             </button>
                           ))}
@@ -4179,7 +4292,7 @@ export function MobilePreview({
                           <SettingsNavRow
                             icon={Palette}
                             title="Appearance"
-                            subtitle="Theme and poster density"
+                            subtitle="Theme, typography and poster density"
                             value={`${getThemeDisplayName(layoutPrefs.themeMode)} · ${
                               layoutPrefs.posterSize === 'compact' ? 'Compact' : 'Standard'
                             }`}
@@ -4478,6 +4591,61 @@ export function MobilePreview({
                             }
                           />
                         </div>
+                      </SettingsCard>
+
+                      <SettingsSectionHeader title="Type" />
+                      <SettingsCard className="p-3 space-y-2.5">
+                        <div
+                          className="rounded-[12px] border border-[var(--yt-border)] bg-[var(--yt-surface-2)]/70 px-3 py-2.5"
+                          style={{ fontFamily: resolvedFontStack }}
+                        >
+                          <p className="text-[10px] font-bold tracking-[0.08em] uppercase text-[var(--yt-muted)]">
+                            LIVE PREVIEW
+                          </p>
+                          <p className="text-[18px] font-bold tracking-[-0.02em] leading-tight pt-0.5 text-[var(--yt-text)]">
+                            Dune: Part Two
+                          </p>
+                          <p className="text-[11.5px] text-[var(--yt-muted)] pt-0.5 tabular-nums">
+                            2024 · Sci-Fi · 2h 46m
+                          </p>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <p className="text-[13px] font-bold">Font</p>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 'embedded', label: 'Embedded' },
+                              { id: 'geometric', label: 'Geometric' },
+                              { id: 'system', label: 'System' },
+                            ] as const}
+                            value={activeFontStyle}
+                            onChange={(val) =>
+                              setLayoutPrefs((p) => ({ ...p, fontStyle: val }))
+                            }
+                          />
+                        </div>
+
+                        <div className="h-px bg-[var(--yt-border)]" />
+
+                        <div className="space-y-1.5">
+                          <p className="text-[13px] font-bold">Apply to</p>
+                          <SettingsSegmentedRow
+                            options={[
+                              { id: 'app', label: 'Whole app' },
+                              { id: 'titles', label: 'Titles & cards' },
+                            ] as const}
+                            value={activeFontScope}
+                            onChange={(val) =>
+                              setLayoutPrefs((p) => ({ ...p, fontScope: val }))
+                            }
+                          />
+                        </div>
+
+                        <p className="text-[11px] text-[var(--yt-muted)] leading-snug pt-0.5">
+                          {embeddedFontMeta.available && embeddedFontMeta.fileName
+                            ? `Active GitHub font: ${embeddedFontMeta.fileName} · Applied automatically on launch.`
+                            : 'Using geometric sans fallback until you upload a .otf or .ttf into app/src/main/assets/fonts/ on GitHub.'}
+                        </p>
                       </SettingsCard>
 
                       <SettingsSectionHeader title="Navigation Bar" />
@@ -6047,94 +6215,276 @@ export function MobilePreview({
                   })()}
 
                   {/* SUB-PAGE 6: DATA & STORAGE */}
-                  {settingsPage === 'data' && (
-                    <>
-                      <SettingsSectionHeader title="Cache usage" />
-                      <SettingsCard className="p-3 space-y-2">
-                        <div className="flex items-center justify-between text-[12px]">
-                          <span className="font-semibold">Posters cache</span>
-                          <span className="text-[var(--yt-muted)] text-[11px] tabular-nums">
-                            {cacheStats.posters}
-                          </span>
-                        </div>
-                        <div className="h-px bg-[var(--yt-border)]" />
-                        <div className="flex items-center justify-between text-[12px]">
-                          <span className="font-semibold">Catalog &amp; metadata cache</span>
-                          <span className="text-[var(--yt-muted)] text-[11px] tabular-nums">
-                            {cacheStats.catalogs}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            try {
-                              const keysToRemove: string[] = [];
-                              for (let i = 0; i < localStorage.length; i++) {
-                                const k = localStorage.key(i) || '';
-                                if (k.includes('catalog_cache')) keysToRemove.push(k);
-                              }
-                              for (const k of keysToRemove) localStorage.removeItem(k);
-                            } catch {
-                              // Ignore storage restrictions.
-                            }
-                            setCacheClearedAt(Date.now());
-                            setCatalogRefreshNonce((n) => n + 1);
-                            showNotice('Image & catalog cache cleared');
-                          }}
-                          className="w-full h-9.5 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-bg)] hover:bg-[var(--yt-surface-2)] text-[12px] font-semibold transition-colors mt-1"
-                        >
-                          Clear image &amp; catalog cache
-                        </button>
-                      </SettingsCard>
-
-                      <SettingsSectionHeader title="Backup & Restore" />
-                      <SettingsCard className="p-3 space-y-2.5">
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={exportBackupJson}
-                            className="flex-1 h-10 rounded-[10px] bg-[var(--yt-accent)] hover:opacity-90 text-white text-[12px] font-semibold transition-[background-color,opacity]"
+                  {settingsPage === 'data' && (() => {
+                    const watchedCount = Object.values(watchedIds).filter(Boolean).length;
+                    const hasCache = cacheStats.totalBytes > 0;
+                    const backupTags = ['Addons', 'Library', 'Home rows', 'Progress', 'Settings & theme'];
+                    return (
+                      <div className="space-y-4 pt-1 pb-3">
+                        {/* SECTION 1: CACHE USAGE */}
+                        <div>
+                          <div className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] px-1 mb-2">
+                            Cache usage
+                          </div>
+                          <section
+                            className="relative overflow-hidden rounded-[22px] border border-[var(--yt-border)] p-4 shadow-[0_14px_32px_-18px_rgba(0,0,0,0.5)]"
+                            style={{
+                              background:
+                                'radial-gradient(ellipse 80% 55% at 88% 0%, color-mix(in srgb, var(--yt-accent) 20%, transparent), transparent 65%), var(--yt-surface)',
+                            }}
                           >
-                            Export backup
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => importBackupInputRef.current?.click()}
-                            className="flex-1 h-10 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-bg)] hover:bg-[var(--yt-surface-2)] text-[12px] font-semibold transition-colors"
-                          >
-                            Import backup
-                          </button>
-                        </div>
-                        <p className="text-[11px] text-[var(--yt-muted)] leading-snug">
-                          Saves addons, library, Home row layout, progress &amp; settings (including theme) via Android&apos;s built-in file picker.
-                        </p>
-                      </SettingsCard>
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <div className="text-[11px] font-semibold text-[var(--yt-muted)] mb-1">
+                                  Total cached data
+                                </div>
+                                <div className="flex items-baseline gap-1 leading-none">
+                                  <span className="text-[30px] font-extrabold tracking-[-0.04em] tabular-nums">
+                                    {cacheStats.totalNum}
+                                  </span>
+                                  <span className="text-[13px] font-bold text-[var(--yt-muted)]">
+                                    {cacheStats.totalUnit}
+                                  </span>
+                                </div>
+                              </div>
+                              <span
+                                className="inline-flex items-center px-2.5 py-1 rounded-full text-[10.5px] font-bold tabular-nums whitespace-nowrap border"
+                                style={{
+                                  backgroundColor: 'color-mix(in srgb, var(--yt-accent) 18%, transparent)',
+                                  borderColor: 'color-mix(in srgb, var(--yt-accent) 36%, transparent)',
+                                  color: 'color-mix(in srgb, var(--yt-accent) 55%, var(--yt-text))',
+                                }}
+                              >
+                                {cacheStats.totalFiles} {cacheStats.totalFiles === 1 ? 'file' : 'files'}
+                              </span>
+                            </div>
 
-                      <SettingsSectionHeader title="Cleanup" />
-                      <SettingsCard className="px-3 py-1">
-                        <SettingsActionRow
-                          title="Clear continue watching"
-                          subtitle="Removes saved resume timestamps"
-                          onClick={() => setConfirmAction('clear-cw')}
-                        />
-                        <div className="h-px bg-[var(--yt-border)]" />
-                        <SettingsActionRow
-                          title="Clear watched history"
-                          subtitle={`Watched items: ${
-                            Object.values(watchedIds).filter(Boolean).length
-                          }`}
-                          onClick={() => setConfirmAction('clear-watched')}
-                        />
-                        <div className="h-px bg-[var(--yt-border)]" />
-                        <SettingsActionRow
-                          title="Reset settings to defaults"
-                          subtitle="Keeps addons & saved library intact"
-                          danger
-                          onClick={() => setConfirmAction('reset-settings')}
-                        />
-                      </SettingsCard>
-                    </>
-                  )}
+                            {/* Segmented Storage Bar */}
+                            <div className="mt-3.5 mb-3 h-2.5 rounded-full bg-black/40 border border-white/[0.06] p-[1px] flex gap-0.5 overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all duration-500"
+                                style={{
+                                  width: `${cacheStats.postersPct.toFixed(1)}%`,
+                                  background:
+                                    'linear-gradient(90deg, var(--yt-accent) 0%, color-mix(in srgb, var(--yt-accent) 82%, white) 100%)',
+                                }}
+                              />
+                              <div
+                                className="h-full rounded-full transition-all duration-500"
+                                style={{
+                                  width: `${cacheStats.catalogPct.toFixed(1)}%`,
+                                  background: 'linear-gradient(90deg, #0EA5E9 0%, #38BDF8 100%)',
+                                }}
+                              />
+                            </div>
+
+                            {/* Breakdown Rows */}
+                            <div className="space-y-2 mb-3.5">
+                              <div className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[13px] bg-black/20 border border-white/[0.06]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: 'var(--yt-accent)' }}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-[12.5px] font-semibold leading-tight truncate">
+                                      Posters cache
+                                    </div>
+                                    <div className="text-[10.5px] text-[var(--yt-muted)] tabular-nums mt-0.5">
+                                      {cacheStats.posterFiles} {cacheStats.posterFiles === 1 ? 'file' : 'files'}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="text-[12.5px] font-bold tabular-nums shrink-0">
+                                  {cacheStats.posterSize}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[13px] bg-black/20 border border-white/[0.06]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="h-2.5 w-2.5 rounded-full shrink-0 bg-[#38BDF8]" />
+                                  <div className="min-w-0">
+                                    <div className="text-[12.5px] font-semibold leading-tight truncate">
+                                      Catalog &amp; metadata cache
+                                    </div>
+                                    <div className="text-[10.5px] text-[var(--yt-muted)] tabular-nums mt-0.5">
+                                      {cacheStats.catalogFiles} {cacheStats.catalogFiles === 1 ? 'file' : 'files'}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="text-[12.5px] font-bold tabular-nums shrink-0">
+                                  {cacheStats.catalogSize}
+                                </span>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={!hasCache}
+                              onClick={() => setConfirmAction('clear-cache')}
+                              className="w-full h-11 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.11] text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              Clear image &amp; catalog cache
+                            </button>
+                          </section>
+                        </div>
+
+                        {/* SECTION 2: BACKUP & RESTORE */}
+                        <div>
+                          <div className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] px-1 mb-2">
+                            Backup &amp; Restore
+                          </div>
+                          <section className="rounded-[22px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-4 space-y-3">
+                            <div className="flex items-center gap-3">
+                              <div
+                                className="h-9.5 w-9.5 rounded-[13px] border grid place-items-center shrink-0"
+                                style={{
+                                  backgroundColor: 'color-mix(in srgb, var(--yt-accent) 18%, transparent)',
+                                  borderColor: 'color-mix(in srgb, var(--yt-accent) 34%, transparent)',
+                                  color: 'color-mix(in srgb, var(--yt-accent) 55%, var(--yt-text))',
+                                }}
+                              >
+                                <Download className="h-4.5 w-4.5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-[14px] font-bold leading-tight">
+                                  Portable JSON backup
+                                </div>
+                                <div className="text-[11px] text-[var(--yt-muted)] leading-snug mt-0.5">
+                                  Uses Android&apos;s built-in file picker to save or restore everything below.
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={exportBackupJson}
+                                className="h-11 rounded-full text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
+                                style={{
+                                  background:
+                                    'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                                  boxShadow:
+                                    '0 8px 20px -10px color-mix(in srgb, var(--yt-accent) 70%, transparent)',
+                                }}
+                              >
+                                <Upload className="h-3.5 w-3.5" />
+                                Export backup
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => importBackupInputRef.current?.click()}
+                                className="h-11 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.11] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                Import backup
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {backupTags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="px-2 py-1 rounded-full text-[10px] font-semibold bg-black/20 border border-white/[0.08] text-[var(--yt-muted)]"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          </section>
+                        </div>
+
+                        {/* SECTION 3: CLEANUP */}
+                        <div>
+                          <div className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)] px-1 mb-2">
+                            Cleanup
+                          </div>
+                          <section className="rounded-[22px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction('clear-cw')}
+                              className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2.5 rounded-[16px] hover:bg-white/[0.06] text-left transition-colors"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="h-9.5 w-9.5 rounded-[13px] border border-[#FBBF24]/30 bg-[#FBBF24]/15 text-[#FBBF24] grid place-items-center shrink-0">
+                                  <Clock className="h-4.5 w-4.5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-[13px] font-semibold leading-tight">
+                                    Clear continue watching
+                                  </div>
+                                  <div className="text-[11px] text-[var(--yt-muted)] mt-0.5 truncate">
+                                    {progressList.length > 0
+                                      ? 'Removes saved resume timestamps'
+                                      : 'No saved resume timestamps'}
+                                  </div>
+                                </div>
+                              </div>
+                              <ChevronRight className="h-4 w-4 text-[var(--yt-muted)] shrink-0" />
+                            </button>
+
+                            <div className="h-px mx-3 bg-[var(--yt-border)]" />
+
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction('clear-watched')}
+                              className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2.5 rounded-[16px] hover:bg-white/[0.06] text-left transition-colors"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="h-9.5 w-9.5 rounded-[13px] border border-[#38BDF8]/30 bg-[#38BDF8]/15 text-[#38BDF8] grid place-items-center shrink-0">
+                                  <History className="h-4.5 w-4.5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-[13px] font-semibold leading-tight">
+                                    Clear watched history
+                                  </div>
+                                  <div className="text-[11px] text-[var(--yt-muted)] tabular-nums mt-0.5 truncate">
+                                    Watched items: {watchedCount}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums border ${
+                                    watchedCount > 0
+                                      ? 'bg-[#38BDF8]/15 text-[#BAE6FD] border-[#38BDF8]/25'
+                                      : 'bg-white/[0.06] text-[var(--yt-muted)] border-white/10'
+                                  }`}
+                                >
+                                  {watchedCount}
+                                </span>
+                                <ChevronRight className="h-4 w-4 text-[var(--yt-muted)]" />
+                              </div>
+                            </button>
+
+                            <div className="h-px mx-3 bg-[var(--yt-border)]" />
+
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction('reset-settings')}
+                              className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2.5 rounded-[16px] hover:bg-white/[0.06] text-left transition-colors"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="h-9.5 w-9.5 rounded-[13px] border border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171] grid place-items-center shrink-0">
+                                  <RotateCcw className="h-4.5 w-4.5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-[13px] font-semibold leading-tight text-[#FCA5A5]">
+                                    Reset settings to defaults
+                                  </div>
+                                  <div className="text-[11px] text-[var(--yt-muted)] mt-0.5 truncate">
+                                    Keeps addons &amp; saved library intact
+                                  </div>
+                                </div>
+                              </div>
+                              <ChevronRight className="h-4 w-4 text-[var(--yt-muted)] shrink-0" />
+                            </button>
+                          </section>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* SUB-PAGE: ACCOUNT & BACKUP */}
                   {settingsPage === 'account' && (
@@ -6456,31 +6806,19 @@ export function MobilePreview({
                     );
                   })()}
 
-                  {/* Inline Confirmation dialog */}
-                  {confirmAction && (
+                  {/* Inline Confirmation dialog (Home row deletion) */}
+                  {confirmAction === 'delete-row' && (
                     <div
                       className="p-3 rounded-[12px] border border-[#FF4E45]/45 bg-[#FF4E45]/10 space-y-2 mt-2"
                     >
                       <p className="text-[11.5px] font-semibold leading-snug">
-                        {confirmAction === 'clear-cw'
-                          ? 'Clear all continue watching entries?'
-                          : confirmAction === 'clear-watched'
-                          ? 'Clear your entire watched history?'
-                          : confirmAction === 'delete-row'
-                          ? `Delete “${pendingDeleteRow?.title ?? 'row'}”?`
-                          : 'Reset all layout & playback settings to defaults?'}
+                        {`Delete “${pendingDeleteRow?.title ?? 'row'}”?`}
                       </p>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
-                            if (confirmAction === 'clear-cw') {
-                              onProgressChange([]);
-                              showNotice('Continue watching cleared');
-                            } else if (confirmAction === 'clear-watched') {
-                              onWatchedChange({});
-                              showNotice('Watched history cleared');
-                            } else if (confirmAction === 'delete-row' && pendingDeleteRow) {
+                            if (pendingDeleteRow) {
                               if (pendingDeleteRow.isCollection && pendingDeleteRow.collectionId) {
                                 onCollectionsChange(
                                   collections.map((c) =>
@@ -6496,19 +6834,13 @@ export function MobilePreview({
                                 }));
                               }
                               showNotice(`Removed ${pendingDeleteRow.title}`);
-                            } else {
-                              setLayoutPrefs(DEFAULT_NUVIO_LAYOUT);
-                              setHomeRowOrder([]);
-                              setHiddenHomeRows({});
-                              setRemovedHomeRows({});
-                              showNotice('Settings reset to defaults');
                             }
                             setConfirmAction(null);
                             setPendingDeleteRow(null);
                           }}
                           className="h-7.5 px-3 rounded-[8px] bg-[var(--yt-accent)] text-white text-[11px] font-semibold"
                         >
-                          {confirmAction === 'delete-row' ? 'Delete' : 'Confirm'}
+                          Delete
                         </button>
                         <button
                           type="button"
@@ -7749,6 +8081,124 @@ export function MobilePreview({
           </div>
         </div>
       )}
+
+      {/* Bottom-Sheet Confirmation for Data & Storage actions (scoped to phone frame) */}
+      {confirmAction && confirmAction !== 'delete-row' && (() => {
+        const watchedCount = Object.values(watchedIds).filter(Boolean).length;
+        const cfg =
+          confirmAction === 'clear-cache'
+            ? {
+                title: 'Clear image & catalog cache?',
+                body: `Frees ${cacheStats.summary} across ${cacheStats.totalFiles} cached files. Posters and catalog info will re-download automatically as you browse.`,
+                confirmLabel: 'Clear cache',
+                danger: false,
+                badgeClass: 'border-[var(--yt-accent)]/35 bg-[var(--yt-accent)]/20 text-[var(--yt-accent)]',
+                icon: <Trash2 className="h-4.5 w-4.5" />,
+              }
+            : confirmAction === 'clear-cw'
+            ? {
+                title: 'Clear continue watching?',
+                body: "Removes all saved resume timestamps. Your library and watched history won't be affected.",
+                confirmLabel: 'Clear list',
+                danger: true,
+                badgeClass: 'border-[#FBBF24]/30 bg-[#FBBF24]/15 text-[#FBBF24]',
+                icon: <Clock className="h-4.5 w-4.5" />,
+              }
+            : confirmAction === 'clear-watched'
+            ? {
+                title: 'Clear watched history?',
+                body: `Removes ${watchedCount} watched items from your history. Saved library items stay intact.`,
+                confirmLabel: 'Clear history',
+                danger: true,
+                badgeClass: 'border-[#38BDF8]/30 bg-[#38BDF8]/15 text-[#38BDF8]',
+                icon: <History className="h-4.5 w-4.5" />,
+              }
+            : {
+                title: 'Reset settings to defaults?',
+                body: 'Restores theme, layout, and playback settings to default values. Your addons and saved library remain intact.',
+                confirmLabel: 'Reset settings',
+                danger: true,
+                badgeClass: 'border-[#F87171]/30 bg-[#F87171]/15 text-[#F87171]',
+                icon: <RotateCcw className="h-4.5 w-4.5" />,
+              };
+        return (
+          <div
+            className="absolute inset-0 z-50 flex items-end p-3.5 bg-black/60 backdrop-blur-[4px]"
+            onClick={() => setConfirmAction(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full rounded-[26px] border border-white/15 bg-[var(--yt-surface)] p-4 shadow-[0_-10px_40px_rgba(0,0,0,0.55)]"
+            >
+              <div className="w-9 h-1 rounded-full bg-white/20 mx-auto mb-3.5" />
+              <div className="flex items-center gap-2.5 mb-2.5">
+                <div className={`h-9.5 w-9.5 rounded-[13px] border grid place-items-center shrink-0 ${cfg.badgeClass}`}>
+                  {cfg.icon}
+                </div>
+                <h3 className="text-[15.5px] font-bold tracking-[-0.01em]">{cfg.title}</h3>
+              </div>
+              <p className="text-[12.5px] leading-relaxed text-[var(--yt-muted)] mb-4">
+                {cfg.body}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction(null)}
+                  className="h-11 rounded-full border border-[var(--yt-border)] bg-white/[0.06] hover:bg-white/[0.11] text-[13px] font-semibold transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirmAction === 'clear-cache') {
+                      const freed = cacheStats.summary;
+                      const files = cacheStats.totalFiles;
+                      try {
+                        const keysToRemove: string[] = [];
+                        for (let i = 0; i < localStorage.length; i++) {
+                          const k = localStorage.key(i) || '';
+                          if (k.includes('catalog_cache')) keysToRemove.push(k);
+                        }
+                        for (const k of keysToRemove) localStorage.removeItem(k);
+                      } catch {
+                        // Ignore storage restrictions.
+                      }
+                      setCacheClearedAt(Date.now());
+                      setCatalogRefreshNonce((n) => n + 1);
+                      showNotice(`Cleared ${freed} (${files} files)`);
+                    } else if (confirmAction === 'clear-cw') {
+                      onProgressChange([]);
+                      showNotice('Continue watching cleared');
+                    } else if (confirmAction === 'clear-watched') {
+                      onWatchedChange({});
+                      showNotice('Watched history cleared');
+                    } else {
+                      setLayoutPrefs(DEFAULT_NUVIO_LAYOUT);
+                      setHomeRowOrder([]);
+                      setHiddenHomeRows({});
+                      setRemovedHomeRows({});
+                      showNotice('Settings reset to defaults');
+                    }
+                    setConfirmAction(null);
+                    setPendingDeleteRow(null);
+                  }}
+                  className="h-11 rounded-full text-white text-[13px] font-bold transition-all active:scale-[0.98]"
+                  style={{
+                    background: cfg.danger
+                      ? 'linear-gradient(180deg, #F87171 0%, #EF4444 100%)'
+                      : 'linear-gradient(180deg, color-mix(in srgb, var(--yt-accent) 84%, white) 0%, var(--yt-accent) 100%)',
+                  }}
+                >
+                  {cfg.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <NuvioPlayerPreviewModal
         open={showPlayerDemo}
