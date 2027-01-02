@@ -359,6 +359,18 @@ public final class UiIcons {
                 c.drawPath(poly(false, 15.8f, 7.7f, 18.6f, 10.5f), p);
                 c.drawPath(poly(false, 18.2f, 5.3f, 20.6f, 7.7f), p);
                 break;
+            case "chevron_up":
+                c.drawPath(poly(false, 6f, 15f, 12f, 9f, 18f, 15f), p);
+                break;
+            case "chevron_down":
+                c.drawPath(poly(false, 6f, 9f, 12f, 15f, 18f, 9f), p);
+                break;
+            case "sort":
+                c.drawPath(poly(false, 3.5f, 16f, 7.5f, 20f, 11.5f, 16f), p);
+                c.drawLine(7.5f, 20f, 7.5f, 4f, p);
+                c.drawPath(poly(false, 20.5f, 8f, 16.5f, 4f, 12.5f, 8f), p);
+                c.drawLine(16.5f, 4f, 16.5f, 20f, p);
+                break;
             default: // "movie"
                 c.drawRoundRect(new RectF(3.5f, 5f, 20.5f, 19f), 2.5f, 2.5f, p);
                 fill(c, p, poly(true, 10f, 9f, 15f, 12f, 10f, 15f));

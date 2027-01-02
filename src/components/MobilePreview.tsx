@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpCircle,
+  ArrowUpDown,
   Bookmark,
   Captions,
   Check,
@@ -26,6 +27,7 @@ import {
   Info,
   KeyRound,
   Library,
+  Link2,
   Loader2,
   Lock,
   LogOut,
@@ -651,7 +653,71 @@ export function MobilePreview({
   const [previewTgCacheLimit, setPreviewTgCacheLimit] = useState<'512 MB' | '1.5 GB' | '3 GB'>('1.5 GB');
   const [previewTgCacheUsedLabel, setPreviewTgCacheUsedLabel] = useState('0 KB');
   const [previewTgCacheUsedPct, setPreviewTgCacheUsedPct] = useState(0);
-  const [previewPluginTab, setPreviewPluginTab] = useState<'overview' | 'add' | 'repos' | 'providers'>('overview');
+  const [previewAddonFilter, setPreviewAddonFilter] = useState<'all' | 'active' | 'paused' | 'issues'>('all');
+  const [csActiveRepoView, setCsActiveRepoView] = useState<string | null>(null);
+  const [previewPluginConsent, setPreviewPluginConsent] = useState(true);
+  const [previewPluginEnabled, setPreviewPluginEnabled] = useState(true);
+  const [previewPluginGroupByRepo, setPreviewPluginGroupByRepo] = useState(false);
+  const [previewPluginAutoUpdate, setPreviewPluginAutoUpdate] = useState(true);
+  const [previewPluginBanner, setPreviewPluginBanner] = useState<string | null>(
+    'Installed All-In-One-Nuvio: 63 cached, 1 failed.'
+  );
+  const [previewPluginDraftUrl, setPreviewPluginDraftUrl] = useState('');
+  const [previewPluginActiveRepoId, setPreviewPluginActiveRepoId] = useState<string | null>(null);
+  const [previewPluginQuery, setPreviewPluginQuery] = useState('');
+  const [previewPluginTestingKey, setPreviewPluginTestingKey] = useState<string | null>(null);
+  const pluginPressTimerRef = useRef<number | null>(null);
+  const pluginDidLongPressRef = useRef(false);
+  const [previewPluginRepos, setPreviewPluginRepos] = useState([
+    {
+      id: 'nuvio',
+      name: 'All-In-One-Nuvio',
+      version: 'Version 1.0.0',
+      url: 'https://raw.githubusercontent.com/D3adlyRocket/All-In-One-Nuvio/refs/heads/main/manifest.json',
+      count: '64 providers',
+    },
+    {
+      id: 'moviebox',
+      name: 'MovieBox Fast',
+      version: 'Version 1.4.2',
+      url: 'https://raw.githubusercontent.com/Boss17536/moviebox-nuvio-plugin/main/manifest.json',
+      count: '1 provider',
+    },
+  ]);
+  const [previewPluginProviders, setPreviewPluginProviders] = useState<
+    Array<{
+      id: string;
+      repoId: string;
+      repo: string;
+      name: string;
+      desc: string;
+      type: string;
+      ver: string;
+      enabled: boolean;
+      results: Array<{ title: string; sub: string }> | null;
+    }>
+  >([
+    { id: '1shows', repoId: 'nuvio', repo: 'All-In-One-Nuvio', name: '1Shows', desc: '1Shows- Movies · Series in 4k, 1080p, 720p & 480p', type: 'movie | tv', ver: 'v1.0.0', enabled: true, results: null },
+    { id: '4khdhub', repoId: 'nuvio', repo: 'All-In-One-Nuvio', name: '4KHDHub', desc: '4KHDHub direct links', type: 'movie | tv', ver: 'v1.0.8', enabled: true, results: null },
+    { id: 'allanime', repoId: 'nuvio', repo: 'All-In-One-Nuvio', name: 'AllAnime', desc: 'AllAnime - Anime and Manga content streaming', type: 'movie | tv', ver: 'v1.0.0', enabled: true, results: null },
+    { id: 'torrentio', repoId: 'nuvio', repo: 'All-In-One-Nuvio', name: 'Torrentio', desc: 'Torrentio – Torrent streaming. Supports optional debrid services.', type: 'movie | tv', ver: 'v1.0.0', enabled: true, results: null },
+    {
+      id: 'vidrock',
+      repoId: 'nuvio',
+      repo: 'All-In-One-Nuvio',
+      name: 'VidRock',
+      desc: 'VidRock - 1080p 480p and 360p',
+      type: 'movie | tv',
+      ver: 'v1.0.0',
+      enabled: true,
+      results: [
+        { title: 'The Matrix - (1999)', sub: '1080p | Original Audio | AAC...' },
+        { title: 'The Matrix - (1999)', sub: '720p | Original Audio | AAC...' },
+      ],
+    },
+    { id: 'onlykdrama', repoId: 'nuvio', repo: 'All-In-One-Nuvio', name: 'OnlyKDrama', desc: 'Asian Drama', type: 'movie | tv', ver: 'v1.0.0', enabled: true, results: null },
+    { id: 'moviebox-fast', repoId: 'moviebox', repo: 'MovieBox Fast', name: 'MovieBox Fast', desc: 'Ultra-fast 2-hop resolution-first plugin (VidRock Astra + Lyra HLS, non-English audio keyword filter).', type: 'movie | tv', ver: 'v1.4.2', enabled: true, results: null },
+  ]);
   const [previewPencariEnabled, setPreviewPencariEnabled] = useState(false);
   const [previewGoogleConnected, setPreviewGoogleConnected] = useState(false);
   const [previewDriveAutoBackup, setPreviewDriveAutoBackup] = useState(true);
@@ -2662,6 +2728,9 @@ export function MobilePreview({
   }, [catalogRows, cacheClearedAt]);
 
   const openSettingsPage = (page: SettingsPage | null) => {
+    setCsActiveRepoView(null);
+    setPreviewPluginActiveRepoId(null);
+    setPreviewPluginQuery('');
     setSettingsPage(page);
     setConfirmAction(null);
     setPendingDeleteRow(null);
@@ -2848,6 +2917,11 @@ export function MobilePreview({
                     setSearchSubmitted(false);
                     setSearchResults([]);
                     setSearchErrors([]);
+                  } else if (stremioTab === 'settings' && settingsPage === 'cloudstream' && csActiveRepoView !== null) {
+                    setCsActiveRepoView(null);
+                  } else if (stremioTab === 'settings' && settingsPage === 'nuvio_plugins' && previewPluginActiveRepoId) {
+                    setPreviewPluginActiveRepoId(null);
+                    setPreviewPluginQuery('');
                   } else if (stremioTab === 'settings' && settingsPage) {
                     openSettingsPage(null);
                   } else {
@@ -2869,23 +2943,41 @@ export function MobilePreview({
               >
                 <ArrowLeft className="h-5 w-5" />
               </button>
-              <span
-                className={`font-display font-bold tracking-[-0.02em] truncate ${
-                  stremioTab === 'settings' && settingsPage ? 'text-[16px]' : 'text-[19px]'
-                }`}
-              >
-                {stremioTab === 'home'
-                  ? 'TubeStream'
-                  : stremioTab === 'search'
-                  ? 'Search'
-                  : stremioTab === 'telegram'
-                  ? 'Telegram'
-                  : stremioTab === 'library'
-                  ? activeCollection
-                    ? activeCollection.name
-                    : 'Library'
-                  : settingsHeaderTitle(settingsPage)}
-              </span>
+              <div className="min-w-0 flex flex-col">
+                <span
+                  className={`font-display font-bold tracking-[-0.02em] truncate leading-tight ${
+                    stremioTab === 'settings' && settingsPage ? 'text-[16px]' : 'text-[19px]'
+                  }`}
+                >
+                  {stremioTab === 'home'
+                    ? 'TubeStream'
+                    : stremioTab === 'search'
+                    ? 'Search'
+                    : stremioTab === 'telegram'
+                    ? 'Telegram'
+                    : stremioTab === 'library'
+                    ? activeCollection
+                      ? activeCollection.name
+                      : 'Library'
+                    : settingsPage === 'cloudstream' && csActiveRepoView !== null
+                    ? csActiveRepoView === ''
+                      ? 'Downloaded'
+                      : csRepos.find((r) => r.id === csActiveRepoView)?.name ?? 'Repository'
+                    : settingsPage === 'nuvio_plugins' && previewPluginActiveRepoId
+                    ? previewPluginRepos.find((r) => r.id === previewPluginActiveRepoId)?.name ?? 'Plugins'
+                    : settingsHeaderTitle(settingsPage)}
+                </span>
+                {stremioTab === 'settings' && settingsPage === 'cloudstream' && csActiveRepoView !== null && (
+                  <span className="text-[10.5px] text-[var(--yt-muted)] truncate leading-tight mt-0.5">
+                    {csActiveRepoView === '' ? 'Installed extensions' : 'CloudStream repository'}
+                  </span>
+                )}
+                {stremioTab === 'settings' && settingsPage === 'nuvio_plugins' && previewPluginActiveRepoId && (
+                  <span className="text-[10.5px] text-[var(--yt-muted)] truncate leading-tight mt-0.5">
+                    {previewPluginRepos.find((r) => r.id === previewPluginActiveRepoId)?.count ?? ''}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -5208,264 +5300,932 @@ export function MobilePreview({
                   )}
 
                   {/* SUB-PAGE 3: ADDONS & SOURCES */}
-                  {settingsPage === 'addons' && (
-                    <>
-                      <SettingsSectionHeader title="Addons & Sources" />
-                      <SettingsCard className="p-3 space-y-2.5">
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            installAddon(manifestInput);
-                          }}
-                          className="space-y-2"
-                        >
-                          <input
-                            type="url"
-                            value={manifestInput}
-                            onChange={(e) => setManifestInput(e.target.value)}
-                            placeholder="manifest.json, repo.json, or CNCVerse URL"
-                            disabled={installingAddon}
-                            className="w-full h-9 px-3 rounded-[10px] border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[12.5px] outline-none focus:border-[var(--yt-accent)] font-mono disabled:opacity-60"
-                          />
-                          <button
-                            type="submit"
-                            disabled={installingAddon}
-                            className="w-full h-10 rounded-[10px] bg-[var(--yt-accent)] hover:opacity-90 text-white text-[12.5px] font-semibold flex items-center justify-center gap-2 disabled:opacity-70 transition-[background-color,opacity]"
-                          >
-                            {installingAddon ? (
-                              <>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                Checking manifest...
-                              </>
-                            ) : (
-                              'Install addon'
-                            )}
-                          </button>
-                        </form>
+                  {settingsPage === 'addons' && (() => {
+                    const activeAddonCount = addons.filter((a) => {
+                      const testInfo = addonTestStatus[a.manifestUrl];
+                      return a.enabled !== false && testInfo?.state !== 'err';
+                    }).length;
+                    const issueAddonCount = addons.filter(
+                      (a) => addonTestStatus[a.manifestUrl]?.state === 'err'
+                    ).length;
+                    const sortByPriority = layoutPrefs.streamSort === 'addon';
+                    const canReorder = previewAddonFilter === 'all';
+                    const filteredAddons = addons
+                      .map((addon, idx) => ({ addon, idx }))
+                      .filter(({ addon }) => {
+                        const isEnabled = addon.enabled !== false;
+                        const hasIssue = addonTestStatus[addon.manifestUrl]?.state === 'err';
+                        if (previewAddonFilter === 'active') return isEnabled && !hasIssue;
+                        if (previewAddonFilter === 'paused') return !isEnabled && !hasIssue;
+                        if (previewAddonFilter === 'issues') return hasIssue;
+                        return true;
+                      });
+                    const accentReadable = isDarkPreview
+                      ? 'color-mix(in srgb, var(--yt-accent) 52%, white)'
+                      : 'var(--yt-accent)';
 
-                        {addonInstallError && (
-                          <div className="p-2.5 rounded-[10px] border border-[#F87171]/45 bg-[#F87171]/15 text-[#FCA5A5] text-[11px] flex items-start gap-2">
-                            <span className="flex-1">{addonInstallError}</span>
+                    return (
+                      <div className="space-y-3 pt-1 pb-2">
+                        {/* Live 3-Stat Summary Card */}
+                        <section className="rounded-[20px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-3">
+                          <div className="grid grid-cols-3 gap-2">
+                            <div className="rounded-[14px] border border-white/5 bg-black/25 px-2 py-2.5 text-center">
+                              <div className="text-[20px] font-extrabold tabular-nums leading-none" style={{ color: accentReadable }}>
+                                {addons.length}
+                              </div>
+                              <div className="text-[10.5px] font-semibold text-[var(--yt-muted)] mt-1">
+                                Addons
+                              </div>
+                            </div>
+                            <div className="rounded-[14px] border border-white/5 bg-black/25 px-2 py-2.5 text-center">
+                              <div className="text-[20px] font-extrabold tabular-nums leading-none text-[#6ee7b7]">
+                                {activeAddonCount}
+                              </div>
+                              <div className="text-[10.5px] font-semibold text-[var(--yt-muted)] mt-1">
+                                Active
+                              </div>
+                            </div>
+                            <div className="rounded-[14px] border border-white/5 bg-black/25 px-2 py-2.5 text-center">
+                              <div className="text-[20px] font-extrabold tabular-nums leading-none text-[#fca5a5]">
+                                {issueAddonCount}
+                              </div>
+                              <div className="text-[10.5px] font-semibold text-[var(--yt-muted)] mt-1">
+                                Issues
+                              </div>
+                            </div>
+                          </div>
+                        </section>
+
+                        {/* Add Addon */}
+                        <div className="flex items-center justify-between px-1 pt-1">
+                          <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                            Add addon
+                          </span>
+                        </div>
+                        <section className="rounded-[20px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-3 space-y-2.5">
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              installAddon(manifestInput);
+                            }}
+                            className="space-y-2"
+                          >
+                            <input
+                              type="url"
+                              value={manifestInput}
+                              onChange={(e) => setManifestInput(e.target.value)}
+                              placeholder="https://.../manifest.json"
+                              disabled={installingAddon}
+                              className="w-full h-[41px] px-3 rounded-[13px] border border-[var(--yt-border)] bg-[var(--yt-bg)]/80 text-[12px] outline-none focus:border-[var(--yt-accent)] font-mono disabled:opacity-60"
+                            />
+                            <button
+                              type="submit"
+                              disabled={installingAddon}
+                              className="w-full h-[41px] rounded-full bg-[var(--yt-accent)] hover:opacity-95 text-white text-[13px] font-bold flex items-center justify-center gap-2 disabled:opacity-70 transition-opacity"
+                            >
+                              {installingAddon ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  Checking manifest...
+                                </>
+                              ) : (
+                                'Install addon'
+                              )}
+                            </button>
+                          </form>
+
+                          {addonInstallError && (
+                            <div className="p-2.5 rounded-[12px] border border-[#F87171]/45 bg-[#F87171]/15 text-[#FCA5A5] text-[11px] flex items-start gap-2">
+                              <span className="flex-1">{addonInstallError}</span>
+                              <button
+                                type="button"
+                                onClick={() => setAddonInstallError(null)}
+                                aria-label="Dismiss error"
+                                className="text-[14px] leading-none shrink-0"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          )}
+
+                          <p className="text-[10.8px] text-[var(--yt-muted)] leading-snug">
+                            Installed addon manifests stay stored privately on your device inside encrypted app storage.
+                          </p>
+                        </section>
+
+                        {/* Installed Addons Header */}
+                        <div className="flex items-center justify-between px-1 pt-1">
+                          <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                            Installed addons
+                          </span>
+                          <span
+                            className="text-[10.5px] font-bold px-2 py-0.5 rounded-full border tabular-nums"
+                            style={{
+                              background: 'color-mix(in srgb, var(--yt-accent) 20%, transparent)',
+                              borderColor: 'color-mix(in srgb, var(--yt-accent) 38%, transparent)',
+                              color: accentReadable,
+                            }}
+                          >
+                            {addons.length}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--yt-muted)] px-1 -mt-1.5 leading-snug">
+                          {sortByPriority
+                            ? 'Drag to set priority; sources are sorted by priority order.'
+                            : `Drag to set priority; sources are currently sorted by ${getStreamSortDisplayName(layoutPrefs.streamSort).toLowerCase()}.`}
+                        </p>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLayoutPrefs((p) => ({
+                              ...p,
+                              streamSort: sortByPriority ? 'quality' : 'addon',
+                            }))
+                          }
+                          className="w-full h-[38px] rounded-full text-[12px] font-bold flex items-center justify-center gap-1.5 border transition-colors"
+                          style={
+                            sortByPriority
+                              ? {
+                                  background: 'var(--yt-accent)',
+                                  borderColor: 'rgba(255,255,255,0.2)',
+                                  color: '#fff',
+                                }
+                              : {
+                                  background: 'color-mix(in srgb, var(--yt-accent) 16%, transparent)',
+                                  borderColor: 'color-mix(in srgb, var(--yt-accent) 40%, transparent)',
+                                  color: accentReadable,
+                                }
+                          }
+                        >
+                          <ArrowUpDown className="h-3.5 w-3.5" />
+                          {sortByPriority ? 'Sorting sources by priority' : 'Sort sources by priority'}
+                        </button>
+
+                        {/* Filter Chips */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                          {(['all', 'active', 'paused', 'issues'] as const).map((fid) => {
+                            const active = previewAddonFilter === fid;
+                            const label = fid[0].toUpperCase() + fid.slice(1);
+                            return (
+                              <button
+                                key={fid}
+                                type="button"
+                                onClick={() => setPreviewAddonFilter(fid)}
+                                className="px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition-colors"
+                                style={
+                                  active
+                                    ? {
+                                        background: 'color-mix(in srgb, var(--yt-accent) 30%, transparent)',
+                                        borderColor: 'color-mix(in srgb, var(--yt-accent) 58%, transparent)',
+                                        color: '#fff',
+                                      }
+                                    : {
+                                        background: 'color-mix(in srgb, var(--yt-bg) 75%, transparent)',
+                                        borderColor: 'var(--yt-border)',
+                                        color: 'var(--yt-muted)',
+                                      }
+                                }
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {filteredAddons.length === 0 ? (
+                          <div className="rounded-[20px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-4 text-center text-[12px] text-[var(--yt-muted)]">
+                            {addons.length === 0
+                              ? 'No addons installed yet.'
+                              : 'No addons match this filter.'}
+                          </div>
+                        ) : (
+                          <div className="space-y-2.5">
+                            {filteredAddons.map(({ addon, idx }) => {
+                              const isEnabled = addon.enabled !== false;
+                              const isCopied = copiedAddonUrl === addon.manifestUrl;
+                              const testInfo = addonTestStatus[addon.manifestUrl];
+                              const hasIssue = testInfo?.state === 'err';
+                              const resNames = (addon.manifest.resources ?? [])
+                                .map((r) => (typeof r === 'string' ? r : r.name))
+                                .slice(0, 4)
+                                .join(' · ');
+                              return (
+                                <section
+                                  key={addon.manifestUrl}
+                                  className="rounded-[20px] border bg-[var(--yt-surface)] p-3 space-y-2"
+                                  style={{
+                                    borderColor: hasIssue
+                                      ? 'rgba(248, 113, 113, 0.38)'
+                                      : 'var(--yt-border)',
+                                  }}
+                                >
+                                  <div className="flex items-start justify-between gap-2.5">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <div
+                                        className="w-[38px] h-[38px] rounded-[11px] shrink-0 flex items-center justify-center text-[15px] font-extrabold text-white border border-white/15"
+                                        style={{
+                                          background:
+                                            'linear-gradient(145deg, color-mix(in srgb, var(--yt-accent) 48%, #1e293b), color-mix(in srgb, var(--yt-accent) 20%, #0f172a))',
+                                          opacity: isEnabled ? 1 : 0.6,
+                                        }}
+                                      >
+                                        {addon.manifest.name.slice(0, 1).toUpperCase()}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-[13.5px] font-bold truncate leading-tight">
+                                          {addon.manifest.name}
+                                        </p>
+                                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                          <span className="text-[9.8px] font-extrabold px-1.5 py-0.5 rounded-full bg-black/30 border border-white/10 tabular-nums">
+                                            #{idx + 1}
+                                          </span>
+                                          <span
+                                            className="text-[10.5px] font-semibold"
+                                            style={{
+                                              color: hasIssue
+                                                ? '#fca5a5'
+                                                : isEnabled
+                                                ? '#6ee7b7'
+                                                : 'var(--yt-muted)',
+                                            }}
+                                          >
+                                            {hasIssue
+                                              ? 'Unreachable'
+                                              : `${isEnabled ? 'Active' : 'Paused'} · v${addon.manifest.version}`}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      role="switch"
+                                      aria-checked={isEnabled}
+                                      aria-label={`Enable ${addon.manifest.name}`}
+                                      onClick={() => toggleAddonEnabled(addon.manifestUrl)}
+                                      className="w-[42px] h-[24px] rounded-full relative transition-colors border shrink-0"
+                                      style={
+                                        isEnabled
+                                          ? {
+                                              background: 'var(--yt-accent)',
+                                              borderColor: 'rgba(255,255,255,0.22)',
+                                            }
+                                          : {
+                                              background: 'rgba(255,255,255,0.14)',
+                                              borderColor: 'rgba(255,255,255,0.16)',
+                                            }
+                                      }
+                                    >
+                                      <span
+                                        className={`block w-[18px] h-[18px] rounded-full shadow absolute top-[2px] transition-transform ${
+                                          isEnabled
+                                            ? 'translate-x-[20px] bg-white'
+                                            : 'translate-x-[2px] bg-neutral-300'
+                                        }`}
+                                      />
+                                    </button>
+                                  </div>
+
+                                  {addon.manifest.description && (
+                                    <p className="text-[11px] text-[var(--yt-muted)] line-clamp-2 leading-snug">
+                                      {addon.manifest.description}
+                                    </p>
+                                  )}
+
+                                  {resNames && (
+                                    <p className="text-[10px] font-bold truncate" style={{ color: accentReadable }}>
+                                      {resNames}
+                                    </p>
+                                  )}
+
+                                  {testInfo && (
+                                    <p
+                                      className="text-[10.5px] font-semibold"
+                                      style={{
+                                        color:
+                                          testInfo.state === 'ok'
+                                            ? '#6ee7b7'
+                                            : testInfo.state === 'err'
+                                            ? '#fca5a5'
+                                            : accentReadable,
+                                      }}
+                                    >
+                                      {testInfo.message}
+                                    </p>
+                                  )}
+
+                                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                                    <div className="flex items-center gap-1">
+                                      <span
+                                        className={`w-7 h-7 rounded-[8px] border border-white/10 bg-black/25 flex items-center justify-center text-[15px] leading-none ${
+                                          canReorder ? 'opacity-100' : 'opacity-40'
+                                        }`}
+                                        title={canReorder ? 'Priority handle' : 'Switch to All to reorder'}
+                                      >
+                                        ≡
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => moveAddon(idx, -1)}
+                                        disabled={!canReorder || idx === 0}
+                                        aria-label="Move addon up"
+                                        className="w-7 h-7 rounded-[8px] border border-white/10 bg-black/25 flex items-center justify-center disabled:opacity-35"
+                                      >
+                                        <ChevronUp className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => moveAddon(idx, 1)}
+                                        disabled={!canReorder || idx === addons.length - 1}
+                                        aria-label="Move addon down"
+                                        className="w-7 h-7 rounded-[8px] border border-white/10 bg-black/25 flex items-center justify-center disabled:opacity-35"
+                                      >
+                                        <ChevronDown className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTestAddon(addon)}
+                                        disabled={testInfo?.state === 'testing'}
+                                        aria-label={`Test ${addon.manifest.name}`}
+                                        className="w-7 h-7 rounded-[8px] border border-white/10 bg-black/25 flex items-center justify-center hover:bg-white/10"
+                                      >
+                                        <RefreshCw
+                                          className={`h-3.5 w-3.5 ${testInfo?.state === 'testing' ? 'animate-spin' : ''}`}
+                                        />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          navigator.clipboard?.writeText(addon.manifestUrl).catch(() => {});
+                                          setCopiedAddonUrl(addon.manifestUrl);
+                                          showNotice('Copied manifest URL');
+                                          window.setTimeout(() => {
+                                            setCopiedAddonUrl((cur) =>
+                                              cur === addon.manifestUrl ? null : cur
+                                            );
+                                          }, 1600);
+                                        }}
+                                        aria-label={`Copy ${addon.manifest.name} manifest link`}
+                                        className="w-7 h-7 rounded-[8px] border border-white/10 bg-black/25 flex items-center justify-center hover:bg-white/10"
+                                      >
+                                        {isCopied ? (
+                                          <Check className="h-3.5 w-3.5 text-[#6ee7b7]" />
+                                        ) : (
+                                          <Link2 className="h-3.5 w-3.5" />
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => removeAddon(addon.manifestUrl)}
+                                        aria-label={`Delete ${addon.manifest.name}`}
+                                        className="w-7 h-7 rounded-[8px] border border-[#f87171]/30 bg-[#f87171]/10 text-[#fca5a5] flex items-center justify-center hover:bg-[#f87171]/20"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </section>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {virtualBridgeAddon && (
+                          <section className="rounded-[20px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-3 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div className="min-w-0">
+                                <p className="text-[12.5px] font-bold truncate">
+                                  {virtualBridgeAddon.manifest.name}
+                                </p>
+                                <p className="text-[10.5px] text-[var(--yt-muted)] truncate mt-0.5 tabular-nums">
+                                  Auto-registered · {enabledCsPlugins.length} extension
+                                  {enabledCsPlugins.length === 1 ? '' : 's'} ·{' '}
+                                  {virtualBridgeAddon.manifest.catalogs?.length ?? 0} catalogs
+                                </p>
+                              </div>
+                              <span className="text-[10.5px] font-semibold text-[#6ee7b7] shrink-0">
+                                Built-in
+                              </span>
+                            </div>
+                          </section>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* SUB-PAGE: CLOUDSTREAM */}
+                  {settingsPage === 'cloudstream' && (
+                    <CloudstreamBridgePanel
+                      repos={csRepos}
+                      onReposChange={onCsReposChange}
+                      idMappings={csIdMappings}
+                      onClearIdMappings={() => {
+                        onCsIdMappingsChange([]);
+                        showNotice('Cleared Cloudstream ID mapping cache');
+                      }}
+                      consentAccepted={csConsent}
+                      onAcceptConsent={() => onCsConsentChange(true)}
+                      onNotify={showNotice}
+                      onInstallStremioAddon={upsertInstalledAddon}
+                      activeRepoView={csActiveRepoView}
+                      onActiveRepoViewChange={setCsActiveRepoView}
+                    />
+                  )}
+
+                  {/* SUB-PAGE: PLUGINS (Nuvio) */}
+                  {settingsPage === 'nuvio_plugins' && (() => {
+                    const accentReadable = isDarkPreview
+                      ? 'color-mix(in srgb, var(--yt-accent) 52%, white)'
+                      : 'var(--yt-accent)';
+                    const activePluginRepo = previewPluginActiveRepoId
+                      ? previewPluginRepos.find((r) => r.id === previewPluginActiveRepoId) ?? null
+                      : null;
+
+                    const copyPluginUrl = (url: string, name: string) => {
+                      navigator.clipboard?.writeText(url).catch(() => {});
+                      showNotice(`Copied ${name} manifest URL`);
+                    };
+
+                    if (!previewPluginConsent) {
+                      return (
+                        <div className="rounded-[20px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-4 space-y-3 mt-1">
+                          <p className="text-[15px] font-bold">Before you enable plugins</p>
+                          <p className="text-[12px] text-[var(--yt-muted)] leading-relaxed">
+                            Plugins are third-party JavaScript scrapers that run inside an isolated on-demand sandbox within TubeStream. Only HTTPS requests to public servers are allowed. Only add manifest.json links you trust.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewPluginConsent(true)}
+                            className="w-full h-11 rounded-full bg-[var(--yt-accent)] text-white text-[13px] font-bold"
+                          >
+                            I understand, continue
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    // Level 2: Scoped repository providers view
+                    if (activePluginRepo) {
+                      const q = previewPluginQuery.trim().toLowerCase();
+                      const scopedProviders = previewPluginProviders.filter(
+                        (p) =>
+                          p.repoId === activePluginRepo.id &&
+                          (!q ||
+                            p.name.toLowerCase().includes(q) ||
+                            p.desc.toLowerCase().includes(q))
+                      );
+                      return (
+                        <div className="space-y-3 pt-1 pb-2">
+                          <div
+                            className="rounded-[16px] border px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+                            style={{
+                              background: 'color-mix(in srgb, var(--yt-accent) 16%, transparent)',
+                              borderColor: 'color-mix(in srgb, var(--yt-accent) 34%, transparent)',
+                            }}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-[14px] font-bold truncate">{activePluginRepo.name}</p>
+                              <p className="text-[11px] mt-0.5" style={{ color: accentReadable }}>
+                                {activePluginRepo.version} · {activePluginRepo.count}
+                              </p>
+                            </div>
                             <button
                               type="button"
-                              onClick={() => setAddonInstallError(null)}
-                              aria-label="Dismiss error"
-                              className="text-[14px] leading-none shrink-0"
+                              onClick={() => copyPluginUrl(activePluginRepo.url, activePluginRepo.name)}
+                              className="h-8 px-3 rounded-full text-[11.5px] font-bold border shrink-0"
+                              style={{
+                                background: 'color-mix(in srgb, var(--yt-accent) 18%, transparent)',
+                                borderColor: 'color-mix(in srgb, var(--yt-accent) 44%, transparent)',
+                                color: accentReadable,
+                              }}
                             >
-                              ×
+                              Copy URL
+                            </button>
+                          </div>
+
+                          <div className="relative">
+                            <Search className="h-4 w-4 text-[var(--yt-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="search"
+                              value={previewPluginQuery}
+                              onChange={(e) => setPreviewPluginQuery(e.target.value)}
+                              placeholder="Search providers in this repo"
+                              className="w-full h-[40px] pl-9 pr-3 rounded-[13px] border border-[var(--yt-border)] bg-[var(--yt-bg)]/80 text-[12.5px] outline-none focus:border-[var(--yt-accent)]"
+                            />
+                          </div>
+
+                          {scopedProviders.length === 0 ? (
+                            <div className="rounded-[20px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-4 text-center text-[12px] text-[var(--yt-muted)]">
+                              No matching providers.
+                            </div>
+                          ) : (
+                            <div className="space-y-2.5">
+                              {scopedProviders.map((p) => {
+                                const isTesting = previewPluginTestingKey === p.id;
+                                return (
+                                  <section
+                                    key={p.id}
+                                    className="rounded-[20px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-3.5 space-y-2"
+                                  >
+                                    <div className="flex items-start justify-between gap-2.5">
+                                      <div className="min-w-0">
+                                        <span
+                                          className="inline-block text-[9.8px] font-bold px-2 py-0.5 rounded-full border mb-1.5"
+                                          style={{
+                                            background: 'color-mix(in srgb, var(--yt-accent) 18%, transparent)',
+                                            borderColor: 'color-mix(in srgb, var(--yt-accent) 34%, transparent)',
+                                            color: accentReadable,
+                                          }}
+                                        >
+                                          {p.repo}
+                                        </span>
+                                        <p className="text-[14.5px] font-bold leading-tight">{p.name}</p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={p.enabled}
+                                        aria-label={`Toggle ${p.name}`}
+                                        onClick={() => {
+                                          setPreviewPluginProviders((prev) =>
+                                            prev.map((x) =>
+                                              x.id === p.id ? { ...x, enabled: !x.enabled } : x
+                                            )
+                                          );
+                                          showNotice(`${p.name}: ${p.enabled ? 'Off' : 'On'}`);
+                                        }}
+                                        className="w-[42px] h-[24px] rounded-full relative transition-colors border shrink-0"
+                                        style={
+                                          p.enabled
+                                            ? {
+                                                background: 'var(--yt-accent)',
+                                                borderColor: 'rgba(255,255,255,0.22)',
+                                              }
+                                            : {
+                                                background: 'rgba(255,255,255,0.14)',
+                                                borderColor: 'rgba(255,255,255,0.16)',
+                                              }
+                                        }
+                                      >
+                                        <span
+                                          className={`block w-[18px] h-[18px] rounded-full shadow absolute top-[2px] transition-transform ${
+                                            p.enabled
+                                              ? 'translate-x-[20px] bg-white'
+                                              : 'translate-x-[2px] bg-neutral-300'
+                                          }`}
+                                        />
+                                      </button>
+                                    </div>
+                                    <p className="text-[11.2px] text-[var(--yt-muted)] line-clamp-2 leading-snug">
+                                      {p.desc}
+                                    </p>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/30 border border-white/10">
+                                        {p.type}
+                                      </span>
+                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/30 border border-white/10">
+                                        {p.ver}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={isTesting}
+                                      onClick={() => {
+                                        setPreviewPluginTestingKey(p.id);
+                                        window.setTimeout(() => {
+                                          setPreviewPluginProviders((prev) =>
+                                            prev.map((x) =>
+                                              x.id === p.id
+                                                ? {
+                                                    ...x,
+                                                    results: [
+                                                      { title: 'The Matrix - (1999)', sub: '1080p | Original Audio | AAC...' },
+                                                      { title: 'The Matrix - (1999)', sub: '720p | Original Audio | AAC...' },
+                                                    ],
+                                                  }
+                                                : x
+                                            )
+                                          );
+                                          setPreviewPluginTestingKey(null);
+                                          showNotice(`${p.name} returned 2 test streams`);
+                                        }, 750);
+                                      }}
+                                      className="w-full h-9 rounded-full text-[12px] font-bold flex items-center justify-center gap-1.5 border disabled:opacity-65"
+                                      style={{
+                                        background: 'color-mix(in srgb, var(--yt-accent) 22%, transparent)',
+                                        borderColor: 'color-mix(in srgb, var(--yt-accent) 44%, transparent)',
+                                        color: '#f3efff',
+                                      }}
+                                    >
+                                      {isTesting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                                      {isTesting ? 'Testing…' : 'Test Provider'}
+                                    </button>
+                                    {p.results && (
+                                      <div className="rounded-[13px] border border-[#34d399]/25 bg-black/30 px-2.5 py-2 space-y-1.5">
+                                        <div className="flex items-center justify-between text-[11px] font-bold text-[#6ee7b7]">
+                                          <span>Test results ({p.results.length})</span>
+                                          <span>OK</span>
+                                        </div>
+                                        {p.results.map((res, rIdx) => (
+                                          <div
+                                            key={rIdx}
+                                            className={`text-[11px] ${rIdx > 0 ? 'pt-1.5 border-t border-white/10' : ''}`}
+                                          >
+                                            <p className="font-semibold">{res.title}</p>
+                                            <p className="text-[10.2px] text-[var(--yt-muted)]">{res.sub}</p>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </section>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+
+                    // Level 1: Main Plugins screen
+                    return (
+                      <div className="space-y-3 pt-1 pb-2">
+                        {previewPluginBanner && (
+                          <div className="rounded-[15px] border border-[#fbbf24]/30 bg-[#fbbf24]/12 px-3 py-2.5 flex items-center justify-between gap-2 text-[11.5px] text-[#fde68a]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <AlertCircle className="h-4 w-4 shrink-0" />
+                              <span className="leading-snug">{previewPluginBanner}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPluginBanner(null)}
+                              aria-label="Dismiss banner"
+                              className="w-6 h-6 rounded-[8px] bg-white/10 flex items-center justify-center shrink-0"
+                            >
+                              <X className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         )}
 
-                        <p className="text-[11px] text-[var(--yt-muted)] leading-snug">
-                          Manifest links stay stored privately on your device inside encrypted app storage.
-                        </p>
-                      </SettingsCard>
-
-                      <SettingsSectionHeader title={`Installed (${addons.length})`} />
-                      {addons.length === 0 ? (
-                        <SettingsCard className="p-3">
-                          <p className="text-[12px] text-[var(--yt-muted)]">No addons installed yet.</p>
-                        </SettingsCard>
-                      ) : (
-                        <div className="space-y-2">
-                          {addons.map((addon, idx) => {
-                            const isEnabled = addon.enabled !== false;
-                            const isCopied = copiedAddonUrl === addon.manifestUrl;
-                            const testInfo = addonTestStatus[addon.manifestUrl];
-                            const resNames = (addon.manifest.resources ?? [])
-                              .map((r) => (typeof r === 'string' ? r : r.name))
-                              .slice(0, 4)
-                              .join(' · ');
-                            return (
-                              <SettingsCard
-                                key={addon.manifestUrl}
-                                className={`p-3 space-y-2 ${isEnabled ? '' : 'opacity-65'}`}
-                              >
-                                <div className="flex items-start justify-between gap-2.5">
-                                  <div className="min-w-0">
-                                    <p className="text-[12.5px] font-bold truncate">
-                                      {addon.manifest.name}{' '}
-                                      {!isEnabled && (
-                                        <span className="font-normal text-[var(--yt-muted)]">
-                                          (paused)
-                                        </span>
-                                      )}
-                                    </p>
-                                    <p className="text-[10.5px] text-[var(--yt-muted)] truncate mt-0.5">
-                                      v{addon.manifest.version} · {resNames || 'catalog'}
-                                    </p>
-                                  </div>
-                                  <SettingsToggleSwitch
-                                    checked={isEnabled}
-                                    onChange={() => toggleAddonEnabled(addon.manifestUrl)}
-                                    label={`Enable ${addon.manifest.name}`}
-                                  />
-                                </div>
-
-                                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => moveAddon(idx, -1)}
-                                    disabled={idx === 0}
-                                    aria-label="Move addon up"
-                                    className="h-7 px-2 rounded-md border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[11px] font-semibold disabled:opacity-30 shrink-0"
-                                  >
-                                    ↑
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => moveAddon(idx, 1)}
-                                    disabled={idx === addons.length - 1}
-                                    aria-label="Move addon down"
-                                    className="h-7 px-2 rounded-md border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[11px] font-semibold disabled:opacity-30 shrink-0"
-                                  >
-                                    ↓
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTestAddon(addon)}
-                                    disabled={testInfo?.state === 'testing'}
-                                    className="h-7 px-2.5 rounded-md border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-                                  >
-                                    <Activity className="h-3 w-3" />
-                                    Test
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      navigator.clipboard?.writeText(addon.manifestUrl).catch(() => {});
-                                      setCopiedAddonUrl(addon.manifestUrl);
-                                      window.setTimeout(() => {
-                                        setCopiedAddonUrl((cur) =>
-                                          cur === addon.manifestUrl ? null : cur
-                                        );
-                                      }, 1600);
-                                    }}
-                                    className="h-7 px-2.5 rounded-md border border-[var(--yt-border)] bg-[var(--yt-bg)] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-                                  >
-                                    {isCopied ? (
-                                      <>
-                                        <Check className="h-3 w-3 text-emerald-400" />
-                                        <span className="text-emerald-400">Copied</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Copy className="h-3 w-3" />
-                                        Copy
-                                      </>
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => removeAddon(addon.manifestUrl)}
-                                    className="h-7 px-2.5 rounded-md border border-[#FF4E45]/35 bg-[#FF4E45]/10 text-[#FF4E45] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                    Remove
-                                  </button>
-                                </div>
-
-                                {testInfo && (
-                                  <p
-                                    className={`text-[10.5px] font-medium ${
-                                      testInfo.state === 'ok'
-                                        ? 'text-emerald-400'
-                                        : testInfo.state === 'err'
-                                        ? 'text-[#FF4E45]'
-                                        : 'text-[var(--yt-muted)]'
-                                    }`}
-                                  >
-                                    {testInfo.message}
-                                  </p>
-                                )}
-                              </SettingsCard>
-                            );
-                          })}
+                        {/* Overview Card */}
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                            Overview
+                          </span>
                         </div>
-                      )}
-
-                      {virtualBridgeAddon && (
-                        <SettingsCard className="p-3 space-y-1.5 mt-2">
-                          <div className="flex items-start justify-between gap-2.5">
-                            <div className="min-w-0">
-                              <p className="text-[12.5px] font-bold truncate">
-                                {virtualBridgeAddon.manifest.name}
-                              </p>
-                              <p className="text-[10.5px] text-[var(--yt-muted)] truncate mt-0.5 tabular-nums">
-                                Auto-registered · {enabledCsPlugins.length} extension
-                                {enabledCsPlugins.length === 1 ? '' : 's'} ·{' '}
-                                {virtualBridgeAddon.manifest.catalogs?.length ?? 0} catalogs
-                              </p>
-                            </div>
-                            <span className="text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
-                              Built-in
+                        <section className="rounded-[22px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-3.5 space-y-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-black/25 border border-white/10">
+                              {previewPluginRepos.length} repos
+                            </span>
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-black/25 border border-white/10">
+                              65 providers
+                            </span>
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold border"
+                              style={
+                                previewPluginEnabled
+                                  ? {
+                                      background: 'rgba(52,211,153,0.14)',
+                                      borderColor: 'rgba(52,211,153,0.28)',
+                                      color: '#6ee7b7',
+                                    }
+                                  : {
+                                      background: 'rgba(0,0,0,0.25)',
+                                      borderColor: 'rgba(255,255,255,0.1)',
+                                      color: 'var(--yt-muted)',
+                                    }
+                              }
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                              {previewPluginEnabled ? 'Plugins enabled' : 'Plugins disabled'}
                             </span>
                           </div>
-                          <p className="text-[10.5px] text-[var(--yt-muted)] leading-snug">
-                            Handles title search, ID mapping, and synthetic cs: items automatically inside the addon pipeline.
-                          </p>
-                        </SettingsCard>
-                      )}
-                    </>
-                  )}
 
-                  {/* SUB-PAGE: CLOUDSTREAM */}
-                  {settingsPage === 'cloudstream' && (
-                    <>
-                      <SettingsSectionHeader title="Repositories" />
-                      <CloudstreamBridgePanel
-                        repos={csRepos}
-                        onReposChange={onCsReposChange}
-                        idMappings={csIdMappings}
-                        onClearIdMappings={() => {
-                          onCsIdMappingsChange([]);
-                          showNotice('Cleared Cloudstream ID mapping cache');
-                        }}
-                        consentAccepted={csConsent}
-                        onAcceptConsent={() => onCsConsentChange(true)}
-                        onNotify={showNotice}
-                        onInstallStremioAddon={upsertInstalledAddon}
-                      />
-                    </>
-                  )}
+                          <div className="rounded-[15px] border border-white/5 bg-black/25 px-3 divide-y divide-white/10">
+                            {[
+                              {
+                                title: 'Enable plugin providers',
+                                sub: 'Use them when searching for streams.',
+                                checked: previewPluginEnabled,
+                                onToggle: () => {
+                                  const next = !previewPluginEnabled;
+                                  setPreviewPluginEnabled(next);
+                                  showNotice(next ? 'Plugin providers enabled' : 'Plugin providers disabled');
+                                },
+                              },
+                              {
+                                title: 'Group providers by repository',
+                                sub: 'In streams, show the repository name instead of each source.',
+                                checked: previewPluginGroupByRepo,
+                                onToggle: () => {
+                                  const next = !previewPluginGroupByRepo;
+                                  setPreviewPluginGroupByRepo(next);
+                                  showNotice(`Group by repository: ${next ? 'On' : 'Off'}`);
+                                },
+                              },
+                              {
+                                title: 'Update plugins daily',
+                                sub: 'Runs new code from the author without asking. New providers stay off.',
+                                checked: previewPluginAutoUpdate,
+                                onToggle: () => {
+                                  const next = !previewPluginAutoUpdate;
+                                  setPreviewPluginAutoUpdate(next);
+                                  showNotice(`Daily updates: ${next ? 'On' : 'Off'}`);
+                                },
+                              },
+                            ].map((row) => (
+                              <div key={row.title} className="py-2.5 flex items-center justify-between gap-2.5">
+                                <div className="min-w-0">
+                                  <p className="text-[12.5px] font-semibold">{row.title}</p>
+                                  <p className="text-[10.5px] text-[var(--yt-muted)] leading-snug mt-0.5">
+                                    {row.sub}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={row.checked}
+                                  aria-label={row.title}
+                                  onClick={row.onToggle}
+                                  className="w-[42px] h-[24px] rounded-full relative transition-colors border shrink-0"
+                                  style={
+                                    row.checked
+                                      ? {
+                                          background: 'var(--yt-accent)',
+                                          borderColor: 'rgba(255,255,255,0.22)',
+                                        }
+                                      : {
+                                          background: 'rgba(255,255,255,0.14)',
+                                          borderColor: 'rgba(255,255,255,0.16)',
+                                        }
+                                  }
+                                >
+                                  <span
+                                    className={`block w-[18px] h-[18px] rounded-full shadow absolute top-[2px] transition-transform ${
+                                      row.checked
+                                        ? 'translate-x-[20px] bg-white'
+                                        : 'translate-x-[2px] bg-neutral-300'
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
 
-                  {/* SUB-PAGE: PLUGINS (Nuvio) */}
-                  {settingsPage === 'nuvio_plugins' && (
-                    <>
-                      <SettingsSectionHeader title="Plugin repositories" />
-                      <SettingsSegmentedRow
-                        options={[
-                          { id: 'overview', label: 'Overview' },
-                          { id: 'add', label: 'Add' },
-                          { id: 'repos', label: 'Repos' },
-                          { id: 'providers', label: 'Providers' },
-                        ] as const}
-                        value={previewPluginTab}
-                        onChange={(v) => setPreviewPluginTab(v)}
-                      />
-                      <SettingsCard className="p-3.5 space-y-2 mt-2">
-                        <p className="text-[13.5px] font-bold">
-                          {previewPluginTab === 'overview'
-                            ? 'Overview'
-                            : previewPluginTab === 'add'
-                            ? 'Add repository'
-                            : previewPluginTab === 'repos'
-                            ? 'Installed repositories'
-                            : 'Providers'}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPreviewPluginProviders((prev) =>
+                                prev.map((x) => ({ ...x, results: null }))
+                              );
+                              showNotice('Saved test results cleared');
+                            }}
+                            className="w-full h-[38px] rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-[12.5px] font-semibold transition-colors"
+                          >
+                            Clear saved results
+                          </button>
+                        </section>
+
+                        {/* Add repository */}
+                        <div className="flex items-center justify-between px-1 pt-1">
+                          <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                            Add repository
+                          </span>
+                        </div>
+                        <section className="rounded-[22px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-3.5 space-y-2.5">
+                          <input
+                            type="url"
+                            value={previewPluginDraftUrl}
+                            onChange={(e) => setPreviewPluginDraftUrl(e.target.value)}
+                            placeholder="Plugin manifest URL"
+                            className="w-full h-[41px] px-3 rounded-[13px] border border-[var(--yt-border)] bg-[var(--yt-bg)]/80 text-[12.5px] outline-none focus:border-[var(--yt-accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!previewPluginDraftUrl.trim()) {
+                                showNotice('Enter a plugin manifest URL first');
+                                return;
+                              }
+                              setPreviewPluginDraftUrl('');
+                              showNotice('Fetching plugin manifest…');
+                            }}
+                            className="w-full h-[42px] rounded-full bg-[var(--yt-accent)] hover:opacity-95 text-white text-[13px] font-bold transition-opacity"
+                          >
+                            Install Plugin Repository
+                          </button>
+                        </section>
+
+                        {/* Installed repositories (manifest URL hidden; tap to open, long-press to copy) */}
+                        <div className="flex items-center justify-between px-1 pt-1">
+                          <span className="text-[11px] font-bold tracking-[0.06em] uppercase text-[var(--yt-muted)]">
+                            Installed repositories
+                          </span>
+                          <span
+                            className="text-[10.5px] font-bold px-2 py-0.5 rounded-full border tabular-nums"
+                            style={{
+                              background: 'color-mix(in srgb, var(--yt-accent) 20%, transparent)',
+                              borderColor: 'color-mix(in srgb, var(--yt-accent) 38%, transparent)',
+                              color: accentReadable,
+                            }}
+                          >
+                            {previewPluginRepos.length}
+                          </span>
+                        </div>
+                        <p className="text-[10.8px] text-[var(--yt-muted)] px-1 -mt-1.5">
+                          Tap a repository to open its providers · Long-press to copy manifest URL
                         </p>
-                        <p className="text-[12px] text-[var(--yt-muted)] leading-relaxed">
-                          {previewPluginTab === 'overview'
-                            ? 'Find streams with plugin repositories right inside the Android app. Scripts run sandboxed on device.'
-                            : previewPluginTab === 'add'
-                            ? 'Paste a plugin repository JSON link on Android to install providers.'
-                            : previewPluginTab === 'repos'
-                            ? 'No plugin repositories installed yet.'
-                            : 'Providers appear here once a plugin repository is added and enabled.'}
-                        </p>
-                      </SettingsCard>
-                    </>
-                  )}
+
+                        <div className="space-y-2.5">
+                          {previewPluginRepos.map((repo) => (
+                            <section
+                              key={repo.id}
+                              role="button"
+                              tabIndex={0}
+                              onPointerDown={() => {
+                                pluginDidLongPressRef.current = false;
+                                if (pluginPressTimerRef.current) {
+                                  window.clearTimeout(pluginPressTimerRef.current);
+                                }
+                                pluginPressTimerRef.current = window.setTimeout(() => {
+                                  pluginDidLongPressRef.current = true;
+                                  copyPluginUrl(repo.url, repo.name);
+                                }, 480);
+                              }}
+                              onPointerUp={() => {
+                                if (pluginPressTimerRef.current) {
+                                  window.clearTimeout(pluginPressTimerRef.current);
+                                }
+                              }}
+                              onPointerLeave={() => {
+                                if (pluginPressTimerRef.current) {
+                                  window.clearTimeout(pluginPressTimerRef.current);
+                                }
+                              }}
+                              onClick={() => {
+                                if (pluginDidLongPressRef.current) {
+                                  pluginDidLongPressRef.current = false;
+                                  return;
+                                }
+                                setPreviewPluginQuery('');
+                                setPreviewPluginActiveRepoId(repo.id);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setPreviewPluginQuery('');
+                                  setPreviewPluginActiveRepoId(repo.id);
+                                }
+                              }}
+                              className="rounded-[20px] border border-[var(--yt-border)] bg-[var(--yt-surface)] p-3.5 space-y-2.5 cursor-pointer select-none hover:border-[var(--yt-accent)]/40 transition-colors"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-[14.5px] font-bold truncate">{repo.name}</p>
+                                  <p className="text-[11px] text-[var(--yt-muted)] mt-0.5">
+                                    {repo.version} · {repo.count}
+                                  </p>
+                                </div>
+                                <ChevronRight className="h-4 w-4 text-[var(--yt-muted)] shrink-0 mt-0.5" />
+                              </div>
+                              <div
+                                className="flex items-center justify-end gap-2"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => showNotice(`Refreshing ${repo.name}…`)}
+                                  className="h-8 px-3 rounded-full text-[11.5px] font-bold border"
+                                  style={{
+                                    background: 'color-mix(in srgb, var(--yt-accent) 16%, transparent)',
+                                    borderColor: 'color-mix(in srgb, var(--yt-accent) 44%, transparent)',
+                                    color: accentReadable,
+                                  }}
+                                >
+                                  Refresh
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewPluginRepos((prev) =>
+                                      prev.filter((r) => r.id !== repo.id)
+                                    );
+                                    showNotice(`Deleted ${repo.name}`);
+                                  }}
+                                  className="h-8 px-3 rounded-full text-[11.5px] font-bold border border-[#f87171]/35 bg-[#f87171]/10 text-[#fca5a5]"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </section>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* SUB-PAGE: BUILT-IN PENCARIMOVIE */}
                   {settingsPage === 'pencarimovie' && (

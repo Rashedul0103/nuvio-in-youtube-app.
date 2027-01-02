@@ -881,3 +881,75 @@ test('Android and Web share redesigned Telegram settings UI, bottom sheets, and 
     assert.ok(preview.includes(shared), `MobilePreview.tsx should expose "${shared}"`);
   }
 });
+
+test('Android and Web share redesigned Addons & Sources, CloudStream, and Plugins settings UI', () => {
+  const files = generateMorpheRepoFiles(DEFAULT_PATCH_CONFIG);
+  const byName = (name: string) => {
+    const found = files.find((f) => f.path.endsWith(`/${name}`));
+    assert.ok(found, `${name} should exist`);
+    return found.content;
+  };
+
+  const icons = byName('UiIcons.java');
+  for (const icon of ['case "chevron_up":', 'case "chevron_down":', 'case "sort":']) {
+    assert.ok(icons.includes(icon), `UiIcons.java should include ${icon}`);
+  }
+
+  const activity = byName('StremioActivity.java');
+  const preview = readFileSync(join(process.cwd(), 'src/components/MobilePreview.tsx'), 'utf8');
+  const csPanel = readFileSync(join(process.cwd(), 'src/components/CloudstreamBridgePanel.tsx'), 'utf8');
+
+  // Shared Addons & Sources copy & controls
+  for (const shared of [
+    'Issues',
+    'Sort sources by priority',
+    'Sorting sources by priority',
+    'Installed addons',
+  ]) {
+    assert.ok(activity.includes(shared), `StremioActivity.java should expose "${shared}"`);
+    assert.ok(preview.includes(shared), `MobilePreview.tsx should expose "${shared}"`);
+  }
+
+  // Android Addons & Sources helpers and guards
+  for (const symbol of [
+    'private String addonFilter = "all";',
+    'private String nuvioPluginRepo = null;',
+    'readableAccentColor()',
+    'switchParams()',
+    'openNuvioPluginRepo(',
+    'copyPluginManifestUrl(',
+    'HapticFeedbackConstants.LONG_PRESS',
+  ]) {
+    assert.ok(activity.includes(symbol), `StremioActivity.java should include ${symbol}`);
+  }
+
+  // Shared CloudStream copy & two-level UI
+  for (const shared of [
+    'Before you start',
+    'Refresh repositories',
+    'View downloaded',
+    'Not downloaded',
+    'Search extensions',
+  ]) {
+    assert.ok(activity.includes(shared), `StremioActivity.java should expose "${shared}"`);
+    assert.ok(csPanel.includes(shared), `CloudstreamBridgePanel.tsx should expose "${shared}"`);
+  }
+
+  // Shared Plugins copy & two-level UI
+  for (const shared of [
+    'Before you enable plugins',
+    'Enable plugin providers',
+    'Group providers by repository',
+    'Update plugins daily',
+    'Clear saved results',
+    'Install Plugin Repository',
+    'Tap a repository to open its providers · Long-press to copy manifest URL',
+    'Search providers in this repo',
+    'Copy URL',
+    'Test Provider',
+  ]) {
+    assert.ok(activity.includes(shared), `StremioActivity.java should expose "${shared}"`);
+    assert.ok(preview.includes(shared), `MobilePreview.tsx should expose "${shared}"`);
+  }
+});
+
